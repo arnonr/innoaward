@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8" />
+  <title>Hero Preview Stakes (Center Safe)</title>
+  <link rel="stylesheet" href="/scripts/promo2570/scenes/common.css" />
+  <style>
+    .stage {
+      position: relative;
+      width: 1920px;
+      height: 1080px;
+      background: rgba(11, 17, 32, 0.56);
+    }
+
+    .safe-box {
+      position: absolute;
+      top: 24%;
+      bottom: 32%;
+      left: 12%;
+      right: 12%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+    }
+
+    .prize-row {
+      display: inline-flex;
+      align-items: baseline;
+      gap: 20px;
+    }
+
+    .prize-num {
+      font-size: 112px;
+      font-weight: 900;
+      line-height: 1;
+      color: var(--honor-gold);
+      letter-spacing: -0.02em;
+      text-shadow: 0 8px 28px rgba(0, 0, 0, 0.65);
+    }
+
+    .prize-unit {
+      font-size: 48px;
+      font-weight: 700;
+      color: var(--ink-on-dark);
+    }
+
+    .sub {
+      font-size: 29px;
+      font-weight: 500;
+      color: var(--ink-on-dark-muted);
+      margin-top: 12px;
+    }
+
+    .rule {
+      width: 580px;
+      margin: 22px 0 20px;
+    }
+
+    .meta-row {
+      font-size: 31px;
+      font-weight: 700;
+      color: var(--ink-on-dark);
+      opacity: 0;
+    }
+
+    .meta-row .accent {
+      color: var(--vermilion-bright);
+    }
+  </style>
+</head>
+<body>
+  <div class="stage">
+    <div id="safe" class="safe-box">
+      <div id="pRow" class="prize-row">
+        <span id="prizeNum" class="tabular prize-num">0</span>
+        <span class="th-display prize-unit">บาท</span>
+      </div>
+      <div id="sub" class="th-body sub">เงินรางวัลรวม <span class="tabular">18</span> รางวัล • ชิงถ้วยรางวัลเกียรติยศ และถ้วยรางวัล มจพ.</div>
+      <div id="rule" class="hairline-rule rule"></div>
+      <div id="meta" class="th-display meta-row">
+        <span class="tabular">3</span> ประเภท • <span class="tabular">5</span> หมวดนวัตกรรม • <span class="accent">ต้องมีต้นแบบ (Prototype)</span>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const clamp01 = (v) => Math.max(0, Math.min(1, v));
+    const easeOut = (t) => 1 - Math.pow(1 - clamp01(t), 3);
+
+    window.seekTo = (ms) => {
+      const safe = document.getElementById('safe');
+      const fadeIn = easeOut(ms / 280);
+      const fadeOut = clamp01((ms - 2320) / 280);
+      safe.style.opacity = (fadeIn * (1 - fadeOut)).toFixed(4);
+
+      const countP = easeOut(ms / 900);
+      document.getElementById('prizeNum').textContent = Math.round(255000 * countP).toLocaleString('en-US');
+
+      const subP = easeOut((ms - 350) / 420);
+      document.getElementById('sub').style.opacity = subP.toFixed(4);
+      document.getElementById('rule').style.transform = `scaleX(${easeOut((ms - 650) / 450).toFixed(4)})`;
+
+      const meta = document.getElementById('meta');
+      const metaP = easeOut((ms - 820) / 420);
+      meta.style.opacity = metaP.toFixed(4);
+      meta.style.transform = `translateY(${((1 - metaP) * 16).toFixed(2)}px)`;
+    };
+  </script>
+</body>
+</html>

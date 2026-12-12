@@ -196,6 +196,8 @@ class TestConfigAndScenesGuardrails(unittest.TestCase):
             "act3_glory.html",
             "act4_stakes.html",
             "act5_cta.html",
+            "hero_preview_intro.html",
+            "hero_preview_stakes.html",
             "hero_preview_end.html",
             "poster.html",
         ]
@@ -251,7 +253,7 @@ class TestBuiltMediaDeliverables(unittest.TestCase):
             self.assertEqual(vstreams[0]["pix_fmt"], "yuv420p")
 
     def test_hero_preview_size_and_streams(self):
-        p = REPO_ROOT / "client/public/hero-stage-preview.mp4"
+        p = REPO_ROOT / "client/public/hero-promo-2570-preview.mp4"
         self.assertTrue(p.exists(), f"Missing hero preview {p}")
         self.assertLessEqual(p.stat().st_size, 1_800_000)
         info = _ffprobe(p)

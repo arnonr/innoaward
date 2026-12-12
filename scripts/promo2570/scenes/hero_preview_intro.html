@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8" />
+  <title>Hero Preview Intro (Center Safe)</title>
+  <link rel="stylesheet" href="/scripts/promo2570/scenes/common.css" />
+  <style>
+    .stage {
+      position: relative;
+      width: 1920px;
+      height: 1080px;
+      background: radial-gradient(circle at 50% 48%, rgba(14, 21, 37, 0.34) 0%, rgba(11, 17, 32, 0.78) 100%);
+    }
+
+    .safe-box {
+      position: absolute;
+      top: 24%;
+      bottom: 32%;
+      left: 12%;
+      right: 12%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+    }
+
+    .beat {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      opacity: 0;
+    }
+
+    .b1-title {
+      font-size: 74px;
+      font-weight: 700;
+      color: var(--ink-on-dark);
+      text-shadow: 0 6px 28px rgba(0, 0, 0, 0.65);
+    }
+
+    .b1-rule {
+      width: 360px;
+      margin-top: 20px;
+    }
+
+    .b2-kicker {
+      font-size: 42px;
+      font-weight: 600;
+      color: var(--honor-gold);
+      text-shadow: 0 4px 20px rgba(0, 0, 0, 0.65);
+      margin-bottom: 6px;
+    }
+
+    .b2-year {
+      font-size: 152px;
+      font-weight: 900;
+      line-height: 0.96;
+      color: var(--ink-on-dark);
+      letter-spacing: -0.02em;
+      text-shadow: 0 12px 36px rgba(0, 0, 0, 0.68);
+    }
+
+    .b2-rule {
+      width: 560px;
+      margin: 18px 0 14px;
+    }
+
+    .b2-sub {
+      font-family: var(--font-display);
+      font-size: 28px;
+      font-weight: 800;
+      letter-spacing: 0.16em;
+      color: var(--honor-gold);
+      text-transform: uppercase;
+      text-shadow: 0 4px 16px rgba(0, 0, 0, 0.65);
+    }
+  </style>
+</head>
+<body>
+  <div class="stage">
+    <div class="safe-box">
+      <div id="beat1" class="beat">
+        <div class="reveal-mask">
+          <div id="b1t" class="th-display b1-title">เตรียมตัวให้พร้อม...</div>
+        </div>
+        <div id="b1r" class="hairline-rule b1-rule"></div>
+      </div>
+
+      <div id="beat2" class="beat">
+        <div class="reveal-mask">
+          <div id="b2k" class="th-display b2-kicker">เวทีกำลังจะกลับมาอีกครั้ง</div>
+        </div>
+        <div id="b2y" class="tabular b2-year">2570</div>
+        <div id="b2r" class="hairline-rule b2-rule"></div>
+        <div id="b2s" class="b2-sub">KMUTNB INNOVATION AWARDS | 2027</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const clamp01 = (v) => Math.max(0, Math.min(1, v));
+    const easeOut = (t) => 1 - Math.pow(1 - clamp01(t), 3);
+
+    window.seekTo = (ms) => {
+      const b1 = document.getElementById('beat1');
+      const b1t = document.getElementById('b1t');
+      const b1r = document.getElementById('b1r');
+
+      const b2 = document.getElementById('beat2');
+      const b2k = document.getElementById('b2k');
+      const b2y = document.getElementById('b2y');
+      const b2r = document.getElementById('b2r');
+      const b2s = document.getElementById('b2s');
+
+      // Beat 1: 0 -> 1480ms
+      const b1In = easeOut((ms - 80) / 420);
+      const b1Out = clamp01((ms - 1220) / 260);
+      b1.style.opacity = (b1In * (1 - b1Out)).toFixed(4);
+      b1t.style.transform = `translateY(${((1 - b1In) * 32).toFixed(2)}px)`;
+      b1r.style.transform = `scaleX(${easeOut((ms - 220) / 480).toFixed(4)})`;
+
+      // Beat 2: 1480 -> 3200ms
+      const b2In = easeOut((ms - 1480) / 420);
+      b2.style.opacity = b2In.toFixed(4);
+      b2k.style.transform = `translateY(${((1 - b2In) * 24).toFixed(2)}px)`;
+      const yScale = 0.9 + 0.1 * easeOut((ms - 1550) / 480);
+      b2y.style.transform = `scale(${yScale.toFixed(4)})`;
+      b2r.style.transform = `scaleX(${easeOut((ms - 1750) / 480).toFixed(4)})`;
+      const subP = easeOut((ms - 1900) / 420);
+      b2s.style.opacity = subP.toFixed(4);
+      b2s.style.transform = `translateY(${((1 - subP) * 16).toFixed(2)}px)`;
+    };
+  </script>
+</body>
+</html>

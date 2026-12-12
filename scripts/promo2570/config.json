@@ -216,15 +216,19 @@
     "height": 540,
     "fps": 24,
     "max_bytes": 1800000,
+    "intro_scene": "hero_preview_intro.html",
+    "intro_duration_sec": 3.2,
+    "stakes_scene": "hero_preview_stakes.html",
+    "stakes_duration_sec": 2.6,
     "end_scene": "hero_preview_end.html",
-    "end_duration_sec": 3.5,
+    "end_duration_sec": 3.4,
     "poster_scene": "poster.html",
     "poster_time_ms": 1200.0
   },
   "outputs": {
     "youtube_master": "output/KMUTNB-Innovation-Awards-2570-Promo.mp4",
     "web_modal": "client/public/promo-2570.mp4",
-    "hero_preview": "client/public/hero-stage-preview.mp4",
+    "hero_preview": "client/public/hero-promo-2570-preview.mp4",
     "poster": "client/public/promo-2570-poster.jpg"
   }
 }

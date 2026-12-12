@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
 import subprocess
 import sys
 import time
@@ -223,11 +224,15 @@ def render_chrome_overlays(
         cdp_renderer.ChromeCDPRenderer(width=w, height=h) as chrome,
     ):
         for act in cfg["acts"]:
+            if only_scenes is not None and act["id"] not in only_scenes:
+                mov_path = overlays_dir / f"{act['id']}.mov"
+                if mov_path.exists():
+                    rendered[act["id"]] = mov_path
+                    continue
+                if only_scenes <= {"hero_intro", "hero_stakes", "hero_end", "poster"}:
+                    continue
             act_id = act["id"]
             mov_path = overlays_dir / f"{act_id}.mov"
-            if only_scenes is not None and act_id not in only_scenes and mov_path.exists():
-                rendered[act_id] = mov_path
-                continue
             scene_url = f"{srv.base_url}/scripts/promo2570/scenes/{act['scene']}"
             print(f"  [Chrome CDP] Rendering {act['scene']} ({act['duration_sec']}s @ {fps}fps)...", flush=True)
             chrome.render_scene_to_mov(
@@ -242,25 +247,31 @@ def render_chrome_overlays(
             rendered[act_id] = mov_path
 
         hp = cfg["hero_preview"]
-        hero_end_mov = overlays_dir / "hero_end.mov"
-        if only_scenes is not None and "hero_end" not in only_scenes and hero_end_mov.exists():
-            rendered["hero_end"] = hero_end_mov
-        else:
-            hero_end_url = f"{srv.base_url}/scripts/promo2570/scenes/{hp['end_scene']}"
+        hero_specs = (
+            ("hero_intro", hp["intro_scene"], float(hp["intro_duration_sec"])),
+            ("hero_stakes", hp["stakes_scene"], float(hp["stakes_duration_sec"])),
+            ("hero_end", hp["end_scene"], float(hp["end_duration_sec"])),
+        )
+        for key, scene_file, dur_sec in hero_specs:
+            mov_path = overlays_dir / f"{key}.mov"
+            if only_scenes is not None and key not in only_scenes and mov_path.exists():
+                rendered[key] = mov_path
+                continue
+            scene_url = f"{srv.base_url}/scripts/promo2570/scenes/{scene_file}"
             print(
-                f"  [Chrome CDP] Rendering {hp['end_scene']} ({hp['end_duration_sec']}s @ {hp['fps']}fps)...",
+                f"  [Chrome CDP] Rendering {scene_file} ({dur_sec}s @ {hp['fps']}fps)...",
                 flush=True,
             )
             chrome.render_scene_to_mov(
-                url=hero_end_url,
-                duration_sec=float(hp["end_duration_sec"]),
+                url=scene_url,
+                duration_sec=dur_sec,
                 fps=int(hp["fps"]),
-                output_mov=hero_end_mov,
+                output_mov=mov_path,
                 transparent=True,
                 width=w,
                 height=h,
             )
-            rendered["hero_end"] = hero_end_mov
+            rendered[key] = mov_path
 
         poster_out = REPO_ROOT / cfg["outputs"]["poster"]
         if only_scenes is not None and "poster" not in only_scenes and poster_out.exists():
@@ -286,7 +297,7 @@ def render_chrome_overlays(
 def build_hero_preview(
     cfg: dict[str, Any],
     act_bases: dict[str, Path],
-    hero_end_mov: Path,
+    hero_overlays: dict[str, Path],
     build_dir: Path,
 ) -> Path:
     hp = cfg["hero_preview"]
@@ -296,25 +307,32 @@ def build_hero_preview(
     max_bytes = int(hp["max_bytes"])
     out_path = REPO_ROOT / cfg["outputs"]["hero_preview"]
     out_path.parent.mkdir(parents=True, exist_ok=True)
+    legacy_path = REPO_ROOT / "client/public/hero-stage-preview.mp4"
 
-    # Slice clean un-overlaid base footage (zero lower-edge YouTube captions!)
+    # HUD-safe promo-matched 14.0s loop:
+    # 0.0-3.2s: Act 1 keyvisual base + hero_intro ("เตรียมตัวให้พร้อม... -> 2570")
+    # 3.2-8.0s: 6 x 0.8s un-overlaid stage & prototype montage shots
+    # 8.0-10.6s: Act 4 blurred stage + hero_stakes ("255,000 บาท • 3 ประเภท • 5 หมวด • Prototype")
+    # 10.6-14.0s: Act 5 keyvisual base + hero_end ("KMUTNB INNOVATION AWARDS | 2027")
     hero_raw = build_dir / "hero_preview_clean_master.mp4"
-    # Total duration: 2.0 + 6*(1.0) + 1.2 + 1.3 + 3.5 = 14.0s
     filter_complex = (
-        f"[0:v]trim=6.5:8.5,setpts=PTS-STARTPTS[h0];"
-        f"[1:v]trim=0.2:1.2,setpts=PTS-STARTPTS[h1];"
-        f"[1:v]trim=1.7:2.7,setpts=PTS-STARTPTS[h2];"
-        f"[1:v]trim=3.2:4.2,setpts=PTS-STARTPTS[h3];"
-        f"[1:v]trim=4.7:5.7,setpts=PTS-STARTPTS[h4];"
-        f"[1:v]trim=6.2:7.2,setpts=PTS-STARTPTS[h5];"
-        f"[1:v]trim=10.7:11.7,setpts=PTS-STARTPTS[h6];"
-        f"[2:v]trim=0.2:1.4,setpts=PTS-STARTPTS[h7];"
-        f"[2:v]trim=3.6:4.9,setpts=PTS-STARTPTS[h8];"
-        f"[3:v]trim=0.0:3.5,setpts=PTS-STARTPTS,fps={fps}[bg5];"
-        f"[4:v]fps={fps},setpts=PTS-STARTPTS[ov5];"
-        f"[bg5][ov5]overlay=format=auto:shortest=1[h9_30];"
-        f"[h0][h1][h2][h3][h4][h5][h6][h7][h8]concat=n=9:v=1:a=0,fps={fps}[montage];"
-        f"[montage][h9_30]concat=n=2:v=1:a=0,"
+        f"[0:v]trim=0.0:3.2,setpts=PTS-STARTPTS,fps={fps}[bg_intro];"
+        f"[5:v]fps={fps},setpts=PTS-STARTPTS[ov_intro];"
+        f"[bg_intro][ov_intro]overlay=format=auto:shortest=1[part_intro];"
+        f"[1:v]trim=0.2:1.0,setpts=PTS-STARTPTS[m0];"
+        f"[1:v]trim=1.7:2.5,setpts=PTS-STARTPTS[m1];"
+        f"[1:v]trim=3.2:4.0,setpts=PTS-STARTPTS[m2];"
+        f"[1:v]trim=4.7:5.5,setpts=PTS-STARTPTS[m3];"
+        f"[1:v]trim=7.7:8.5,setpts=PTS-STARTPTS[m4];"
+        f"[2:v]trim=1.9:2.7,setpts=PTS-STARTPTS[m5];"
+        f"[m0][m1][m2][m3][m4][m5]concat=n=6:v=1:a=0,fps={fps}[part_montage];"
+        f"[3:v]trim=0.0:2.6,setpts=PTS-STARTPTS,fps={fps}[bg_stakes];"
+        f"[6:v]fps={fps},setpts=PTS-STARTPTS[ov_stakes];"
+        f"[bg_stakes][ov_stakes]overlay=format=auto:shortest=1[part_stakes];"
+        f"[4:v]trim=0.0:3.4,setpts=PTS-STARTPTS,fps={fps}[bg_end];"
+        f"[7:v]fps={fps},setpts=PTS-STARTPTS[ov_end];"
+        f"[bg_end][ov_end]overlay=format=auto:shortest=1[part_end];"
+        f"[part_intro][part_montage][part_stakes][part_end]concat=n=4:v=1:a=0,"
         f"scale={w}:{h}:flags=lanczos,setsar=1,format=yuv420p,"
         f"fade=t=in:st=0:d=0.35:color=#0B1120,"
         f"fade=t=out:st=13.55:d=0.45:color=#0B1120[vout]"
@@ -332,9 +350,15 @@ def build_hero_preview(
             "-i",
             str(act_bases["act3"]),
             "-i",
+            str(act_bases["act4"]),
+            "-i",
             str(act_bases["act5"]),
             "-i",
-            str(hero_end_mov),
+            str(hero_overlays["hero_intro"]),
+            "-i",
+            str(hero_overlays["hero_stakes"]),
+            "-i",
+            str(hero_overlays["hero_end"]),
             "-filter_complex",
             filter_complex,
             "-map",
@@ -350,7 +374,7 @@ def build_hero_preview(
             "yuv420p",
             str(hero_raw),
         ],
-        "Assemble HUD-safe Hero preview intermediate",
+        "Assemble HUD-safe promo-matched Hero preview intermediate",
     )
 
     for bitrate in ("780k", "640k", "520k"):
@@ -391,6 +415,7 @@ def build_hero_preview(
         )
         size = out_path.stat().st_size
         if size <= max_bytes:
+            shutil.copyfile(out_path, legacy_path)
             print(f"  [Hero Preview] {out_path.name}: {size / 1024:.1f} KB (<= {max_bytes / 1024:.0f} KB OK)")
             return out_path
 
@@ -479,6 +504,11 @@ def main() -> None:
         default="",
         help="Comma-separated scene ids to re-render via Chrome CDP (e.g. act4); reuses others",
     )
+    parser.add_argument(
+        "--hero-only",
+        action="store_true",
+        help="Rebuild only the Hero preview overlays, Hero preview MP4, and Hero QA sheet",
+    )
     args = parser.parse_args()
 
     t0 = time.monotonic()
@@ -493,6 +523,26 @@ def main() -> None:
 
     print("1/6 Ensuring local Editorial Prestige fonts...")
     fonts_setup.ensure_local_fonts(SCRIPT_DIR / "fonts")
+
+    if args.hero_only:
+        act_bases = {act["id"]: build_dir / f"{act['id']}_base.mp4" for act in cfg["acts"]}
+        if not all(p.exists() for p in act_bases.values()):
+            raise RuntimeError("Missing cached act base videos in .build/; run without --hero-only first")
+        only_scenes = (
+            {s.strip() for s in args.scenes.split(",") if s.strip()}
+            if args.scenes.strip()
+            else {"hero_intro", "hero_stakes", "hero_end"}
+        )
+        print("2/6 Reusing cached base footage acts (--hero-only)...", flush=True)
+        print("3/6 Rendering Hero preview Chrome CDP overlays...", flush=True)
+        overlays = render_chrome_overlays(cfg, build_dir, only_scenes=only_scenes)
+        print("4/6 Building HUD-safe promo-matched Hero preview loop & QA sheet...", flush=True)
+        build_hero_preview(cfg, act_bases, overlays, build_dir)
+        generate_qa_artifacts(cfg, build_dir)
+        elapsed = time.monotonic() - t0
+        p = REPO_ROOT / cfg["outputs"]["hero_preview"]
+        print(f"\nDONE hero-only in {elapsed:.1f}s! {cfg['outputs']['hero_preview']} ({p.stat().st_size / 1024:.1f} KB)")
+        return
 
     print("2/6 Building watermark-cropped, color-graded base footage acts...")
     fps = int(cfg["fps"])
@@ -520,7 +570,8 @@ def main() -> None:
     if args.skip_chrome and (overlays_dir / "hero_end.mov").exists():
         print("4/6 Reusing cached Chrome CDP overlay tracks (--skip-chrome)...")
         overlays = {act["id"]: overlays_dir / f"{act['id']}.mov" for act in cfg["acts"]}
-        overlays["hero_end"] = overlays_dir / "hero_end.mov"
+        for hk in ("hero_intro", "hero_stakes", "hero_end"):
+            overlays[hk] = overlays_dir / f"{hk}.mov"
     else:
         only_scenes = (
             {s.strip() for s in args.scenes.split(",") if s.strip()}
@@ -656,7 +707,7 @@ def main() -> None:
     )
 
     print("6/6 Building HUD-safe silent Hero preview loop & QA contact sheets...")
-    build_hero_preview(cfg, act_bases, overlays["hero_end"], build_dir)
+    build_hero_preview(cfg, act_bases, overlays, build_dir)
     generate_qa_artifacts(cfg, build_dir)
 
     elapsed = time.monotonic() - t0
