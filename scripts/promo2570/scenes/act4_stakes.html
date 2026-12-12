@@ -185,7 +185,7 @@
       // 5 domain chips
       [0, 1, 2, 3, 4].forEach((i) => {
         const chip = document.getElementById(`d${i}`);
-        const p = easeOut((ms - (3400 + i * 240)) / 420);
+        const p = easeOut((ms - (2500 + i * 160)) / 420);
         chip.style.opacity = p.toFixed(4);
         chip.style.transform = `translateY(${((1 - p) * 18).toFixed(2)}px)`;
       });

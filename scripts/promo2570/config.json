@@ -4,14 +4,14 @@
   "width": 1920,
   "height": 1080,
   "crops": {
-    "hilight69": "crop=1728:972:96:100,scale=1920:1080:flags=lanczos,setsar=1",
-    "prototype": "crop=1600:900:160:90,scale=1920:1080:flags=lanczos,setsar=1",
+    "hilight69": "delogo=x=1375:y=42:w=495:h=148,crop=1792:1008:64:36,scale=1920:1080:flags=lanczos,setsar=1",
+    "prototype": "crop=1520:855:200:112,scale=1920:1080:flags=lanczos,setsar=1",
     "keyvisual": "scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,setsar=1"
   },
   "grade": {
     "standard": "eq=contrast=1.06:saturation=1.06:brightness=-0.02,vignette=PI/5",
-    "dimmed_hook": "eq=contrast=1.08:saturation=0.72:brightness=-0.16,vignette=PI/4",
-    "dark_ledger_bg": "gblur=sigma=14,eq=contrast=0.92:saturation=0.40:brightness=-0.38,vignette=PI/4"
+    "dimmed_hook": "gblur=sigma=5,eq=contrast=1.08:saturation=0.62:brightness=-0.22,vignette=PI/4",
+    "dark_ledger_bg": "gblur=sigma=18,eq=contrast=0.90:saturation=0.35:brightness=-0.42,vignette=PI/4"
   },
   "audio": {
     "crossfade_sec": 1.5,
@@ -53,7 +53,7 @@
         {
           "type": "video",
           "source": "hilight69.mp4",
-          "start_sec": 6.2,
+          "start_sec": 48.2,
           "duration_sec": 2.7,
           "crop_preset": "hilight69",
           "grade_preset": "dimmed_hook"
@@ -61,7 +61,7 @@
         {
           "type": "video",
           "source": "hilight69.mp4",
-          "start_sec": 12.2,
+          "start_sec": 111.8,
           "duration_sec": 2.8,
           "crop_preset": "hilight69",
           "grade_preset": "dimmed_hook"
@@ -118,7 +118,7 @@
         {
           "type": "video",
           "source": "video/ระบบการตรวจคัดกรองโรคมะเร็งตับผ่านการวิเคราะห์สารประกอบอินทรีย์ระเหยง่ายในลมหายใจด้วยระบบปัญญาประดิษฐ์.mp4",
-          "start_sec": 59.5,
+          "start_sec": 68.0,
           "duration_sec": 1.5,
           "crop_preset": "prototype",
           "grade_preset": "standard"
@@ -184,7 +184,7 @@
         {
           "type": "video",
           "source": "hilight69.mp4",
-          "start_sec": 114.5,
+          "start_sec": 65.0,
           "duration_sec": 8.0,
           "crop_preset": "hilight69",
           "grade_preset": "dark_ledger_bg"

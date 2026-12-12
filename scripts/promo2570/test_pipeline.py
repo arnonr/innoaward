@@ -4,6 +4,7 @@ import json
 import os
 import socket
 import struct
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -206,6 +207,74 @@ class TestConfigAndScenesGuardrails(unittest.TestCase):
             self.assertNotIn("background-clip: text", txt)
             for bad in FORBIDDEN_STRINGS:
                 self.assertNotIn(bad, txt, f"Forbidden string '{bad}' in {fname}")
+
+
+REPO_ROOT = SCRIPT_DIR.parent.parent
+
+
+def _ffprobe(path: Path) -> dict:
+    out = subprocess.check_output(
+        [
+            "/opt/homebrew/bin/ffprobe",
+            "-v",
+            "error",
+            "-show_format",
+            "-show_streams",
+            "-of",
+            "json",
+            str(path),
+        ],
+        text=True,
+    )
+    return json.loads(out)
+
+
+class TestBuiltMediaDeliverables(unittest.TestCase):
+    def test_youtube_and_web_masters(self):
+        for rel in (
+            "output/KMUTNB-Innovation-Awards-2570-Promo.mp4",
+            "client/public/promo-2570.mp4",
+        ):
+            p = REPO_ROOT / rel
+            self.assertTrue(p.exists(), f"Missing deliverable {p}")
+            info = _ffprobe(p)
+            dur = float(info["format"]["duration"])
+            self.assertGreaterEqual(dur, 41.5)
+            self.assertLessEqual(dur, 42.5)
+            vstreams = [s for s in info["streams"] if s["codec_type"] == "video"]
+            astreams = [s for s in info["streams"] if s["codec_type"] == "audio"]
+            self.assertEqual(len(vstreams), 1)
+            self.assertEqual(len(astreams), 1)
+            self.assertEqual(vstreams[0]["width"], 1920)
+            self.assertEqual(vstreams[0]["height"], 1080)
+            self.assertEqual(vstreams[0]["r_frame_rate"], "30/1")
+            self.assertEqual(vstreams[0]["pix_fmt"], "yuv420p")
+
+    def test_hero_preview_size_and_streams(self):
+        p = REPO_ROOT / "client/public/hero-stage-preview.mp4"
+        self.assertTrue(p.exists(), f"Missing hero preview {p}")
+        self.assertLessEqual(p.stat().st_size, 1_800_000)
+        info = _ffprobe(p)
+        dur = float(info["format"]["duration"])
+        self.assertGreaterEqual(dur, 13.5)
+        self.assertLessEqual(dur, 14.5)
+        vstreams = [s for s in info["streams"] if s["codec_type"] == "video"]
+        astreams = [s for s in info["streams"] if s["codec_type"] == "audio"]
+        self.assertEqual(len(vstreams), 1)
+        self.assertEqual(len(astreams), 0, "Hero preview must be muted (-an)")
+        self.assertEqual(vstreams[0]["width"], 960)
+        self.assertEqual(vstreams[0]["height"], 540)
+        self.assertEqual(vstreams[0]["r_frame_rate"], "24/1")
+        self.assertEqual(vstreams[0]["pix_fmt"], "yuv420p")
+
+    def test_poster_image(self):
+        p = REPO_ROOT / "client/public/promo-2570-poster.jpg"
+        self.assertTrue(p.exists(), f"Missing poster {p}")
+        self.assertLessEqual(p.stat().st_size, 350_000)
+        info = _ffprobe(p)
+        vstreams = [s for s in info["streams"] if s["codec_type"] == "video"]
+        self.assertEqual(vstreams[0]["width"], 1920)
+        self.assertEqual(vstreams[0]["height"], 1080)
 
 
 if __name__ == "__main__":
