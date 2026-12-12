@@ -33,3 +33,6 @@ Thumbs.db
 *.mp4
 video/
 server/uploads/
+output/
+scripts/promo2570/.build/
+scripts/promo2570/fonts/
