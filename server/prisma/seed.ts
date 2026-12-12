@@ -12,6 +12,7 @@ import {
   LEVELS_2569_DEFAULTS,
   CATEGORIES_2570_DEFAULTS,
   CATEGORIES_2569_LEGACY,
+  DEFAULT_SHARED_CRITERIA_2570,
 } from '../src/modules/config/competition-defaults';
 
 const prisma = new PrismaClient();
@@ -119,32 +120,24 @@ async function main() {
   console.log('  -> Seeding Categories...');
   const categoryMap = new Map<string, any>();
 
-  for (const cat of CATEGORIES_2570_DEFAULTS) {
+  for (const cat of [...CATEGORIES_2570_DEFAULTS, ...CATEGORIES_2569_LEGACY]) {
+    const is2570 = CATEGORIES_2570_DEFAULTS.some((c) => c.code === cat.code);
+    const categoryMasterData = {
+      code: cat.code,
+      nameTh: cat.nameTh,
+      nameEn: cat.nameEn,
+      descriptionTh: cat.descriptionTh,
+      descriptionEn: cat.descriptionEn,
+      icon: cat.icon,
+      color: cat.color,
+      bgImage: cat.bgImage,
+      orderIndex: cat.orderIndex,
+      isActive: is2570,
+    };
     const created = await prisma.category.upsert({
       where: { code: cat.code },
-      update: {
-        ...cat,
-        isActive: true,
-      },
-      create: {
-        ...cat,
-        isActive: true,
-      },
-    });
-    categoryMap.set(cat.code, created);
-  }
-
-  for (const cat of CATEGORIES_2569_LEGACY) {
-    const created = await prisma.category.upsert({
-      where: { code: cat.code },
-      update: {
-        ...cat,
-        isActive: false,
-      },
-      create: {
-        ...cat,
-        isActive: false,
-      },
+      update: categoryMasterData,
+      create: categoryMasterData,
     });
     categoryMap.set(cat.code, created);
   }
@@ -163,7 +156,9 @@ async function main() {
       announcementDate: new Date('2027-05-15T09:00:00+07:00'),
       eventDate: new Date('2027-06-25T08:30:00+07:00'),
       isCurrent: true,
+      royalTrophyPublished: false,
       status: CompetitionStatus.OPEN_FOR_SUBMISSION,
+      sharedCriteriaConfig: DEFAULT_SHARED_CRITERIA_2570 as any,
     },
     {
       year: 2569,
@@ -176,6 +171,7 @@ async function main() {
       announcementDate: new Date('2026-05-15T09:00:00+07:00'),
       eventDate: new Date('2026-06-26T08:30:00+07:00'),
       isCurrent: false,
+      royalTrophyPublished: true,
       status: CompetitionStatus.COMPLETED,
     },
     {
@@ -185,6 +181,7 @@ async function main() {
       titleEn: 'KMUTNB Innovation Awards 2025',
       eventDate: new Date('2025-06-26T08:30:00Z'),
       isCurrent: false,
+      royalTrophyPublished: true,
       status: CompetitionStatus.COMPLETED,
     },
     {
@@ -194,6 +191,7 @@ async function main() {
       titleEn: 'KMUTNB Innovation Awards 2024',
       eventDate: new Date('2024-06-28T08:30:00Z'),
       isCurrent: false,
+      royalTrophyPublished: true,
       status: CompetitionStatus.COMPLETED,
     },
     {
@@ -203,6 +201,7 @@ async function main() {
       titleEn: 'KMUTNB Innovation Awards 2023',
       eventDate: new Date('2023-06-25T08:30:00Z'),
       isCurrent: false,
+      royalTrophyPublished: true,
       status: CompetitionStatus.COMPLETED,
     },
   ];
@@ -227,6 +226,17 @@ async function main() {
 
       for (const catSpec of CATEGORIES_2570_DEFAULTS) {
         const cat = categoryMap.get(catSpec.code);
+        const guideFields = {
+          customNameEn: catSpec.nameEn,
+          summaryTh: catSpec.summaryTh,
+          subTopics: catSpec.subTopics as any,
+          exampleWorks: catSpec.exampleWorks as any,
+          overlapHintTh: catSpec.overlapHintTh,
+          extraCriteria: catSpec.extraCriteria as any,
+          prizeSummary: prizeSummary2570,
+          isActive: true,
+          orderIndex: catSpec.orderIndex,
+        };
         await prisma.competitionYearCategory.upsert({
           where: {
             competitionYearId_categoryId: {
@@ -237,16 +247,12 @@ async function main() {
           update: {
             customNameTh: null,
             customDescription: null,
-            prizeSummary: prizeSummary2570,
-            isActive: true,
-            orderIndex: catSpec.orderIndex,
+            ...guideFields,
           },
           create: {
             competitionYearId: createdYear.id,
             categoryId: cat.id,
-            prizeSummary: prizeSummary2570,
-            isActive: true,
-            orderIndex: catSpec.orderIndex,
+            ...guideFields,
           },
         });
       }

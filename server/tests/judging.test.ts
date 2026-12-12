@@ -209,7 +209,7 @@ describe("Judging, Weighted Rubric Evaluation & Result Publishing (/api/judging)
     const judgeEngSub = judgeListJson.data.find((s: any) => s.id === engSubId);
     expect(judgeEngSub).toBeDefined();
     expect(judgeEngSub.isRoyalTrophy).toBe(true);
-    expect(judgeEngSub.trophyShortTh).toBe("ถ้วยพระราชทานฯ");
+    expect(judgeEngSub.trophyShortTh).toBe("ถ้วยรางวัลเกียรติยศ");
     expect(judgeListJson.data.some((s: any) => s.id === agriSubId)).toBe(false);
 
     // Admin sees both tiers with distinct trophy metadata
@@ -392,7 +392,7 @@ describe("Judging, Weighted Rubric Evaluation & Result Publishing (/api/judging)
       expect(manualAwardJson.data.round3Result).toBe("รางวัลชนะเลิศกิตติมศักดิ์ (ถ้วยรางวัล มจพ.)");
 
       // Review Focus #5: Award GRAND_WINNER without manual round3Result / awardNameTh override
-      // 1) general_public -> รางวัลชนะเลิศ (ถ้วยพระราชทานฯ)
+      // Canonical DB stores ถ้วยพระราชทานฯ while read-time response masks to ถ้วยรางวัลเกียรติยศ when royalTrophyPublished=false
       const engAwardRes = await app.handle(
         new Request(`http://localhost/api/submissions/${engSubId}/status`, {
           method: "PATCH",
@@ -409,7 +409,7 @@ describe("Judging, Weighted Rubric Evaluation & Result Publishing (/api/judging)
       );
       expect(engAwardRes.status).toBe(200);
       const engAwardJson: any = await engAwardRes.json();
-      expect(engAwardJson.data.round3Result).toBe("รางวัลชนะเลิศ (ถ้วยพระราชทานฯ)");
+      expect(engAwardJson.data.round3Result).toBe("รางวัลชนะเลิศ (ถ้วยรางวัลเกียรติยศ)");
       const engAwardDb = await prisma.submission.findUnique({ where: { id: engSubId } });
       expect(engAwardDb?.awardNameTh).toBe("รางวัลชนะเลิศ (ถ้วยพระราชทานฯ)");
 
@@ -462,16 +462,18 @@ describe("Judging, Weighted Rubric Evaluation & Result Publishing (/api/judging)
 
       const r3Ann = annCheckJson.data.find((a: any) => a.id === r3AnnId);
       expect(r3Ann).toBeDefined();
-      expect(r3Ann.title).toContain("ถ้วยพระราชทานฯ");
+      expect(r3Ann.title).toContain("ถ้วยรางวัลเกียรติยศ");
       expect(r3Ann.title).toContain("ถ้วยรางวัล มจพ.");
+      expect(r3Ann.title).not.toContain("ถ้วยพระราชทาน");
       expect(r3Ann.title).not.toContain("โล่");
-      expect(r3Ann.abstract).toContain("ถ้วยพระราชทานฯ");
+      expect(r3Ann.abstract).toContain("ถ้วยรางวัลเกียรติยศ");
       expect(r3Ann.abstract).toContain("ถ้วยรางวัล มจพ.");
+      expect(r3Ann.abstract).not.toContain("ถ้วยพระราชทาน");
       expect(r3Ann.abstract).not.toContain("โล่");
 
       const engRoster = r3Ann.roster.find((r: any) => r.code === engTrackingCode);
       const agriRoster = r3Ann.roster.find((r: any) => r.code === agriTrackingCode);
-      expect(engRoster?.awardTierText).toBe("รางวัลชนะเลิศ (ถ้วยพระราชทานฯ)");
+      expect(engRoster?.awardTierText).toBe("รางวัลชนะเลิศ (ถ้วยรางวัลเกียรติยศ)");
       expect(agriRoster?.awardTierText).toBe("รางวัลชนะเลิศ (ถ้วยรางวัล มจพ.)");
     } finally {
       if (r2AnnId) await prisma.announcement.deleteMany({ where: { id: r2AnnId } });

@@ -61,7 +61,7 @@ function truncateTextToWidth(ctx, text, maxWidth) {
   return `${sliced}…`;
 }
 
-function createOverviewGlassTexture() {
+function createOverviewGlassTexture(royalTrophyPublished = false) {
   const canvas = document.createElement('canvas');
   canvas.width = 2048;
   canvas.height = 1152;
@@ -190,7 +190,9 @@ function createOverviewGlassTexture() {
   ctx.fillStyle = '#FBBF24';
   fillFittedText(
     ctx,
-    '★ ชิงถ้วยพระราชทานฯ (บุคคลทั่วไป) และถ้วยรางวัล มจพ. (อุดมศึกษา • ต่ำกว่าอุดมศึกษา)',
+    royalTrophyPublished
+      ? '★ ชิงถ้วยพระราชทานฯ (บุคคลทั่วไป) และถ้วยรางวัล มจพ. (อุดมศึกษา • ต่ำกว่าอุดมศึกษา)'
+      : '★ ชิงถ้วยรางวัลเกียรติยศ (บุคคลทั่วไป) และถ้วยรางวัล มจพ. (อุดมศึกษา • ต่ำกว่าอุดมศึกษา)',
     194,
     192,
     880,
@@ -201,7 +203,9 @@ function createOverviewGlassTexture() {
   ctx.fillStyle = '#FFFBEB';
   fillFittedText(
     ctx,
-    'สมเด็จพระกนิษฐาธิราชเจ้า กรมสมเด็จพระเทพรัตนราชสุดาฯ สยามบรมราชกุมารี',
+    royalTrophyPublished
+      ? 'สมเด็จพระกนิษฐาธิราชเจ้า กรมสมเด็จพระเทพรัตนราชสุดาฯ สยามบรมราชกุมารี'
+      : 'โครงการประกวดสิ่งประดิษฐ์และนวัตกรรมพระจอมเกล้าพระนครเหนือ ประจำปี 2570',
     194,
     220,
     880,
@@ -281,7 +285,7 @@ function createOverviewGlassTexture() {
   const bottomCards = [
     {
       kicker: 'เกียรติยศสูงสุด • TROPHY HONORS',
-      title: 'ถ้วยพระราชทานฯ & ถ้วย มจพ.',
+      title: royalTrophyPublished ? 'ถ้วยพระราชทานฯ & ถ้วย มจพ.' : 'ถ้วยรางวัลเกียรติยศ & ถ้วย มจพ.',
       sub: 'สูงสุดแห่งเกียรติยศ 3 ประเภทการแข่งขัน',
       accent: '#FBBF24',
     },
@@ -397,7 +401,7 @@ function createBackTabGlassTexture() {
   return tex;
 }
 
-function createSpotlightSubCardTexture() {
+function createSpotlightSubCardTexture(royalTrophyPublished = false) {
   const canvas = document.createElement('canvas');
   canvas.width = 1024;
   canvas.height = 1280;
@@ -459,7 +463,11 @@ function createSpotlightSubCardTexture() {
   ctx.textAlign = 'center';
   ctx.font = '700 22px "JetBrains Mono", monospace';
   ctx.fillStyle = '#FBBF24';
-  ctx.fillText('THE ROYAL INNOVATION AWARD', W / 2, 540);
+  ctx.fillText(
+    royalTrophyPublished ? 'THE ROYAL INNOVATION AWARD' : 'KMUTNB INNOVATION AWARD',
+    W / 2,
+    540
+  );
 
   ctx.font = '700 56px "Prompt", sans-serif';
   ctx.fillStyle = '#FFFFFF';
@@ -505,7 +513,7 @@ function createSpotlightSubCardTexture() {
   return tex;
 }
 
-function createBreakthroughGlassTexture() {
+function createBreakthroughGlassTexture(royalTrophyPublished = false) {
   const canvas = document.createElement('canvas');
   canvas.width = 2048;
   canvas.height = 1152;
@@ -559,7 +567,9 @@ function createBreakthroughGlassTexture() {
   ctx.fillStyle = '#E2E8F0';
   fillFittedText(
     ctx,
-    '5 หมวดนวัตกรรมเป้าหมาย • ชิงถ้วยพระราชทานฯ ถ้วยรางวัล มจพ. และเงินรางวัลรวม 255,000 บาท',
+    royalTrophyPublished
+      ? '5 หมวดนวัตกรรมเป้าหมาย • ชิงถ้วยพระราชทานฯ ถ้วยรางวัล มจพ. และเงินรางวัลรวม 255,000 บาท'
+      : '5 หมวดนวัตกรรมเป้าหมาย • ชิงถ้วยรางวัลเกียรติยศ ถ้วยรางวัล มจพ. และเงินรางวัลรวม 255,000 บาท',
     W / 2,
     720,
     W - 160,
@@ -709,6 +719,7 @@ export default function HeroThreeStage({
   onSelectDomain,
   onSelectOverview,
   isPaused = false,
+  royalTrophyPublished = false,
 }) {
   const containerRef = useRef(null);
   const activeDomainRef = useRef(activeDomainIndex);
@@ -716,6 +727,8 @@ export default function HeroThreeStage({
   const onSelectDomainRef = useRef(onSelectDomain);
   const onSelectOverviewRef = useRef(onSelectOverview);
   const isPausedRef = useRef(isPaused);
+  const royalTrophyPublishedRef = useRef(Boolean(royalTrophyPublished));
+  const refreshRoyalTrophyTexturesRef = useRef(null);
 
   useEffect(() => {
     isPausedRef.current = isPaused;
@@ -983,7 +996,7 @@ export default function HeroThreeStage({
     overviewGroup.position.set(0, 0.25, 0);
     scene.add(overviewGroup);
 
-    const overviewTex = createOverviewGlassTexture();
+    const overviewTex = createOverviewGlassTexture(royalTrophyPublishedRef.current);
     disposableTextures.push(overviewTex);
     const backTabTex = createBackTabGlassTexture();
     disposableTextures.push(backTabTex);
@@ -1048,14 +1061,18 @@ export default function HeroThreeStage({
     if (typeof document !== 'undefined' && document.fonts?.ready) {
       document.fonts.ready.then(() => {
         if (isDisposed) return;
-        const freshOverviewTex = createOverviewGlassTexture();
+        const prevTex = mainGlassUniforms.uPanelTex.value;
+        const freshOverviewTex = createOverviewGlassTexture(royalTrophyPublishedRef.current);
         mainGlassUniforms.uPanelTex.value = freshOverviewTex;
         disposableTextures.push(freshOverviewTex);
+        if (prevTex && prevTex !== placeholderTex) {
+          prevTex.dispose();
+        }
       }).catch(() => {});
     }
 
-    // Floating Right 3D Sub-Card (THE ROYAL INNOVATION AWARD) at z = +0.22
-    const spotlightTex = createSpotlightSubCardTexture();
+    // Floating Right 3D Sub-Card at z = +0.22
+    const spotlightTex = createSpotlightSubCardTexture(royalTrophyPublishedRef.current);
     disposableTextures.push(spotlightTex);
     const spotlightGeo = new THREE.PlaneGeometry(1.56, 1.95);
     disposableGeometries.push(spotlightGeo);
@@ -1161,9 +1178,38 @@ export default function HeroThreeStage({
     const ensureBreakthroughHydrated = () => {
       if (isDisposed || isBreakthroughHydrated) return;
       isBreakthroughHydrated = true;
-      const btTex = createBreakthroughGlassTexture();
+      const btTex = createBreakthroughGlassTexture(royalTrophyPublishedRef.current);
       disposableTextures.push(btTex);
       breakthroughUniforms.uPanelTex.value = btTex;
+    };
+
+    refreshRoyalTrophyTexturesRef.current = (isPublished) => {
+      if (isDisposed) return;
+      const prevOverviewTex = mainGlassUniforms.uPanelTex.value;
+      const nextOverviewTex = createOverviewGlassTexture(isPublished);
+      mainGlassUniforms.uPanelTex.value = nextOverviewTex;
+      disposableTextures.push(nextOverviewTex);
+      if (prevOverviewTex && prevOverviewTex !== placeholderTex) {
+        prevOverviewTex.dispose();
+      }
+
+      const prevSpotlightTex = spotlightUniforms.uPanelTex.value;
+      const nextSpotlightTex = createSpotlightSubCardTexture(isPublished);
+      spotlightUniforms.uPanelTex.value = nextSpotlightTex;
+      disposableTextures.push(nextSpotlightTex);
+      if (prevSpotlightTex && prevSpotlightTex !== placeholderTex) {
+        prevSpotlightTex.dispose();
+      }
+
+      if (isBreakthroughHydrated) {
+        const prevBtTex = breakthroughUniforms.uPanelTex.value;
+        const nextBtTex = createBreakthroughGlassTexture(isPublished);
+        breakthroughUniforms.uPanelTex.value = nextBtTex;
+        disposableTextures.push(nextBtTex);
+        if (prevBtTex && prevBtTex !== placeholderTex) {
+          prevBtTex.dispose();
+        }
+      }
     };
 
     const ensureDomainHydrated = (idx) => {
@@ -1467,6 +1513,7 @@ export default function HeroThreeStage({
 
     return () => {
       isDisposed = true;
+      refreshRoyalTrophyTexturesRef.current = null;
       deferredTimers.forEach((id) => clearTimeout(id));
       renderer.setAnimationLoop(null);
       resizeObserver?.disconnect();
@@ -1485,6 +1532,13 @@ export default function HeroThreeStage({
       }
     };
   }, []);
+
+  useEffect(() => {
+    const nextPublished = Boolean(royalTrophyPublished);
+    if (royalTrophyPublishedRef.current === nextPublished) return;
+    royalTrophyPublishedRef.current = nextPublished;
+    refreshRoyalTrophyTexturesRef.current?.(nextPublished);
+  }, [royalTrophyPublished]);
 
   return <div ref={containerRef} className="hero-three-canvas-wrap hero-three-interactive" />;
 }

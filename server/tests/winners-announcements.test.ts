@@ -1,7 +1,11 @@
-import { test, expect, describe } from "bun:test";
+import { test, expect, describe, afterAll } from "bun:test";
 import { Elysia } from "elysia";
 import { winnersController } from "../src/modules/winners/winners.controller";
 import { announcementsController } from "../src/modules/announcements/announcements.controller";
+import { configController } from "../src/modules/config/config.controller";
+import { authController } from "../src/modules/auth/auth.controller";
+import { submissionsController } from "../src/modules/submissions/submissions.controller";
+import { judgingController } from "../src/modules/judging/judging.controller";
 import {
   CATEGORIES_2570_DEFAULTS,
   LEVELS_2569_DEFAULTS,
@@ -10,11 +14,24 @@ import {
   formatLevelPrizeSummaryLine,
 } from "../src/modules/config/competition-defaults";
 import { prisma } from "../src/lib/prisma";
+import { Role } from "@prisma/client";
 
 describe("Winners Hall of Fame & Announcements Modules", () => {
   const app = new Elysia()
+    .use(authController)
+    .use(configController)
     .use(winnersController)
-    .use(announcementsController);
+    .use(announcementsController)
+    .use(submissionsController)
+    .use(judgingController);
+
+  const createdEmails: string[] = [];
+
+  afterAll(async () => {
+    if (createdEmails.length > 0) {
+      await prisma.user.deleteMany({ where: { email: { in: createdEmails } } });
+    }
+  });
 
   test("GET /api/winners returns all awarded submissions", async () => {
     const response = await app.handle(new Request("http://localhost/api/winners"));
@@ -66,9 +83,13 @@ describe("Winners Hall of Fame & Announcements Modules", () => {
     const openingAnn = json.data.find((a: any) => a.category === "general");
     expect(openingAnn).toBeDefined();
     expect(openingAnn.title).toContain("2570");
+    expect(openingAnn.title).toContain("ถ้วยรางวัลเกียรติยศ");
+    expect(openingAnn.title).not.toContain("ถ้วยพระราชทาน");
     expect(openingAnn.abstract).toContain("255,000 บาท");
     expect(openingAnn.abstract).toContain("3 ประเภท");
     expect(openingAnn.abstract).toContain("28 ก.พ. 2570");
+    expect(openingAnn.abstract).toContain("ถ้วยรางวัลเกียรติยศ");
+    expect(openingAnn.abstract).not.toContain("ถ้วยพระราชทาน");
     expect(String(openingAnn.abstract || "")).not.toContain("โล่");
 
     // Mock finalists announcement stays hidden until Round 1 results are published
@@ -80,6 +101,8 @@ describe("Winners Hall of Fame & Announcements Modules", () => {
     expect(winnersAnn.date).toBe("มิถุนายน 2569");
     expect(winnersAnn.title).toContain("KMUTNB Innovation Awards 2026");
     expect(winnersAnn.title).toContain("ประจำปี 2569");
+    expect(winnersAnn.title).toContain("ถ้วยพระราชทานฯ");
+    expect(winnersAnn.abstract).toContain("ถ้วยพระราชทาน");
     expect(winnersAnn.roster.length).toBe(6);
     expect(winnersAnn.roster[0].code).toBe("KMUTNB-2569-0001");
   });
@@ -182,12 +205,220 @@ describe("Winners Hall of Fame & Announcements Modules", () => {
     expect(LEVELS_2570_DEFAULTS.length).toBe(3);
   });
 
-  test("GET /api/news returns announcements as alias", async () => {
+  test("GET /api/news returns announcements as alias and masks 2570 Royal Trophy mentions", async () => {
     const response = await app.handle(new Request("http://localhost/api/news"));
     expect(response.status).toBe(200);
 
-    const json = await response.json();
+    const json: any = await response.json();
     expect(json.success).toBe(true);
     expect(Array.isArray(json.data)).toBe(true);
+
+    const item2570 = json.data.find((a: any) => String(a.title || "").includes("2570"));
+    expect(item2570).toBeDefined();
+    expect(item2570.title).toContain("ถ้วยรางวัลเกียรติยศ");
+    expect(item2570.title).not.toContain("ถ้วยพระราชทาน");
+    expect(item2570.summary).toContain("ถ้วยรางวัลเกียรติยศ");
+    expect(item2570.summary).not.toContain("ถ้วยพระราชทาน");
+
+    // Single announcement detail endpoint also masks 2570
+    const singleRes = await app.handle(new Request(`http://localhost/api/announcements/${item2570.id}`));
+    expect(singleRes.status).toBe(200);
+    const singleJson: any = await singleRes.json();
+    expect(singleJson.data.title).toContain("ถ้วยรางวัลเกียรติยศ");
+    expect(singleJson.data.title).not.toContain("ถ้วยพระราชทาน");
+  });
+
+  test("Read-time masking on /api/winners, /api/announcements, and submissions preserves canonical DB and restores on toggle", async () => {
+    const adminEmail = `admin-winmask-${Date.now()}@kmutnb.ac.th`;
+    const contestantEmail = `con-winmask-${Date.now()}@kmutnb.ac.th`;
+    createdEmails.push(adminEmail, contestantEmail);
+
+    const regAdmin = await app.handle(
+      new Request("http://localhost/api/auth/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: adminEmail,
+          password: "AdminPassword2027!",
+          fullName: "Admin Winner Mask Tester",
+          educationLevel: "general_public",
+        }),
+      })
+    );
+    const adminJson: any = await regAdmin.json();
+    await prisma.user.update({ where: { id: adminJson.user.id }, data: { role: Role.ADMIN } });
+    const adminToken = adminJson.token;
+
+    const regCon = await app.handle(
+      new Request("http://localhost/api/auth/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: contestantEmail,
+          password: "ContestantPassword2027!",
+          fullName: "Contestant Winner Mask Tester",
+          educationLevel: "general_public",
+        }),
+      })
+    );
+    const conToken = ((await regCon.json()) as any).token;
+
+    const year2570Before = await prisma.competitionYear.findUnique({ where: { year: 2570 } });
+    let createdSubId = "";
+    let createdTrackingCode = "";
+    let createdAnnId = "";
+
+    try {
+      const subRes = await app.handle(
+        new Request("http://localhost/api/submissions", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${conToken}`,
+          },
+          body: JSON.stringify({
+            year: 2570,
+            titleTh: "ต้นแบบทดสอบการซ่อนชื่อถ้วย 2570",
+            category: "engineering_ai",
+            educationLevel: "general_public",
+            teamName: "MaskCheck Team",
+            abstractTh: "บทคัดย่อทดสอบ",
+            hasPrototypeConfirmed: true,
+            isDraft: false,
+          }),
+        })
+      );
+      expect(subRes.status).toBe(200);
+      const subJson: any = await subRes.json();
+      createdSubId = subJson.data.id;
+      createdTrackingCode = subJson.data.trackingCode;
+      expect(subJson.data.trophyShortTh).toBe("ถ้วยรางวัลเกียรติยศ");
+      expect(JSON.stringify(subJson.data)).not.toContain("ถ้วยพระราชทาน");
+
+      const awardRes = await app.handle(
+        new Request(`http://localhost/api/submissions/${createdSubId}/status`, {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${adminToken}`,
+          },
+          body: JSON.stringify({
+            status: "AWARDED",
+            round1Status: "PASSED",
+            round2Status: "PASSED",
+            round3Status: "PASSED",
+            awardTier: "GRAND_WINNER",
+            prizeDetails: "ได้รับถ้วยพระราชทานจาก สมเด็จพระกนิษฐาธิราชเจ้า กรมสมเด็จพระเทพรัตนราชสุดา ฯ สยามบรมราชกุมารี พร้อมเงินรางวัล 40,000 บาท",
+          }),
+        })
+      );
+      expect(awardRes.status).toBe(200);
+      const awardJson: any = await awardRes.json();
+      expect(awardJson.data.round3Result).toBe("รางวัลชนะเลิศ (ถ้วยรางวัลเกียรติยศ)");
+      expect(awardJson.data.awardNameTh).toBe("รางวัลชนะเลิศ (ถ้วยรางวัลเกียรติยศ)");
+
+      // Canonical DB keeps Royal Trophy string intact
+      const dbSub = await prisma.submission.findUnique({ where: { id: createdSubId } });
+      expect(dbSub?.awardNameTh).toBe("รางวัลชนะเลิศ (ถ้วยพระราชทานฯ)");
+
+      const pubR3 = await app.handle(
+        new Request("http://localhost/api/judging/publish-results", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${adminToken}`,
+          },
+          body: JSON.stringify({ year: 2570, stage: "ROUND_3" }),
+        })
+      );
+      expect(pubR3.status).toBe(200);
+      createdAnnId = ((await pubR3.json()) as any).data.announcementId;
+
+      // Read-time masked across /api/winners, /api/announcements, /api/submissions/status, /api/submissions/my
+      const winners2570: any = await (
+        await app.handle(new Request("http://localhost/api/winners?year=2570"))
+      ).json();
+      const maskedWinner = winners2570.data.find((w: any) => w.id === createdSubId);
+      expect(maskedWinner).toBeDefined();
+      expect(maskedWinner.trophyShortTh).toBe("ถ้วยรางวัลเกียรติยศ");
+      expect(maskedWinner.awardNameTh).toBe("รางวัลชนะเลิศ (ถ้วยรางวัลเกียรติยศ)");
+      expect(maskedWinner.prizeDetails).toContain("ถ้วยรางวัลเกียรติยศ");
+      expect(JSON.stringify(maskedWinner)).not.toContain("ถ้วยพระราชทาน");
+      expect(JSON.stringify(maskedWinner)).not.toContain("พระเทพ");
+
+      const myRes: any = await (
+        await app.handle(
+          new Request("http://localhost/api/submissions/my", {
+            headers: { Authorization: `Bearer ${conToken}` },
+          })
+        )
+      ).json();
+      const myItem = myRes.data.find((s: any) => s.id === createdSubId);
+      expect(myItem.trophyShortTh).toBe("ถ้วยรางวัลเกียรติยศ");
+      expect(JSON.stringify(myItem)).not.toContain("ถ้วยพระราชทาน");
+
+      const statusRes: any = await (
+        await app.handle(
+          new Request(`http://localhost/api/submissions/status/${createdTrackingCode}`)
+        )
+      ).json();
+      expect(statusRes.data.trophyShortTh).toBe("ถ้วยรางวัลเกียรติยศ");
+      expect(statusRes.data.round3Result).toBe("รางวัลชนะเลิศ (ถ้วยรางวัลเกียรติยศ)");
+
+      // Toggle 2570 royalTrophyPublished -> true: restores canonical Royal Trophy copy everywhere!
+      await app.handle(
+        new Request("http://localhost/api/config/royal-trophy", {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${adminToken}`,
+          },
+          body: JSON.stringify({ year: 2570, royalTrophyPublished: true }),
+        })
+      );
+
+      const winnersRestored: any = await (
+        await app.handle(new Request("http://localhost/api/winners?year=2570"))
+      ).json();
+      const restoredWinner = winnersRestored.data.find((w: any) => w.id === createdSubId);
+      expect(restoredWinner.trophyShortTh).toBe("ถ้วยพระราชทานฯ");
+      expect(restoredWinner.awardNameTh).toBe("รางวัลชนะเลิศ (ถ้วยพระราชทานฯ)");
+      expect(restoredWinner.prizeDetails).toContain("ถ้วยพระราชทาน");
+
+      const annRestored: any = await (
+        await app.handle(new Request("http://localhost/api/announcements?year=2570"))
+      ).json();
+      const restoredOpening = annRestored.data.find((a: any) => a.category === "general");
+      expect(restoredOpening?.title).toContain("ถ้วยพระราชทานฯ");
+      const restoredR3 = annRestored.data.find((a: any) => a.id === createdAnnId);
+      expect(restoredR3?.title).toContain("ถ้วยพระราชทานฯ");
+
+      const statusRestored: any = await (
+        await app.handle(
+          new Request(`http://localhost/api/submissions/status/${createdTrackingCode}`)
+        )
+      ).json();
+      expect(statusRestored.data.trophyShortTh).toBe("ถ้วยพระราชทานฯ");
+      expect(statusRestored.data.round3Result).toBe("รางวัลชนะเลิศ (ถ้วยพระราชทานฯ)");
+    } finally {
+      if (createdAnnId) {
+        await prisma.announcement.deleteMany({ where: { id: createdAnnId } });
+      }
+      await prisma.announcement.deleteMany({
+        where: { badgeText: "ประกาศผลผู้ชนะเลิศ • 2570" },
+      });
+      if (createdSubId) {
+        await prisma.submission.deleteMany({ where: { id: createdSubId } });
+      }
+      if (year2570Before) {
+        await prisma.competitionYear.update({
+          where: { id: year2570Before.id },
+          data: {
+            royalTrophyPublished: false,
+            status: year2570Before.status,
+          },
+        });
+      }
+    }
   });
 });

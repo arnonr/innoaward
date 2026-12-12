@@ -2,8 +2,8 @@ import { Elysia, t } from 'elysia';
 import { prisma } from '../../lib/prisma';
 import { SubmissionStatus } from '@prisma/client';
 import {
-  KMUTNB_TROPHY_SHORT_TH,
-  ROYAL_TROPHY_SHORT_TH,
+  maskRoyalTrophyText,
+  resolvePublicTrophyFields,
 } from '../config/competition-defaults';
 
 export const winnersController = new Elysia({ prefix: '/api/winners' })
@@ -68,19 +68,27 @@ export const winnersController = new Elysia({ prefix: '/api/winners' })
               w.educationLevel.code === 'general_public' ||
               w.educationLevel.code === 'higher_and_above')
         );
-        const trophyShortTh =
-          w.competitionYearLevel?.trophyShortTh?.trim() ||
-          (isRoyalTrophy ? ROYAL_TROPHY_SHORT_TH : KMUTNB_TROPHY_SHORT_TH);
+        const isPub = Boolean(w.competitionYear?.royalTrophyPublished);
+        const { trophyShortTh } = resolvePublicTrophyFields({
+          isRoyalTrophy,
+          royalTrophyPublished: isPub,
+          trophyTitleTh: w.competitionYearLevel?.trophyTitleTh,
+          trophyShortTh: w.competitionYearLevel?.trophyShortTh,
+        });
 
         return {
           id: w.id,
           trackingCode: w.trackingCode,
           year: yearNum,
           awardTier: w.awardTier?.toLowerCase() || 'honorable_mention',
-          awardNameTh: w.awardNameTh || 'รางวัลชมเชย',
-          awardNameEn: w.awardNameEn || 'Honorable Mention',
-          awardBadgeText: w.awardBadgeText || w.awardNameTh || 'รางวัลชมเชย',
-          prizeDetails: w.prizeDetails,
+          awardNameTh: maskRoyalTrophyText(w.awardNameTh || 'รางวัลชมเชย', isPub),
+          awardNameEn: maskRoyalTrophyText(w.awardNameEn || 'Honorable Mention', isPub),
+          awardBadgeText: maskRoyalTrophyText(
+            w.awardBadgeText || w.awardNameTh || 'รางวัลชมเชย',
+            isPub
+          ),
+          prizeDetails:
+            w.prizeDetails != null ? maskRoyalTrophyText(w.prizeDetails, isPub) : w.prizeDetails,
           isRoyalTrophy,
           trophyShortTh,
           titleTh: w.titleTh,

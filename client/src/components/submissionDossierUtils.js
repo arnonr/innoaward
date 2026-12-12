@@ -23,8 +23,8 @@ export const LEVEL_LABELS_TH = {
 
 const PROTOTYPE_RULE_TH_2570 =
   'ต้องมีชิ้นงานต้นแบบ (Prototype) เป็นขั้นต่ำ ไม่รับพิจารณาผลงานที่เป็นเพียงแนวคิด (Idea)';
-const ROYAL_TROPHY_TITLE_TH_2570 =
-  'ถ้วยพระราชทาน สมเด็จพระกนิษฐาธิราชเจ้า กรมสมเด็จพระเทพรัตนราชสุดาฯ สยามบรมราชกุมารี';
+const HONORARY_TROPHY_TITLE_TH_2570 = 'ถ้วยรางวัลเกียรติยศ';
+const HONORARY_TROPHY_SHORT_TH_2570 = 'ถ้วยรางวัลเกียรติยศ';
 const ROYAL_TROPHY_SHORT_TH_2570 = 'ถ้วยพระราชทานฯ';
 const KMUTNB_TROPHY_TITLE_TH_2570 = 'ถ้วยรางวัล มจพ.';
 export const KMUTNB_TROPHY_SHORT_TH_2570 = 'ถ้วยรางวัล มจพ.';
@@ -76,13 +76,13 @@ export const DEFAULT_COMPETITION_LEVELS_2570 = [
     nameEn: 'General Public',
     eligible:
       'อาจารย์, นักวิจัย, ผู้ประกอบการ, วิสาหกิจเริ่มต้น (Startup) และประชาชนทั่วไป (ส่งเดี่ยวหรือทีม 3–5 คน)',
-    trophyTitleTh: ROYAL_TROPHY_TITLE_TH_2570,
-    trophyShortTh: ROYAL_TROPHY_SHORT_TH_2570,
+    trophyTitleTh: HONORARY_TROPHY_TITLE_TH_2570,
+    trophyShortTh: HONORARY_TROPHY_SHORT_TH_2570,
     isRoyalTrophy: true,
     totalPrizeAmount: 105000,
     requiresPrototype: true,
     prototypeRuleTh: PROTOTYPE_RULE_TH_2570,
-    prizeBreakdown: buildStandardPrizeBreakdown([40000, 30000, 20000, 5000], ROYAL_TROPHY_SHORT_TH_2570)
+    prizeBreakdown: buildStandardPrizeBreakdown([40000, 30000, 20000, 5000], HONORARY_TROPHY_SHORT_TH_2570)
   },
   {
     id: 'higher_education',
@@ -699,7 +699,9 @@ export function normalizeStatusDossier(raw) {
 
   const trophyShortTh =
     pickNonEmptyString(merged.trophyShortTh, merged.competitionYearLevel?.trophyShortTh) ||
-    (isRoyalTrophy ? ROYAL_TROPHY_SHORT_TH_2570 : KMUTNB_TROPHY_SHORT_TH_2570);
+    (isRoyalTrophy
+      ? (isLegacy2569 ? ROYAL_TROPHY_SHORT_TH_2570 : HONORARY_TROPHY_SHORT_TH_2570)
+      : KMUTNB_TROPHY_SHORT_TH_2570);
 
   const categoryNameTh =
     pickNonEmptyString(

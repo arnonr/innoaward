@@ -5,6 +5,7 @@ import { configController } from "../src/modules/config/config.controller";
 import { authController } from "../src/modules/auth/auth.controller";
 import {
   CATEGORIES_2570_DEFAULTS,
+  DEFAULT_SHARED_CRITERIA_2570,
   LEVELS_2570_DEFAULTS,
   PROTOTYPE_RULE_TH,
   formatLevelPrizeSummaryLine,
@@ -122,6 +123,8 @@ describe("Masters & Config API Modules", () => {
     const json: any = await response.json();
     expect(json.event).toBeDefined();
     expect(json.event.year).toBe(2570);
+    expect(json.event.royalTrophyPublished).toBe(false);
+    expect(json.event.grandPrize).toBe("ถ้วยรางวัลเกียรติยศ");
     expect(json.event.nameTh).toContain("2570");
     expect(json.event.submissionDeadline).toContain("2027-02-28");
     expect(json.categories.length).toBe(5);
@@ -159,10 +162,23 @@ describe("Masters & Config API Modules", () => {
 
     expect(json.prizes.length).toBe(3);
     expect(json.prizes[0].title).toContain("40,000");
-    expect(json.prizes[0].title).toContain("ถ้วยพระราชทานฯ");
+    expect(json.prizes[0].title).toContain("ถ้วยรางวัลเกียรติยศ");
+    expect(json.prizes[0].title).not.toContain("ถ้วยพระราชทาน");
     expect(json.prizes[1].title).toContain("30,000");
     expect(json.prizes[1].title).toContain("ถ้วยรางวัล มจพ.");
     expect(json.prizes.every((p: any) => !p.title.includes("โล่"))).toBe(true);
+
+    const serialized2570 = JSON.stringify(json);
+    for (const forbidden of [
+      "ถ้วยพระราชทาน",
+      "พระเทพ",
+      "สมเด็จพระกนิษฐา",
+      "กรมสมเด็จ",
+      "สยามบรมราชกุมารี",
+      "Royal Trophy",
+    ]) {
+      expect(serialized2570).not.toContain(forbidden);
+    }
   });
 
   test("GET /api/config?year=2569 returns historical 180,000 THB pool, 2 levels, and 5 legacy categories", async () => {
@@ -171,6 +187,8 @@ describe("Masters & Config API Modules", () => {
 
     const json: any = await response.json();
     expect(json.event.year).toBe(2569);
+    expect(json.event.royalTrophyPublished).toBe(true);
+    expect(json.prizes[0].title).toContain("ถ้วยพระราชทานฯ");
     expect(json.totalPrizePool).toBe(180000);
     expect(json.totalAwardCount).toBe(12);
     expect(json.educationLevels.length).toBe(2);
@@ -588,6 +606,7 @@ describe("Masters & Config API Modules", () => {
         new Request(`http://localhost/api/config?year=${testClone2569Year}`)
       );
       const clone2569CfgJson: any = await clone2569CfgRes.json();
+      expect(clone2569CfgJson.event.royalTrophyPublished).toBe(false);
       expect(clone2569CfgJson.educationLevels.length).toBe(2);
       expect(clone2569CfgJson.educationLevels.map((l: any) => l.code)).toEqual([
         "higher_and_above",
@@ -634,5 +653,555 @@ describe("Masters & Config API Modules", () => {
     expect(postJson2569.educationLevels.length).toBe(2);
     expect(postJson2569.totalPrizePool).toBe(180000);
     expect(postJson2569.categories.length).toBe(5);
+  });
+
+  test("Shared Criteria, Category Guides, Year Isolation, Partial Update/Clear, and Rollover Cloning", async () => {
+    // 1. GET /api/config (2570) exposes sharedCriteria + enriched categories
+    const cfg2570Res = await app.handle(new Request("http://localhost/api/config"));
+    expect(cfg2570Res.status).toBe(200);
+    const cfg2570: any = await cfg2570Res.json();
+
+    expect(cfg2570.sharedCriteria).toBeDefined();
+    expect(cfg2570.sharedCriteria.headlineTh).toBe(DEFAULT_SHARED_CRITERIA_2570.headlineTh);
+    expect(cfg2570.sharedCriteria.summaryTh).toBe(DEFAULT_SHARED_CRITERIA_2570.summaryTh);
+    expect(cfg2570.sharedCriteria.eligibilitySummaryTh).toBe(
+      DEFAULT_SHARED_CRITERIA_2570.eligibilitySummaryTh
+    );
+    expect(cfg2570.sharedCriteria.admissionRules.length).toBe(5);
+    expect(JSON.stringify(cfg2570.sharedCriteria)).not.toContain("โล่");
+
+    expect(cfg2570.categories.length).toBe(5);
+    for (const cat of cfg2570.categories) {
+      expect(typeof cat.nameEn).toBe("string");
+      expect(cat.nameEn.trim().length).toBeGreaterThan(0);
+      expect(typeof cat.summaryTh).toBe("string");
+      expect(cat.summaryTh.trim().length).toBeGreaterThan(0);
+      expect(Array.isArray(cat.subTopics)).toBe(true);
+      expect(cat.subTopics.length).toBeGreaterThanOrEqual(3);
+      expect(Array.isArray(cat.exampleWorks)).toBe(true);
+      expect(cat.exampleWorks.length).toBeGreaterThanOrEqual(4);
+      expect(typeof cat.overlapHintTh).toBe("string");
+      expect(cat.overlapHintTh.trim().length).toBeGreaterThan(0);
+      expect(cat.extraCriteria).toEqual([]);
+      expect(typeof cat.orderIndex).toBe("number");
+      expect(JSON.stringify(cat)).not.toContain("โล่");
+    }
+
+    // Create CONTESTANT & ADMIN test accounts
+    const contestantEmail = `contestant-criteria-${Date.now()}@kmutnb.ac.th`;
+    const adminEmail = `admin-criteria-${Date.now()}@kmutnb.ac.th`;
+    createdUserEmails.push(contestantEmail, adminEmail);
+
+    const contestantReg = await app.handle(
+      new Request("http://localhost/api/auth/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: contestantEmail,
+          password: "ContestantPassword2027!",
+          fullName: "Contestant Criteria Tester",
+          educationLevel: "general_public",
+        }),
+      })
+    );
+    const contestantToken = ((await contestantReg.json()) as any).token;
+
+    const adminReg = await app.handle(
+      new Request("http://localhost/api/auth/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: adminEmail,
+          password: "AdminPassword2027!",
+          fullName: "Admin Criteria Tester",
+          educationLevel: "general_public",
+        }),
+      })
+    );
+    const adminRegJson: any = await adminReg.json();
+    await prisma.user.update({
+      where: { id: adminRegJson.user.id },
+      data: { role: Role.ADMIN },
+    });
+    const adminToken = adminRegJson.token;
+
+    // 2. PATCH /api/config/shared-criteria auth & validation checks
+    const unauthSharedRes = await app.handle(
+      new Request("http://localhost/api/config/shared-criteria", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sharedCriteria: DEFAULT_SHARED_CRITERIA_2570 }),
+      })
+    );
+    expect(unauthSharedRes.status).toBe(401);
+
+    const forbiddenSharedRes = await app.handle(
+      new Request("http://localhost/api/config/shared-criteria", {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${contestantToken}`,
+        },
+        body: JSON.stringify({ sharedCriteria: DEFAULT_SHARED_CRITERIA_2570 }),
+      })
+    );
+    expect(forbiddenSharedRes.status).toBe(403);
+
+    const invalidHeadlineRes = await app.handle(
+      new Request("http://localhost/api/config/shared-criteria", {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({
+          year: 2570,
+          sharedCriteria: {
+            ...DEFAULT_SHARED_CRITERIA_2570,
+            headlineTh: "   ",
+          },
+        }),
+      })
+    );
+    expect(invalidHeadlineRes.status).toBe(400);
+
+    const emptyRulesRes = await app.handle(
+      new Request("http://localhost/api/config/shared-criteria", {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({
+          year: 2570,
+          sharedCriteria: {
+            ...DEFAULT_SHARED_CRITERIA_2570,
+            admissionRules: [],
+          },
+        }),
+      })
+    );
+    expect(emptyRulesRes.status).toBe(400);
+
+    const testFutureYear = 2595;
+    const testClonedYear = 2596;
+    const agriMasterBefore = await prisma.category.findUnique({
+      where: { code: "agri_food" },
+    });
+
+    try {
+      // Create testFutureYear cloned from 2570
+      const createFutureYearRes = await app.handle(
+        new Request("http://localhost/api/config/years", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${adminToken}`,
+          },
+          body: JSON.stringify({
+            year: testFutureYear,
+            yearAd: testFutureYear - 543,
+            cloneFromYear: 2570,
+            setAsCurrent: false,
+          }),
+        })
+      );
+      expect(createFutureYearRes.status).toBe(200);
+
+      // Update sharedCriteria on testFutureYear
+      const customSharedCriteria = {
+        headlineTh: "เปิดรับสมัครทุกประเภท ปี 2595",
+        summaryTh: "สรุปเกณฑ์กลางสำหรับปีทดสอบ 2595",
+        eligibilitySummaryTh: "ส่งได้ทั้ง 3 ประเภทการแข่งขัน",
+        admissionRules: [
+          {
+            key: "prototype_2595",
+            badgeTh: "บังคับ",
+            titleTh: "ต้นแบบระดับ TRL 4+",
+            detailTh: "ต้องมีชิ้นงานต้นแบบที่ทดสอบในห้องปฏิบัติการแล้ว",
+          },
+        ],
+      };
+
+      const updateSharedRes = await app.handle(
+        new Request("http://localhost/api/config/shared-criteria", {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${adminToken}`,
+          },
+          body: JSON.stringify({
+            year: testFutureYear,
+            sharedCriteria: customSharedCriteria,
+          }),
+        })
+      );
+      expect(updateSharedRes.status).toBe(200);
+      const updateSharedJson: any = await updateSharedRes.json();
+      expect(updateSharedJson.success).toBe(true);
+      expect(updateSharedJson.sharedCriteria).toEqual(customSharedCriteria);
+
+      // Verify 2570 sharedCriteria was NOT affected
+      const check2570AfterShared = await (
+        await app.handle(new Request("http://localhost/api/config?year=2570"))
+      ).json();
+      expect((check2570AfterShared as any).sharedCriteria.headlineTh).toBe(
+        DEFAULT_SHARED_CRITERIA_2570.headlineTh
+      );
+
+      // 3. POST /api/config/categories year-isolation & partial update vs explicit clear
+      const customSubTopics = [
+        { title: "หัวข้อย่อยทดสอบ 1", detail: "รายละเอียดทดสอบ 1" },
+        { title: "หัวข้อย่อยทดสอบ 2", detail: "รายละเอียดทดสอบ 2" },
+        { title: "หัวข้อย่อยทดสอบ 3", detail: "รายละเอียดทดสอบ 3" },
+      ];
+      const customExamples = ["ตัวอย่างเกษตร 2595 ก", "ตัวอย่างเกษตร 2595 ข"];
+      const customExtra = [
+        { title: "เกณฑ์เพิ่มเติมปี 2595", detail: "ต้องแนบผลทดสอบความปลอดภัยอาหาร" },
+      ];
+
+      const updateCatRes = await app.handle(
+        new Request("http://localhost/api/config/categories", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${adminToken}`,
+          },
+          body: JSON.stringify({
+            year: testFutureYear,
+            code: "agri_food",
+            nameTh: "ด้านเกษตรอัจฉริยะ ปี 2595",
+            nameEn: "Smart Agri 2595",
+            descriptionTh: "คำอธิบายทางการใหม่เฉพาะปี 2595",
+            summaryTh: "สรุปหมวดเกษตรเฉพาะปี 2595",
+            subTopics: customSubTopics,
+            exampleWorks: customExamples,
+            overlapHintTh: "คำแนะนำคาบเกี่ยวเฉพาะปี 2595",
+            extraCriteria: customExtra,
+          }),
+        })
+      );
+      expect(updateCatRes.status).toBe(200);
+
+      // Verify testFutureYear has updated fields while 2570 and Category master remain untouched
+      const futureCfgAfterCat: any = await (
+        await app.handle(new Request(`http://localhost/api/config?year=${testFutureYear}`))
+      ).json();
+      const futureAgri = futureCfgAfterCat.categories.find((c: any) => c.code === "agri_food");
+      expect(futureAgri.nameTh).toBe("ด้านเกษตรอัจฉริยะ ปี 2595");
+      expect(futureAgri.nameEn).toBe("Smart Agri 2595");
+      expect(futureAgri.descriptionTh).toBe("คำอธิบายทางการใหม่เฉพาะปี 2595");
+      expect(futureAgri.summaryTh).toBe("สรุปหมวดเกษตรเฉพาะปี 2595");
+      expect(futureAgri.subTopics).toEqual(customSubTopics);
+      expect(futureAgri.exampleWorks).toEqual(customExamples);
+      expect(futureAgri.overlapHintTh).toBe("คำแนะนำคาบเกี่ยวเฉพาะปี 2595");
+      expect(futureAgri.extraCriteria).toEqual(customExtra);
+
+      const check2570AfterCat: any = await (
+        await app.handle(new Request("http://localhost/api/config?year=2570"))
+      ).json();
+      const agri2570 = check2570AfterCat.categories.find((c: any) => c.code === "agri_food");
+      expect(agri2570.nameTh).toBe(CATEGORIES_2570_DEFAULTS[0]?.nameTh);
+      expect(agri2570.nameEn).toBe(CATEGORIES_2570_DEFAULTS[0]?.nameEn);
+      expect(agri2570.extraCriteria).toEqual([]);
+
+      const agriMasterAfter = await prisma.category.findUnique({
+        where: { code: "agri_food" },
+      });
+      expect(agriMasterAfter?.nameTh).toBe(agriMasterBefore?.nameTh);
+      expect(agriMasterAfter?.nameEn).toBe(agriMasterBefore?.nameEn);
+      expect(agriMasterAfter?.descriptionTh).toBe(agriMasterBefore?.descriptionTh);
+
+      // Partial update omitting optional fields must preserve existing rich fields
+      const partialCatRes = await app.handle(
+        new Request("http://localhost/api/config/categories", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${adminToken}`,
+          },
+          body: JSON.stringify({
+            year: testFutureYear,
+            code: "agri_food",
+            nameTh: "ด้านเกษตรอัจฉริยะ ปี 2595 (แก้ไขชื่อ)",
+          }),
+        })
+      );
+      expect(partialCatRes.status).toBe(200);
+      const futureAfterPartial: any = await (
+        await app.handle(new Request(`http://localhost/api/config?year=${testFutureYear}`))
+      ).json();
+      const agriAfterPartial = futureAfterPartial.categories.find(
+        (c: any) => c.code === "agri_food"
+      );
+      expect(agriAfterPartial.nameTh).toBe("ด้านเกษตรอัจฉริยะ ปี 2595 (แก้ไขชื่อ)");
+      expect(agriAfterPartial.nameEn).toBe("Smart Agri 2595");
+      expect(agriAfterPartial.summaryTh).toBe("สรุปหมวดเกษตรเฉพาะปี 2595");
+      expect(agriAfterPartial.subTopics).toEqual(customSubTopics);
+      expect(agriAfterPartial.exampleWorks).toEqual(customExamples);
+      expect(agriAfterPartial.overlapHintTh).toBe("คำแนะนำคาบเกี่ยวเฉพาะปี 2595");
+      expect(agriAfterPartial.extraCriteria).toEqual(customExtra);
+
+      // 4. POST /api/config/years clones custom sharedCriteria & category guides before clearing extraCriteria
+      const cloneYearRes = await app.handle(
+        new Request("http://localhost/api/config/years", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${adminToken}`,
+          },
+          body: JSON.stringify({
+            year: testClonedYear,
+            yearAd: testClonedYear - 543,
+            cloneFromYear: testFutureYear,
+            setAsCurrent: false,
+          }),
+        })
+      );
+      expect(cloneYearRes.status).toBe(200);
+      const clonedCfg: any = await (
+        await app.handle(new Request(`http://localhost/api/config?year=${testClonedYear}`))
+      ).json();
+      expect(clonedCfg.sharedCriteria).toEqual(customSharedCriteria);
+      const clonedAgri = clonedCfg.categories.find((c: any) => c.code === "agri_food");
+      expect(clonedAgri.nameTh).toBe("ด้านเกษตรอัจฉริยะ ปี 2595 (แก้ไขชื่อ)");
+      expect(clonedAgri.nameEn).toBe("Smart Agri 2595");
+      expect(clonedAgri.summaryTh).toBe("สรุปหมวดเกษตรเฉพาะปี 2595");
+      expect(clonedAgri.subTopics).toEqual(customSubTopics);
+      expect(clonedAgri.exampleWorks).toEqual(customExamples);
+      expect(clonedAgri.overlapHintTh).toBe("คำแนะนำคาบเกี่ยวเฉพาะปี 2595");
+      expect(clonedAgri.extraCriteria).toEqual(customExtra);
+
+      // Explicit extraCriteria: [] clears it back to []
+      const clearExtraRes = await app.handle(
+        new Request("http://localhost/api/config/categories", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${adminToken}`,
+          },
+          body: JSON.stringify({
+            year: testFutureYear,
+            code: "agri_food",
+            nameTh: "ด้านเกษตรอัจฉริยะ ปี 2595 (แก้ไขชื่อ)",
+            extraCriteria: [],
+          }),
+        })
+      );
+      expect(clearExtraRes.status).toBe(200);
+      const futureAfterClear: any = await (
+        await app.handle(new Request(`http://localhost/api/config?year=${testFutureYear}`))
+      ).json();
+      const agriAfterClear = futureAfterClear.categories.find(
+        (c: any) => c.code === "agri_food"
+      );
+      expect(agriAfterClear.extraCriteria).toEqual([]);
+      expect(agriAfterClear.summaryTh).toBe("สรุปหมวดเกษตรเฉพาะปี 2595");
+
+      // 5. Malformed JSON in DB sanitizes gracefully on GET /api/config
+      await prisma.competitionYear.update({
+        where: { year: testFutureYear },
+        data: { sharedCriteriaConfig: { headlineTh: " ", admissionRules: [null, 123] } as any },
+      });
+      await prisma.competitionYearCategory.updateMany({
+        where: {
+          competitionYear: { year: testFutureYear },
+          category: { code: "agri_food" },
+        },
+        data: {
+          subTopics: [null, 123, { title: " ", detail: "x" }] as any,
+          exampleWorks: [null, 123, "  "] as any,
+          extraCriteria: [null, { title: " ", detail: "x" }] as any,
+        },
+      });
+      const malformedCfg: any = await (
+        await app.handle(new Request(`http://localhost/api/config?year=${testFutureYear}`))
+      ).json();
+      expect(malformedCfg.sharedCriteria).toEqual(DEFAULT_SHARED_CRITERIA_2570);
+      const malformedAgri = malformedCfg.categories.find((c: any) => c.code === "agri_food");
+      expect(malformedAgri.subTopics).toEqual([]);
+      expect(malformedAgri.exampleWorks).toEqual([]);
+      expect(malformedAgri.extraCriteria).toEqual([]);
+    } finally {
+      await prisma.competitionYear.deleteMany({
+        where: { year: { in: [testFutureYear, testClonedYear] } },
+      });
+    }
+  });
+
+  test("Royal Trophy masking on /api/masters/* and PATCH /api/config/royal-trophy toggle", async () => {
+    const forbiddenTokens = [
+      "ถ้วยพระราชทาน",
+      "พระเทพ",
+      "สมเด็จพระกนิษฐา",
+      "กรมสมเด็จ",
+      "สยามบรมราชกุมารี",
+      "Royal Trophy",
+    ];
+
+    // 1. /api/masters/years masks 2570 while preserving 2569
+    const yearsRes = await app.handle(new Request("http://localhost/api/masters/years"));
+    expect(yearsRes.status).toBe(200);
+    const yearsJson: any = await yearsRes.json();
+    const y2570 = yearsJson.data.find((y: any) => y.year === 2570);
+    const y2569 = yearsJson.data.find((y: any) => y.year === 2569);
+    expect(y2570?.royalTrophyPublished).toBe(false);
+    expect(y2569?.royalTrophyPublished).toBe(true);
+    for (const token of forbiddenTokens) {
+      expect(JSON.stringify(y2570)).not.toContain(token);
+    }
+    expect(JSON.stringify(y2569)).toContain("ถ้วยพระราชทานฯ");
+
+    // 2. /api/masters/years/2570/levels and /categories mask Royal Trophy mentions
+    const levels2570Res = await app.handle(
+      new Request("http://localhost/api/masters/years/2570/levels")
+    );
+    expect(levels2570Res.status).toBe(200);
+    const levels2570Json: any = await levels2570Res.json();
+    expect(levels2570Json.data[0]?.trophyShortTh).toBe("ถ้วยรางวัลเกียรติยศ");
+    for (const token of forbiddenTokens) {
+      expect(JSON.stringify(levels2570Json)).not.toContain(token);
+    }
+
+    const cats2570Res = await app.handle(
+      new Request("http://localhost/api/masters/years/2570/categories")
+    );
+    expect(cats2570Res.status).toBe(200);
+    const cats2570Json: any = await cats2570Res.json();
+    expect(cats2570Json.data[0]?.prizeSummary).toContain("ถ้วยรางวัลเกียรติยศ");
+    for (const token of forbiddenTokens) {
+      expect(JSON.stringify(cats2570Json)).not.toContain(token);
+    }
+
+    // 3. Auth checks on PATCH /api/config/royal-trophy
+    const unauthToggle = await app.handle(
+      new Request("http://localhost/api/config/royal-trophy", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ year: 2570, royalTrophyPublished: true }),
+      })
+    );
+    expect(unauthToggle.status).toBe(401);
+
+    const contestantEmail = `contestant-royal-${Date.now()}@kmutnb.ac.th`;
+    const adminEmail = `admin-royal-${Date.now()}@kmutnb.ac.th`;
+    createdUserEmails.push(contestantEmail, adminEmail);
+
+    const cRes = await app.handle(
+      new Request("http://localhost/api/auth/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: contestantEmail,
+          password: "ContestantPassword2027!",
+          fullName: "Contestant Royal Tester",
+          educationLevel: "general_public",
+        }),
+      })
+    );
+    const cToken = ((await cRes.json()) as any).token;
+
+    const forbiddenToggle = await app.handle(
+      new Request("http://localhost/api/config/royal-trophy", {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${cToken}`,
+        },
+        body: JSON.stringify({ year: 2570, royalTrophyPublished: true }),
+      })
+    );
+    expect(forbiddenToggle.status).toBe(403);
+
+    const aRes = await app.handle(
+      new Request("http://localhost/api/auth/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: adminEmail,
+          password: "AdminPassword2027!",
+          fullName: "Admin Royal Tester",
+          educationLevel: "general_public",
+        }),
+      })
+    );
+    const aJson: any = await aRes.json();
+    await prisma.user.update({
+      where: { id: aJson.user.id },
+      data: { role: Role.ADMIN },
+    });
+    const adminToken = aJson.token;
+
+    const notFoundToggle = await app.handle(
+      new Request("http://localhost/api/config/royal-trophy", {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({ year: 2999, royalTrophyPublished: true }),
+      })
+    );
+    expect(notFoundToggle.status).toBe(404);
+
+    // 4. Toggle 2570 true -> verify full restoration -> toggle back false
+    try {
+      const pubOnRes = await app.handle(
+        new Request("http://localhost/api/config/royal-trophy", {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${adminToken}`,
+          },
+          body: JSON.stringify({ year: 2570, royalTrophyPublished: true }),
+        })
+      );
+      expect(pubOnRes.status).toBe(200);
+      const pubOnJson: any = await pubOnRes.json();
+      expect(pubOnJson.success).toBe(true);
+      expect(pubOnJson.year).toBe(2570);
+      expect(pubOnJson.royalTrophyPublished).toBe(true);
+
+      const cfgPub: any = await (
+        await app.handle(new Request("http://localhost/api/config?year=2570"))
+      ).json();
+      expect(cfgPub.event.royalTrophyPublished).toBe(true);
+      expect(cfgPub.event.grandPrize).toContain("ถ้วยพระราชทาน");
+      expect(cfgPub.educationLevels[0].trophyShortTh).toBe("ถ้วยพระราชทานฯ");
+      expect(cfgPub.prizes[0].title).toContain("ถ้วยพระราชทานฯ");
+
+      const lvlsPub: any = await (
+        await app.handle(new Request("http://localhost/api/masters/years/2570/levels"))
+      ).json();
+      expect(lvlsPub.data[0].trophyShortTh).toBe("ถ้วยพระราชทานฯ");
+
+      const catsPub: any = await (
+        await app.handle(new Request("http://localhost/api/masters/years/2570/categories"))
+      ).json();
+      expect(catsPub.data[0].prizeSummary).toContain("ถ้วยพระราชทานฯ");
+
+      const pubOffRes = await app.handle(
+        new Request("http://localhost/api/config/royal-trophy", {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${adminToken}`,
+          },
+          body: JSON.stringify({ year: 2570, royalTrophyPublished: false }),
+        })
+      );
+      expect(pubOffRes.status).toBe(200);
+      const cfgOff: any = await (
+        await app.handle(new Request("http://localhost/api/config?year=2570"))
+      ).json();
+      expect(cfgOff.event.royalTrophyPublished).toBe(false);
+      expect(cfgOff.event.grandPrize).toBe("ถ้วยรางวัลเกียรติยศ");
+      expect(cfgOff.educationLevels[0].trophyShortTh).toBe("ถ้วยรางวัลเกียรติยศ");
+    } finally {
+      await prisma.competitionYear.updateMany({
+        where: { year: 2570 },
+        data: { royalTrophyPublished: false },
+      });
+    }
   });
 });

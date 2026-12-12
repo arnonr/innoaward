@@ -2,8 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DOMAIN_CATALOG,
+  DEFAULT_SHARED_CRITERIA,
   getDomainById,
   getDomainSampleWinners,
+  normalizeClientSharedCriteria,
+  mergeDynamicDomains,
 } from './domainCatalog.js';
 
 const EXPECTED_DOMAIN_IDS = [
@@ -142,4 +145,159 @@ test('getDomainSampleWinners matches both 2570 domainId and legacy 2569 relatedC
   assert.deepEqual(getDomainSampleWinners('energy_env_material_bcg', mock2569Winners, Number.NaN), []);
   assert.deepEqual(getDomainSampleWinners('energy_env_material_bcg', null, 2), []);
   assert.deepEqual(getDomainSampleWinners(null, mock2569Winners, 2), []);
+});
+
+test('DOMAIN_CATALOG includes rich guide fields (summaryTh, exampleWorks, overlapHintTh, empty extraCriteria, iconKey)', () => {
+  for (const domain of DOMAIN_CATALOG) {
+    assert.equal(typeof domain.summaryTh, 'string');
+    assert.equal(domain.summaryTh.trim().length > 0, true);
+    assert.equal(Array.isArray(domain.exampleWorks) && domain.exampleWorks.length >= 4, true);
+    for (const ex of domain.exampleWorks) {
+      assert.equal(typeof ex, 'string');
+      assert.equal(ex.trim().length > 0, true);
+    }
+    assert.equal(typeof domain.overlapHintTh, 'string');
+    assert.equal(domain.overlapHintTh.trim().length > 0, true);
+    assert.deepEqual(domain.extraCriteria, []);
+    assert.equal(typeof domain.iconKey, 'string');
+    assert.equal(domain.iconKey.length > 0, true);
+  }
+});
+
+test('DEFAULT_SHARED_CRITERIA defines 5 admissionRules including Prototype baseline and zero plaques', () => {
+  assert.equal(typeof DEFAULT_SHARED_CRITERIA.headlineTh, 'string');
+  assert.equal(DEFAULT_SHARED_CRITERIA.headlineTh.length > 0, true);
+  assert.equal(typeof DEFAULT_SHARED_CRITERIA.summaryTh, 'string');
+  assert.equal(DEFAULT_SHARED_CRITERIA.summaryTh.length > 0, true);
+  assert.equal(typeof DEFAULT_SHARED_CRITERIA.eligibilitySummaryTh, 'string');
+  assert.equal(DEFAULT_SHARED_CRITERIA.eligibilitySummaryTh.length > 0, true);
+  assert.equal(Array.isArray(DEFAULT_SHARED_CRITERIA.admissionRules), true);
+  assert.equal(DEFAULT_SHARED_CRITERIA.admissionRules.length, 5);
+  assert.equal(DEFAULT_SHARED_CRITERIA.admissionRules[0].detailTh.includes('Prototype'), true);
+  assert.equal(JSON.stringify(DEFAULT_SHARED_CRITERIA).includes('โล่'), false);
+});
+
+test('normalizeClientSharedCriteria handles null/malformed payloads cleanly and accepts valid overrides', () => {
+  const fromNull = normalizeClientSharedCriteria(null);
+  assert.deepEqual(fromNull, DEFAULT_SHARED_CRITERIA);
+
+  const fromMalformed = normalizeClientSharedCriteria({
+    headlineTh: '   ',
+    summaryTh: 123,
+    admissionRules: [null, 42, { titleTh: '  ', detailTh: 'x' }],
+  });
+  assert.equal(fromMalformed.headlineTh, DEFAULT_SHARED_CRITERIA.headlineTh);
+  assert.equal(fromMalformed.summaryTh, DEFAULT_SHARED_CRITERIA.summaryTh);
+  assert.equal(fromMalformed.admissionRules.length, 5);
+
+  const custom = normalizeClientSharedCriteria({
+    headlineTh: 'เกณฑ์กลางปี 2571',
+    summaryTh: 'สรุปเกณฑ์กลางปี 2571',
+    eligibilitySummaryTh: 'เปิดรับทุกประเภท',
+    admissionRules: [
+      { key: 'proto', badgeTh: 'บังคับ', titleTh: 'ต้นแบบ', detailTh: 'ต้องมีชิ้นงานต้นแบบ' },
+      null,
+      { titleTh: '  ', detailTh: 'blank' },
+    ],
+  });
+  assert.equal(custom.headlineTh, 'เกณฑ์กลางปี 2571');
+  assert.equal(custom.admissionRules.length, 1);
+  assert.equal(custom.admissionRules[0].key, 'proto');
+  assert.equal(custom.admissionRules[0].titleTh, 'ต้นแบบ');
+});
+
+test('mergeDynamicDomains falls back to DOMAIN_CATALOG, merges API overrides, supports 6th+ category, and filters inactive/malformed items', () => {
+  const fallback = mergeDynamicDomains(null);
+  assert.equal(fallback.length, 5);
+  assert.deepEqual(
+    fallback.map((d) => d.id),
+    EXPECTED_DOMAIN_IDS
+  );
+
+  const apiPayload = [
+    {
+      code: 'agri_food',
+      nameTh: 'ด้านเกษตรอัจฉริยะและอาหาร (อัปเดต)',
+      nameEn: 'Smart Agri & Food',
+      summaryTh: 'สรุปใหม่สำหรับเกษตร',
+      descriptionTh: 'คำอธิบายทางการใหม่',
+      subTopics: [{ title: 'หัวข้อย่อยใหม่', detail: 'รายละเอียดใหม่' }],
+      exampleWorks: ['โดรนเกษตร', 'อาหารฟังก์ชัน', 'ระบบโรงเรือน', 'บรรจุภัณฑ์ชีวภาพ'],
+      overlapHintTh: 'คำแนะนำคาบเกี่ยวใหม่',
+      extraCriteria: [{ title: 'เกณฑ์เสริม', detail: 'มีผลการทดสอบความปลอดภัย' }],
+      orderIndex: 1,
+      isActive: true,
+    },
+    {
+      code: 'health_medtech',
+      nameTh: 'ด้านสาธารณสุข',
+      subTopics: [null, 123, { title: ' ', detail: 'x' }],
+      exampleWorks: [null, 99, '   '],
+      extraCriteria: [null, { title: '', detail: 'invalid' }],
+      orderIndex: 2,
+      isActive: true,
+    },
+    {
+      code: 'engineering_ai',
+      nameTh: 'วิศวกรรมและ AI',
+      orderIndex: 3,
+      isActive: true,
+    },
+    {
+      code: 'energy_env_material_bcg',
+      nameTh: 'พลังงานและ BCG',
+      orderIndex: 4,
+      isActive: true,
+    },
+    {
+      code: 'quality_of_life_soft_power',
+      nameTh: 'คุณภาพชีวิต',
+      orderIndex: 5,
+      isActive: true,
+    },
+    {
+      code: 'space_tech',
+      nameTh: 'เทคโนโลยีอวกาศ',
+      orderIndex: 6,
+      isActive: true,
+    },
+    {
+      code: 'hidden_domain',
+      nameTh: 'หมวดที่ปิดใช้งาน',
+      isActive: false,
+    },
+    null,
+    {},
+  ];
+
+  const merged = mergeDynamicDomains(apiPayload);
+  assert.equal(merged.length, 6);
+
+  const agri = merged.find((d) => d.id === 'agri_food');
+  assert.equal(agri?.titleTh, 'ด้านเกษตรอัจฉริยะและอาหาร (อัปเดต)');
+  assert.equal(agri?.titleEn, 'Smart Agri & Food');
+  assert.equal(agri?.summaryTh, 'สรุปใหม่สำหรับเกษตร');
+  assert.equal(agri?.overview, 'คำอธิบายทางการใหม่');
+  assert.deepEqual(agri?.subTopics, [{ title: 'หัวข้อย่อยใหม่', detail: 'รายละเอียดใหม่' }]);
+  assert.deepEqual(agri?.exampleWorks, ['โดรนเกษตร', 'อาหารฟังก์ชัน', 'ระบบโรงเรือน', 'บรรจุภัณฑ์ชีวภาพ']);
+  assert.equal(agri?.overlapHintTh, 'คำแนะนำคาบเกี่ยวใหม่');
+  assert.deepEqual(agri?.extraCriteria, [{ title: 'เกณฑ์เสริม', detail: 'มีผลการทดสอบความปลอดภัย' }]);
+  assert.equal(agri?.bgImage, '/domain-food.jpg');
+  assert.deepEqual(agri?.relatedCategoryIds, ['agri_food', 'food_agriculture']);
+
+  // Malformed arrays on health_medtech fall back cleanly to DOMAIN_CATALOG defaults
+  const health = merged.find((d) => d.id === 'health_medtech');
+  assert.equal(health?.subTopics.length >= 3, true);
+  assert.equal(health?.exampleWorks.length >= 4, true);
+  assert.deepEqual(health?.extraCriteria, []);
+
+  // 6th dynamic category gets safe visual defaults
+  const space = merged.find((d) => d.id === 'space_tech');
+  assert.equal(space?.indexLabel, 'DOMAIN 06');
+  assert.equal(space?.iconKey, 'Box');
+  assert.equal(space?.bgImage, '/domain-engineering.jpg');
+  assert.deepEqual(space?.relatedCategoryIds, ['space_tech']);
+  assert.deepEqual(space?.subTopics, []);
+  assert.deepEqual(space?.exampleWorks, []);
+  assert.deepEqual(space?.extraCriteria, []);
 });

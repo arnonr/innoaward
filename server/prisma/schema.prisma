@@ -68,9 +68,11 @@ model CompetitionYear {
   submissionEnd    DateTime?
   announcementDate DateTime?
   eventDate        DateTime?
-  isCurrent        Boolean                   @default(false)
-  status           CompetitionStatus         @default(OPEN_FOR_SUBMISSION)
-  rubricConfig     Json?
+  isCurrent            Boolean                   @default(false)
+  royalTrophyPublished Boolean                   @default(false)
+  status               CompetitionStatus         @default(OPEN_FOR_SUBMISSION)
+  rubricConfig         Json?
+  sharedCriteriaConfig Json?
   
   categories       CompetitionYearCategory[]
   levels           CompetitionYearLevel[]
@@ -115,7 +117,13 @@ model CompetitionYearCategory {
   category          Category        @relation(fields: [categoryId], references: [id], onDelete: Cascade)
   
   customNameTh      String?
+  customNameEn      String?
   customDescription String?         @db.Text
+  summaryTh         String?         @db.Text
+  subTopics         Json?
+  exampleWorks      Json?
+  overlapHintTh     String?         @db.Text
+  extraCriteria     Json?
   prizeSummary      String?         @default("ชิงถ้วยพระราชทานฯ ถ้วยรางวัล มจพ. เงินรางวัลรวม 255,000 บาท และเกียรติบัตร")
   isActive          Boolean         @default(true)
   orderIndex        Int             @default(0)

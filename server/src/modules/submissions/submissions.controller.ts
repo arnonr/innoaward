@@ -9,6 +9,7 @@ import {
 } from './submissions.schema';
 import {
   formatDossierResponse,
+  maskSubmissionRecordForApi,
   normalizeMembersInput,
 } from './dossier-utils';
 import {
@@ -392,23 +393,10 @@ export const submissionsController = new Elysia({ prefix: '/api/submissions' })
         include: submissionRelationsInclude,
       });
 
-      const formatted = fresh ? formatDossierResponse(fresh, true) : null;
-
       return {
         success: true,
         message: isDraft ? 'บันทึกร่างผลงานเรียบร้อยแล้ว' : 'ส่งผลงานเข้าประกวดสำเร็จเรียบร้อย!',
-        data:
-          fresh && formatted
-            ? {
-                ...formatted,
-                ...fresh,
-                isRoyalTrophy: formatted.isRoyalTrophy,
-                trophyShortTh: formatted.trophyShortTh,
-                categoryNameTh: formatted.categoryNameTh,
-                categoryNameEn: formatted.categoryNameEn,
-                educationLevelNameTh: formatted.educationLevelNameTh,
-              }
-            : fresh,
+        data: fresh ? { ...maskSubmissionRecordForApi(fresh), members: fresh.members } : fresh,
       };
     },
     {
@@ -636,7 +624,7 @@ export const submissionsController = new Elysia({ prefix: '/api/submissions' })
 
     return {
       success: true,
-      data: submissions.map((s) => ({ ...s, ...formatDossierResponse(s, true) })),
+      data: submissions.map((s) => maskSubmissionRecordForApi(s)),
     };
   })
 

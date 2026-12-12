@@ -112,7 +112,7 @@ describe("Submissions & Tracking Module (/api/submissions)", () => {
     expect(json.data.competitionYearLevelId).toBeTruthy();
     expect(json.data.competitionYearLevel?.isRoyalTrophy).toBe(true);
     expect(json.data.isRoyalTrophy).toBe(true);
-    expect(json.data.trophyShortTh).toBe("ถ้วยพระราชทานฯ");
+    expect(json.data.trophyShortTh).toBe("ถ้วยรางวัลเกียรติยศ");
     expect(typeof json.data.categoryNameTh).toBe("string");
     expect(json.data.categoryNameTh.length).toBeGreaterThan(0);
     expect(typeof json.data.educationLevelNameTh).toBe("string");
@@ -134,7 +134,7 @@ describe("Submissions & Tracking Module (/api/submissions)", () => {
     expect(json.data.category).toBe("engineering_ai");
     expect(json.data.educationLevel).toBe("general_public");
     expect(json.data.isRoyalTrophy).toBe(true);
-    expect(json.data.trophyShortTh).toBe("ถ้วยพระราชทานฯ");
+    expect(json.data.trophyShortTh).toBe("ถ้วยรางวัลเกียรติยศ");
   });
 
   test("GET /api/submissions/my returns submissions for authenticated user", async () => {

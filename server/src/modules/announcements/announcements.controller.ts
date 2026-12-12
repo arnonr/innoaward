@@ -1,6 +1,7 @@
 import { Elysia, t } from 'elysia';
 import { prisma } from '../../lib/prisma';
 import { AnnouncementType } from '@prisma/client';
+import { maskRoyalTrophyText } from '../config/competition-defaults';
 
 export const announcementsController = new Elysia()
   // List Announcements
@@ -47,28 +48,32 @@ export const announcementsController = new Elysia()
         orderBy: [{ publishedAt: 'desc' }, { createdAt: 'desc' }],
       });
 
-      const formatted = list.map((a) => ({
-        id: a.id,
-        category: a.type.toLowerCase(),
-        badgeText: a.badgeText,
-        badgeClass: a.badgeClass || 'announcement-badge-general',
-        date: a.dateStr,
-        title: a.title,
-        abstract: a.abstract,
-        content: a.content,
-        pdfUrl: a.pdfUrl || '#',
-        coverImage: a.coverImage,
-        year: a.competitionYear.year,
-        roster: a.roster.map((r) => ({
-          code: r.code,
-          title: r.title,
-          team: r.team,
-          institution: r.institution,
-          level: r.level,
-          categoryName: r.categoryName,
-          awardTierText: r.awardTierText,
-        })),
-      }));
+      const formatted = list.map((a) => {
+        const isPub = Boolean(a.competitionYear?.royalTrophyPublished);
+        return {
+          id: a.id,
+          category: a.type.toLowerCase(),
+          badgeText: a.badgeText,
+          badgeClass: a.badgeClass || 'announcement-badge-general',
+          date: a.dateStr,
+          title: maskRoyalTrophyText(a.title, isPub),
+          abstract: maskRoyalTrophyText(a.abstract, isPub),
+          content: a.content != null ? maskRoyalTrophyText(a.content, isPub) : a.content,
+          pdfUrl: a.pdfUrl || '#',
+          coverImage: a.coverImage,
+          year: a.competitionYear.year,
+          roster: a.roster.map((r) => ({
+            code: r.code,
+            title: r.title,
+            team: r.team,
+            institution: r.institution,
+            level: r.level,
+            categoryName: r.categoryName,
+            awardTierText:
+              r.awardTierText != null ? maskRoyalTrophyText(r.awardTierText, isPub) : r.awardTierText,
+          })),
+        };
+      });
 
       return {
         success: true,
@@ -96,15 +101,22 @@ export const announcementsController = new Elysia()
       orderBy: { publishedAt: 'desc' },
     });
 
-    const formatted = list.map((a) => ({
-      id: a.id,
-      title: a.title,
-      date: a.dateStr,
-      category: a.badgeText,
-      summary: a.abstract,
-      pdfUrl: a.pdfUrl,
-      roster: a.roster,
-    }));
+    const formatted = list.map((a) => {
+      const isPub = Boolean(a.competitionYear?.royalTrophyPublished);
+      return {
+        id: a.id,
+        title: maskRoyalTrophyText(a.title, isPub),
+        date: a.dateStr,
+        category: a.badgeText,
+        summary: maskRoyalTrophyText(a.abstract, isPub),
+        pdfUrl: a.pdfUrl,
+        roster: a.roster.map((r) => ({
+          ...r,
+          awardTierText:
+            r.awardTierText != null ? maskRoyalTrophyText(r.awardTierText, isPub) : r.awardTierText,
+        })),
+      };
+    });
 
     return {
       success: true,
@@ -129,6 +141,7 @@ export const announcementsController = new Elysia()
         return { success: false, message: 'ไม่พบประกาศข่าวสารที่ระบุ' };
       }
 
+      const isPub = Boolean(found.competitionYear?.royalTrophyPublished);
       return {
         success: true,
         data: {
@@ -137,13 +150,17 @@ export const announcementsController = new Elysia()
           badgeText: found.badgeText,
           badgeClass: found.badgeClass,
           date: found.dateStr,
-          title: found.title,
-          abstract: found.abstract,
-          content: found.content,
+          title: maskRoyalTrophyText(found.title, isPub),
+          abstract: maskRoyalTrophyText(found.abstract, isPub),
+          content: found.content != null ? maskRoyalTrophyText(found.content, isPub) : found.content,
           pdfUrl: found.pdfUrl,
           coverImage: found.coverImage,
           year: found.competitionYear.year,
-          roster: found.roster,
+          roster: found.roster.map((r) => ({
+            ...r,
+            awardTierText:
+              r.awardTierText != null ? maskRoyalTrophyText(r.awardTierText, isPub) : r.awardTierText,
+          })),
         },
       };
     },

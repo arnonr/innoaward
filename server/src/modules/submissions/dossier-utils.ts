@@ -1,6 +1,7 @@
 import {
-  KMUTNB_TROPHY_SHORT_TH,
-  ROYAL_TROPHY_SHORT_TH,
+  maskPrizeBreakdown,
+  maskRoyalTrophyText,
+  resolvePublicTrophyFields,
 } from '../config/competition-defaults';
 
 export interface NormalizedMember {
@@ -130,17 +131,29 @@ export function formatDossierResponse(found: any, isOwnerOrAdmin: boolean) {
     (['FINALIST', 'AWARDED'].includes(found.status) ? 'PASSED' : 'PENDING');
   const round3Status =
     found.round3Status || (found.status === 'AWARDED' ? 'PASSED' : 'PENDING');
-  const round3Result = found.round3Result || found.awardNameTh || '';
+  const rawRound3Result = found.round3Result || found.awardNameTh || '';
   const yearNum = found.competitionYear?.year || 2570;
+  const royalTrophyPublished = Boolean(found.competitionYear?.royalTrophyPublished);
   const isRoyalTrophy = Boolean(
     found.competitionYearLevel?.isRoyalTrophy ??
       (yearNum <= 2569 ||
         found.educationLevel?.code === 'general_public' ||
         found.educationLevel?.code === 'higher_and_above')
   );
-  const trophyShortTh =
-    found.competitionYearLevel?.trophyShortTh?.trim() ||
-    (isRoyalTrophy ? ROYAL_TROPHY_SHORT_TH : KMUTNB_TROPHY_SHORT_TH);
+  const { trophyTitleTh, trophyShortTh } = resolvePublicTrophyFields({
+    isRoyalTrophy,
+    royalTrophyPublished,
+    trophyTitleTh: found.competitionYearLevel?.trophyTitleTh,
+    trophyShortTh: found.competitionYearLevel?.trophyShortTh,
+  });
+  const round3Result = maskRoyalTrophyText(rawRound3Result, royalTrophyPublished);
+  const awardNameTh = maskRoyalTrophyText(found.awardNameTh || '', royalTrophyPublished);
+  const feedback = found.feedback
+    ? maskRoyalTrophyText(found.feedback, royalTrophyPublished)
+    : 'เอกสารเรียบร้อย อยู่ระหว่างการพิจารณาจากคณะกรรมการ';
+  const prizeDetails = found.prizeDetails
+    ? maskRoyalTrophyText(found.prizeDetails, royalTrophyPublished)
+    : '';
 
   return {
     id: found.id,
@@ -156,7 +169,9 @@ export function formatDossierResponse(found: any, isOwnerOrAdmin: boolean) {
     educationLevel: found.educationLevel?.code || '',
     educationLevelNameTh:
       found.competitionYearLevel?.customNameTh || found.educationLevel?.nameTh || '',
+    royalTrophyPublished,
     isRoyalTrophy,
+    trophyTitleTh,
     trophyShortTh,
     teamName: found.teamName,
     affiliation: found.affiliation || found.institution || '',
@@ -166,7 +181,8 @@ export function formatDossierResponse(found: any, isOwnerOrAdmin: boolean) {
     abstractEn: found.abstractEn || '',
     status: found.status,
     awardTier: found.awardTier || null,
-    awardNameTh: found.awardNameTh || '',
+    awardNameTh,
+    prizeDetails,
     round1Status,
     round2Status,
     round3Status,
@@ -227,6 +243,39 @@ export function formatDossierResponse(found: any, isOwnerOrAdmin: boolean) {
     year: found.competitionYear?.year || 2570,
     members: rawMembers.map((m) => m.fullName),
     memberDetails,
-    feedback: found.feedback || 'เอกสารเรียบร้อย อยู่ระหว่างการพิจารณาจากคณะกรรมการ',
+    feedback,
+  };
+}
+
+export function maskSubmissionRecordForApi(found: any) {
+  const formatted = formatDossierResponse(found, true);
+  const isPub = formatted.royalTrophyPublished;
+
+  return {
+    ...found,
+    ...formatted,
+    competitionYear: found.competitionYear
+      ? {
+          ...found.competitionYear,
+          grandPrize: maskRoyalTrophyText(found.competitionYear.grandPrize, isPub),
+        }
+      : found.competitionYear,
+    competitionYearCategory: found.competitionYearCategory
+      ? {
+          ...found.competitionYearCategory,
+          prizeSummary:
+            found.competitionYearCategory.prizeSummary != null
+              ? maskRoyalTrophyText(found.competitionYearCategory.prizeSummary, isPub)
+              : found.competitionYearCategory.prizeSummary,
+        }
+      : found.competitionYearCategory,
+    competitionYearLevel: found.competitionYearLevel
+      ? {
+          ...found.competitionYearLevel,
+          trophyTitleTh: formatted.trophyTitleTh,
+          trophyShortTh: formatted.trophyShortTh,
+          prizeBreakdown: maskPrizeBreakdown(found.competitionYearLevel.prizeBreakdown, isPub),
+        }
+      : found.competitionYearLevel,
   };
 }

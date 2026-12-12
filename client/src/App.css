@@ -50,19 +50,26 @@
   color: #38bdf8;
 }
 
+.level-card-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: auto;
+  padding-top: 8px;
+}
+
 .tier-prototype-callout {
-  margin-top: 14px;
-  padding: 10px 12px;
+  padding: 9px 12px;
   border-radius: 10px;
   background: rgba(16, 185, 129, 0.12);
   border: 1px solid rgba(52, 211, 153, 0.42);
   color: #d1fae5;
-  font-size: 0.82rem;
+  font-size: 0.8rem;
   font-weight: 600;
-  line-height: 1.55;
+  line-height: 1.45;
   letter-spacing: normal;
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 8px;
 }
 
@@ -150,4 +157,259 @@
   font-size: 0.78rem;
   color: #cbd5e1;
   letter-spacing: normal;
+}
+
+/* ==========================================================================
+   Shared Criteria, Per-Category Guides, Submission Helper & Stacked Modals
+   ========================================================================== */
+
+.modal-overlay.modal-overlay-stacked {
+  z-index: 1200;
+}
+
+.shared-rule-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  background: rgba(6, 182, 212, 0.18);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  color: #67e8f9;
+  letter-spacing: normal;
+}
+
+.domain-example-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.domain-example-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  background: rgba(15, 32, 56, 0.85);
+  border: 1px solid rgba(56, 189, 248, 0.32);
+  color: #e2e8f0;
+  letter-spacing: normal;
+}
+
+.domain-overlap-callout {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(16, 185, 129, 0.12);
+  border: 1px solid rgba(52, 211, 153, 0.38);
+  color: #d1fae5;
+  font-size: 0.82rem;
+  line-height: 1.55;
+  letter-spacing: normal;
+}
+
+.domain-shared-criteria-box {
+  background: rgba(14, 116, 144, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.36);
+  border-radius: 12px;
+  padding: 16px;
+  margin-bottom: 14px;
+}
+
+.domain-extra-criteria-box {
+  background: rgba(245, 158, 11, 0.1);
+  border: 1px solid rgba(251, 191, 36, 0.42);
+  border-radius: 12px;
+  padding: 16px;
+  margin-bottom: 14px;
+}
+
+.submission-category-helper {
+  margin-top: 8px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgba(15, 32, 56, 0.78);
+  border: 1px solid rgba(56, 189, 248, 0.32);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.submission-category-helper-summary {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.55;
+  color: var(--text-secondary);
+  letter-spacing: normal;
+}
+
+.submission-category-helper-examples {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.submission-category-helper-label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--emerald-300);
+}
+
+.submission-category-helper-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.73rem;
+  background: rgba(24, 52, 88, 0.85);
+  border: 1px solid rgba(56, 189, 248, 0.25);
+  color: #cbd5e1;
+  letter-spacing: normal;
+}
+
+.submission-category-helper-btn {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0;
+  background: none;
+  border: none;
+  color: var(--cyan-300);
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  letter-spacing: normal;
+}
+
+.submission-category-helper-btn:hover {
+  color: var(--emerald-300);
+  text-decoration: underline;
+}
+
+/* Admin Structured List Editors (2A & 2B) */
+.admin-list-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 10px;
+  background: rgba(9, 20, 38, 0.55);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+}
+
+.admin-list-editor-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.admin-list-row {
+  display: grid;
+  gap: 8px;
+  align-items: center;
+}
+
+.admin-list-row-rule {
+  grid-template-columns: 140px 1fr 1.6fr auto;
+}
+
+.admin-list-row-pair {
+  grid-template-columns: 1fr 1.5fr auto;
+}
+
+.admin-list-row-single {
+  grid-template-columns: 1fr auto;
+}
+
+.admin-list-remove-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 8px;
+  background: rgba(225, 29, 72, 0.14);
+  border: 1px solid rgba(251, 113, 133, 0.35);
+  color: #fda4af;
+  cursor: pointer;
+}
+
+.admin-list-remove-btn:hover {
+  background: rgba(225, 29, 72, 0.28);
+}
+
+@media (max-width: 768px) {
+  .admin-list-row-rule,
+  .admin-list-row-pair {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Admin Section 0: Royal Trophy Visibility Toggle Card */
+.royal-toggle-card {
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.1) 0%, rgba(24, 52, 88, 0.55) 100%);
+  border: 1px solid rgba(251, 191, 36, 0.42);
+  border-radius: 12px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.royal-toggle-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.royal-toggle-status-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.royal-toggle-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: normal;
+}
+
+.royal-toggle-status-pill.is-hidden {
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  color: #67e8f9;
+}
+
+.royal-toggle-status-pill.is-published {
+  background: rgba(245, 158, 11, 0.22);
+  border: 1px solid rgba(251, 191, 36, 0.6);
+  color: #fde68a;
+}
+
+.royal-toggle-checkbox-label {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(9, 20, 38, 0.55);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  cursor: pointer;
 }

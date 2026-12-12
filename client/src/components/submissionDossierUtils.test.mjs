@@ -311,7 +311,9 @@ test('DEFAULT_COMPETITION_LEVELS_2570 defines 3 tiers summing to 255,000 THB wit
   assert.equal(generalPublic.isRoyalTrophy, true);
   assert.equal(generalPublic.totalPrizeAmount, 105000);
   assert.equal(generalPublic.requiresPrototype, true);
-  assert.equal(generalPublic.trophyShortTh, 'ถ้วยพระราชทานฯ');
+  assert.equal(generalPublic.trophyTitleTh, 'ถ้วยรางวัลเกียรติยศ');
+  assert.equal(generalPublic.trophyShortTh, 'ถ้วยรางวัลเกียรติยศ');
+  assert.equal(generalPublic.prizeBreakdown[0].honorTextTh, 'ถ้วยรางวัลเกียรติยศ + เกียรติบัตร');
 
   assert.equal(higherEdu.isRoyalTrophy, false);
   assert.equal(higherEdu.totalPrizeAmount, 75000);

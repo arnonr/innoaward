@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import confetti from 'canvas-confetti';
 import {
   Trophy, Award, Rocket, Search, CheckCircle2,
@@ -15,7 +15,13 @@ import HeroThreeStage from './components/HeroThreeStage';
 import DomainLivingCardBg from './components/DomainLivingCardBg';
 import ArtifactUploadField from './components/ArtifactUploadField';
 import { resolveServerUploadUrl } from './components/artifactUploadUtils';
-import { DOMAIN_CATALOG, getDomainSampleWinners } from './components/domainCatalog';
+import {
+  DOMAIN_CATALOG,
+  DEFAULT_SHARED_CRITERIA,
+  getDomainSampleWinners,
+  mergeDynamicDomains,
+  normalizeClientSharedCriteria,
+} from './components/domainCatalog';
 import {
   createInitialSubmissionForm,
   validateSubmissionStep,
@@ -95,10 +101,44 @@ const DOMAIN_ICONS = {
   material: Box,
 };
 
-const DOMAINS = DOMAIN_CATALOG.map((domain) => ({
-  ...domain,
-  icon: DOMAIN_ICONS[domain.id] || Box,
-}));
+const DOMAIN_ICONS_BY_KEY = {
+  Leaf,
+  Activity,
+  Cpu,
+  Zap,
+  Sparkles,
+  Users,
+  Box,
+};
+
+const createEmptyCategoryForm = () => ({
+  code: '',
+  nameTh: '',
+  nameEn: '',
+  summaryTh: '',
+  description: '',
+  overlapHintTh: '',
+  subTopics: [],
+  exampleWorks: [],
+  extraCriteria: [],
+  color: '#06B6D4',
+  isActive: true,
+});
+
+const cloneSharedCriteriaState = (criteria) => {
+  const normalized = normalizeClientSharedCriteria(criteria);
+  return {
+    headlineTh: normalized.headlineTh,
+    summaryTh: normalized.summaryTh,
+    eligibilitySummaryTh: normalized.eligibilitySummaryTh,
+    admissionRules: normalized.admissionRules.map((rule) => ({
+      key: rule.key,
+      badgeTh: rule.badgeTh || '',
+      titleTh: rule.titleTh,
+      detailTh: rule.detailTh,
+    })),
+  };
+};
 
 // Project Poster Images & Video Assets for Awarded Works
 const WINNER_IMAGES = {
@@ -158,19 +198,74 @@ const WINNER_VIDEO_DURATIONS = {
   'EVENT-2569-HYPE': '01:29'
 };
 
-const EVENT_HIGHLIGHT_HYPE_CHAPTERS = [
-  { id: 'hook', time: 0, timeLabel: '00:00', label: '⚡ The Hook' },
-  { id: 'arena', time: 12.0, timeLabel: '00:12', label: '🔥 เวที Pitching สด' },
-  { id: 'prototypes', time: 27.6, timeLabel: '00:28', label: '🚀 ผลงานผู้ชนะ' },
-  { id: 'royal_climax', time: 55.6, timeLabel: '00:56', label: '👑 ถ้วยพระราชทานฯ & 2570' }
-];
+const HONORARY_TROPHY_LABEL = 'ถ้วยรางวัลเกียรติยศ';
+const ROYAL_TROPHY_SHORT_LABEL = 'ถ้วยพระราชทานฯ';
+const ROYAL_TROPHY_FULL_LABEL =
+  'ถ้วยพระราชทาน สมเด็จพระกนิษฐาธิราชเจ้า กรมสมเด็จพระเทพรัตนราชสุดาฯ สยามบรมราชกุมารี';
 
-const EVENT_HIGHLIGHT_CHAPTERS = [
-  { id: 'opening', time: 5, timeLabel: '00:05', label: 'พิธีเปิดงาน' },
-  { id: 'pitching', time: 35, timeLabel: '00:35', label: 'Pitching & สาธิตชิ้นงาน' },
-  { id: 'awards', time: 80, timeLabel: '01:20', label: 'มอบรางวัลเกียรติยศ' },
-  { id: 'royal_trophy', time: 98, timeLabel: '01:38', label: 'พิธีรับถ้วยพระราชทานฯ' }
-];
+const normalizeAnnouncementsList = (items) =>
+  items.map(ann => {
+    let pdf = ann.pdfUrl;
+    if (!pdf || pdf === '#') {
+      if (ann.id === 'ann-2027-01' || ann.title?.includes('2027') || ann.title?.includes('2570')) {
+        pdf = '/docs/KMUTNB_Innovation_Awards_2027_Announcement.pdf';
+      } else {
+        pdf = '/docs/KMUTNB_Innovation_Awards_2026_Winners.pdf';
+      }
+    }
+    return { ...ann, pdfUrl: pdf };
+  });
+
+const getHighlightChapters = (version, isRoyalPublished) => {
+  if (version === 'hype') {
+    return [
+      { id: 'hook', time: 0, timeLabel: '00:00', label: '⚡ The Hook' },
+      { id: 'arena', time: 12.0, timeLabel: '00:12', label: '🔥 เวที Pitching สด' },
+      { id: 'prototypes', time: 27.6, timeLabel: '00:28', label: '🚀 ผลงานผู้ชนะ' },
+      {
+        id: 'royal_climax',
+        time: 55.6,
+        timeLabel: '00:56',
+        label: isRoyalPublished ? '👑 ถ้วยพระราชทานฯ & 2570' : '👑 ไฮไลท์เกียรติยศ & 2570'
+      }
+    ];
+  }
+  return [
+    { id: 'opening', time: 5, timeLabel: '00:05', label: 'พิธีเปิดงาน' },
+    { id: 'pitching', time: 35, timeLabel: '00:35', label: 'Pitching & สาธิตชิ้นงาน' },
+    { id: 'awards', time: 80, timeLabel: '01:20', label: 'มอบรางวัลเกียรติยศ' },
+    {
+      id: 'royal_trophy',
+      time: 98,
+      timeLabel: '01:38',
+      label: isRoyalPublished ? 'พิธีรับถ้วยพระราชทานฯ' : 'พิธีมอบรางวัลเกียรติยศ'
+    }
+  ];
+};
+
+const getPublicHighlightItem = (version, isRoyalPublished) => {
+  if (version === 'hype') {
+    if (isRoyalPublished) return EVENT_HIGHLIGHT_HYPE_2569;
+    return {
+      ...EVENT_HIGHLIGHT_HYPE_2569,
+      prizeDetails:
+        'รวมช็อตเด็ด 6 นวัตกรรมผู้ชนะรางวัล และวินาทีแห่งเกียรติยศ ณ อาคารอุทยานเทคโนโลยี มจพ.',
+      titleTh:
+        'THE SPARK TO INNOVATION GLORY • ไฮไลท์ปลุกพลังนวัตกรรมและพิธีมอบรางวัลเกียรติยศ ปี 2569',
+      abstractTh:
+        'วิดีโอไฮไลท์จังหวะเร้าใจ (High-Energy Hype Trailer) รวบรวมช็อตการทำงานจริงของ 6 ผลงานนวัตกรรมที่คว้ารางวัลประจำปี 2569 ตัดสลับบรรยากาศการนำเสนอผลงานรอบชิงชนะเลิศ (Final Pitching Arena) และวินาทีแห่งเกียรติยศในพิธีมอบรางวัล เพื่อจุดประกายผู้สมัครเข้าสู่เวทีปี 2570'
+    };
+  }
+  if (isRoyalPublished) return EVENT_HIGHLIGHT_2569;
+  return {
+    ...EVENT_HIGHLIGHT_2569,
+    prizeDetails:
+      'จัดแสดงผลงานรอบชิงชนะเลิศและพิธีมอบรางวัลเกียรติยศ เมื่อวันที่ 26 มิถุนายน 2569 ณ อาคารอุทยานเทคโนโลยี มจพ.',
+    titleTh: 'ประมวลภาพบรรยากาศวันจัดงานประกวดและพิธีมอบรางวัลเกียรติยศ ประจำปี 2569',
+    abstractTh:
+      'บันทึกภาพบรรยากาศวันจัดงานประกวดสิ่งประดิษฐ์และนวัตกรรมพระจอมเกล้าพระนครเหนือ ประจำปี 2569 (26 มิถุนายน 2569 ณ อาคารอุทยานเทคโนโลยี มจพ.) ครบทั้งพิธีเปิด การนำเสนอผลงานรอบชิงชนะเลิศ (Final Pitching) การสาธิตชิ้นงานต้นแบบต่อคณะกรรมการผู้ทรงคุณวุฒิ และพิธีมอบรางวัลเกียรติยศ'
+  };
+};
 
 const EVENT_HIGHLIGHT_HYPE_2569 = {
   id: 'event-highlight-hype-2569',
@@ -460,7 +555,10 @@ const renderAwardBadge = (w) => {
     return (
       <span className="badge-royal" style={{ fontSize: '0.72rem', padding: '4px 10px', background: 'linear-gradient(135deg, rgba(217, 119, 6, 0.95), rgba(180, 83, 9, 0.9))', color: '#FEF3C7', border: '1px solid rgba(251, 191, 36, 0.8)', boxShadow: '0 2px 8px rgba(245, 158, 11, 0.4)' }}>
         <Crown className="w-3.5 h-3.5 text-amber-200" />
-        <span>{w.awardBadgeText || 'รางวัลชนะเลิศ • ถ้วยพระราชทานฯ'}</span>
+        <span>
+          {w.awardBadgeText ||
+            `รางวัลชนะเลิศ • ${w.trophyShortTh || (Number(w.year) <= 2569 ? ROYAL_TROPHY_SHORT_LABEL : HONORARY_TROPHY_LABEL)}`}
+        </span>
       </span>
     );
   }
@@ -496,8 +594,8 @@ const ANNOUNCEMENTS = [
     badgeText: 'ข่าวสารโครงการ',
     badgeClass: 'announcement-badge-general',
     date: '1 พฤศจิกายน 2569',
-    title: 'เปิดรับสมัครข้อเสนอโครงการ KMUTNB Innovation Awards 2027 (ประจำปี 2570) ชิงถ้วยพระราชทานฯ และถ้วยรางวัล มจพ.',
-    abstract: 'ขอเชิญชวนประชาชนทั่วไป นิสิตนักศึกษา และนักเรียนสายสามัญ/อาชีวศึกษา ส่งผลงานสิ่งประดิษฐ์และนวัตกรรมที่มีชิ้นงานต้นแบบ (Prototype) เข้าร่วมประกวด 3 ประเภทการแข่งขัน 5 หมวดนวัตกรรมเป้าหมาย ชิงถ้วยพระราชทานฯ (ประเภทบุคคลทั่วไป) ถ้วยรางวัล มจพ. (ประเภทอุดมศึกษาและต่ำกว่าอุดมศึกษา) และเงินรางวัลรวม 255,000 บาท เปิดรับสมัครตั้งแต่บัดนี้ – 28 ก.พ. 2570',
+    title: 'เปิดรับสมัครข้อเสนอโครงการ KMUTNB Innovation Awards 2027 (ประจำปี 2570) ชิงถ้วยรางวัลเกียรติยศ และถ้วยรางวัล มจพ.',
+    abstract: 'ขอเชิญชวนประชาชนทั่วไป นิสิตนักศึกษา และนักเรียนสายสามัญ/อาชีวศึกษา ส่งผลงานสิ่งประดิษฐ์และนวัตกรรมที่มีชิ้นงานต้นแบบ (Prototype) เข้าร่วมประกวด 3 ประเภทการแข่งขัน 5 หมวดนวัตกรรมเป้าหมาย ชิงถ้วยรางวัลเกียรติยศ (ประเภทบุคคลทั่วไป) ถ้วยรางวัล มจพ. (ประเภทอุดมศึกษาและต่ำกว่าอุดมศึกษา) และเงินรางวัลรวม 255,000 บาท เปิดรับสมัครตั้งแต่บัดนี้ – 28 ก.พ. 2570',
     pdfUrl: '/docs/KMUTNB_Innovation_Awards_2027_Announcement.pdf',
     roster: []
   },
@@ -608,15 +706,25 @@ export default function App() {
 
   // Public Active-Year Config State (never overwritten when Judge/Admin inspects historical years)
   const [activeCompetitionYear, setActiveCompetitionYear] = useState(2570);
+  const [royalTrophyPublished, setRoyalTrophyPublished] = useState(false);
+  const [sharedCriteria, setSharedCriteria] = useState(DEFAULT_SHARED_CRITERIA);
   const [dynamicCategories, setDynamicCategories] = useState(() =>
-    DOMAIN_CATALOG.map((d) => ({
+    DOMAIN_CATALOG.map((d, idx) => ({
       id: d.id,
       code: d.id,
       nameTh: d.titleTh,
       nameEn: d.titleEn,
+      summaryTh: d.summaryTh || d.desc,
       descriptionTh: d.overview || d.desc,
+      subTopics: d.subTopics,
+      exampleWorks: d.exampleWorks,
+      overlapHintTh: d.overlapHintTh,
+      extraCriteria: d.extraCriteria || [],
+      icon: d.iconKey,
       color: d.color,
-      bgImage: d.bgImage
+      bgImage: d.bgImage,
+      orderIndex: idx + 1,
+      isActive: true
     }))
   );
   const [dynamicLevels, setDynamicLevels] = useState(DEFAULT_COMPETITION_LEVELS_2570);
@@ -624,16 +732,31 @@ export default function App() {
   const [totalAwardCount, setTotalAwardCount] = useState(18);
 
   // Judge & Admin Modal Year-Scoped Config State (bound to selectedJudgeYear)
+  const [judgeRoyalTrophyPublished, setJudgeRoyalTrophyPublished] = useState(false);
+  const [royalTrophyToggleDraft, setRoyalTrophyToggleDraft] = useState(false);
+  const [royalTrophySaving, setRoyalTrophySaving] = useState(false);
+  const [judgeSharedCriteria, setJudgeSharedCriteria] = useState(DEFAULT_SHARED_CRITERIA);
   const [judgeDynamicCategories, setJudgeDynamicCategories] = useState(() =>
-    DOMAIN_CATALOG.map((d) => ({
+    DOMAIN_CATALOG.map((d, idx) => ({
       id: d.id,
       code: d.id,
       nameTh: d.titleTh,
       nameEn: d.titleEn,
+      summaryTh: d.summaryTh || d.desc,
       descriptionTh: d.overview || d.desc,
+      subTopics: d.subTopics,
+      exampleWorks: d.exampleWorks,
+      overlapHintTh: d.overlapHintTh,
+      extraCriteria: d.extraCriteria || [],
+      icon: d.iconKey,
       color: d.color,
-      bgImage: d.bgImage
+      bgImage: d.bgImage,
+      orderIndex: idx + 1,
+      isActive: true
     }))
+  );
+  const [sharedCriteriaForm, setSharedCriteriaForm] = useState(() =>
+    cloneSharedCriteriaState(DEFAULT_SHARED_CRITERIA)
   );
   const [judgeDynamicLevels, setJudgeDynamicLevels] = useState(DEFAULT_COMPETITION_LEVELS_2570);
   const [judgeTotalPrizePool, setJudgeTotalPrizePool] = useState(255000);
@@ -665,12 +788,7 @@ export default function App() {
     institution: '',
     categoryCodes: []
   });
-  const [newCategoryForm, setNewCategoryForm] = useState({
-    code: '',
-    nameTh: '',
-    nameEn: '',
-    description: ''
-  });
+  const [newCategoryForm, setNewCategoryForm] = useState(() => createEmptyCategoryForm());
   const [newLevelForm, setNewLevelForm] = useState({
     code: '',
     nameTh: '',
@@ -715,6 +833,12 @@ export default function App() {
           options.syncPublic === true ||
           Number(yearParam) === resolvedCurrentYear;
 
+        const isRoyalPub = Boolean(data?.event?.royalTrophyPublished);
+        setJudgeRoyalTrophyPublished(isRoyalPub);
+        if (isPublicActiveYear) {
+          setRoyalTrophyPublished(isRoyalPub);
+        }
+
         if (isPublicActiveYear) {
           const nextActiveYear = Number(data?.event?.year || resolvedCurrentYear || 2570);
           setActiveCompetitionYear(nextActiveYear);
@@ -733,10 +857,12 @@ export default function App() {
         const categoriesList = data?.categories || data?.masters?.categories;
         const normalizedCats =
           Array.isArray(categoriesList) && categoriesList.length > 0
-            ? categoriesList.map(c => ({
+            ? categoriesList.map((c, idx) => ({
                 ...c,
                 code: c.code || c.id,
-                id: c.id || c.code
+                id: c.id || c.code,
+                orderIndex: c.orderIndex ?? idx + 1,
+                isActive: c.isActive !== false
               }))
             : null;
 
@@ -745,6 +871,12 @@ export default function App() {
           if (isPublicActiveYear) {
             setDynamicCategories(normalizedCats);
           }
+        }
+
+        const resolvedSharedCriteria = normalizeClientSharedCriteria(data?.sharedCriteria);
+        setJudgeSharedCriteria(resolvedSharedCriteria);
+        if (isPublicActiveYear) {
+          setSharedCriteria(resolvedSharedCriteria);
         }
 
         const levelsList = data?.educationLevels || data?.masters?.educationLevels;
@@ -764,11 +896,14 @@ export default function App() {
                   id: lvl.id || lvl.code,
                   isRoyalTrophy: Boolean(lvl.isRoyalTrophy),
                   trophyShortTh:
-                    lvl.trophyShortTh || (lvl.isRoyalTrophy ? 'ถ้วยพระราชทานฯ' : 'ถ้วยรางวัล มจพ.'),
+                    lvl.trophyShortTh ||
+                    (lvl.isRoyalTrophy
+                      ? (isRoyalPub ? ROYAL_TROPHY_SHORT_LABEL : HONORARY_TROPHY_LABEL)
+                      : 'ถ้วยรางวัล มจพ.'),
                   trophyTitleTh:
                     lvl.trophyTitleTh ||
                     (lvl.isRoyalTrophy
-                      ? 'ถ้วยพระราชทาน สมเด็จพระกนิษฐาธิราชเจ้า กรมสมเด็จพระเทพรัตนราชสุดาฯ สยามบรมราชกุมารี'
+                      ? (isRoyalPub ? ROYAL_TROPHY_FULL_LABEL : HONORARY_TROPHY_LABEL)
                       : 'ถ้วยรางวัล มจพ.'),
                   totalPrizeAmount: parsedTotalPrize,
                   requiresPrototype: lvl.requiresPrototype !== false
@@ -1034,10 +1169,154 @@ export default function App() {
       .catch(() => setJudgingError('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้'));
   };
 
+  const activeDomains = useMemo(
+    () =>
+      mergeDynamicDomains(dynamicCategories, DOMAIN_CATALOG).map(domain => ({
+        ...domain,
+        icon: DOMAIN_ICONS[domain.id] || DOMAIN_ICONS_BY_KEY[domain.iconKey] || Box
+      })),
+    [dynamicCategories]
+  );
+
+  const heroStageDomains = useMemo(
+    () =>
+      DOMAIN_CATALOG.map(baseDomain => {
+        const matched = activeDomains.find(d => d.id === baseDomain.id);
+        if (matched) return matched;
+        return {
+          ...baseDomain,
+          code: baseDomain.id,
+          icon: DOMAIN_ICONS[baseDomain.id] || DOMAIN_ICONS_BY_KEY[baseDomain.iconKey] || Box
+        };
+      }),
+    [activeDomains]
+  );
+
+  useEffect(() => {
+    setSharedCriteriaForm(cloneSharedCriteriaState(judgeSharedCriteria));
+  }, [judgeSharedCriteria]);
+
+  useEffect(() => {
+    setRoyalTrophyToggleDraft(Boolean(judgeRoyalTrophyPublished));
+  }, [judgeRoyalTrophyPublished]);
+
+  const handleSaveRoyalTrophyVisibility = (e) => {
+    e.preventDefault();
+    setJudgingError('');
+    setJudgingNotice('');
+    setRoyalTrophySaving(true);
+    fetch(`${API_BASE}/config/royal-trophy`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${authToken}`
+      },
+      body: JSON.stringify({
+        year: selectedJudgeYear,
+        royalTrophyPublished: Boolean(royalTrophyToggleDraft)
+      })
+    })
+      .then(res => res.json())
+      .then(data => {
+        if (data.success) {
+          const nextPublished = Boolean(data.royalTrophyPublished);
+          setJudgeRoyalTrophyPublished(nextPublished);
+          if (Number(selectedJudgeYear) === Number(activeCompetitionYear)) {
+            setRoyalTrophyPublished(nextPublished);
+          }
+          setJudgingNotice(
+            nextPublished
+              ? `เปิดเผยแพร่ชื่อถ้วยพระราชทานฯ ประจำปี ${selectedJudgeYear} สู่สาธารณะแล้ว`
+              : `ซ่อนชื่อถ้วยพระราชทานฯ ประจำปี ${selectedJudgeYear} ชั่วคราวแล้ว (แสดงเป็น "${HONORARY_TROPHY_LABEL}")`
+          );
+          fetchConfigForYear(selectedJudgeYear);
+          fetch(`${API_BASE}/announcements`)
+            .then(r => r.json())
+            .then(annData => {
+              if (Array.isArray(annData?.data) && annData.data.length > 0) {
+                setAnnouncementsList(normalizeAnnouncementsList(annData.data));
+              }
+            })
+            .catch(() => {});
+        } else {
+          setJudgingError(data.message || 'ไม่สามารถบันทึกสถานะการเผยแพร่ถ้วยพระราชทานฯ ได้');
+        }
+      })
+      .catch(() => setJudgingError('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้'))
+      .finally(() => setRoyalTrophySaving(false));
+  };
+
+  const handleSaveSharedCriteria = (e) => {
+    e.preventDefault();
+    setJudgingError('');
+    setJudgingNotice('');
+    const cleanedRules = (sharedCriteriaForm.admissionRules || [])
+      .map((rule, idx) => ({
+        key: String(rule.key || '').trim() || `rule_${idx + 1}`,
+        badgeTh: String(rule.badgeTh || '').trim(),
+        titleTh: String(rule.titleTh || '').trim(),
+        detailTh: String(rule.detailTh || '').trim()
+      }))
+      .filter(rule => rule.titleTh && rule.detailTh);
+
+    if (
+      !String(sharedCriteriaForm.headlineTh || '').trim() ||
+      !String(sharedCriteriaForm.summaryTh || '').trim() ||
+      !String(sharedCriteriaForm.eligibilitySummaryTh || '').trim() ||
+      cleanedRules.length === 0
+    ) {
+      setJudgingError('กรุณากรอกหัวข้อ สรุปเกณฑ์ สิทธิ์การสมัคร และรายการข้อกำหนดกลางอย่างน้อย 1 ข้อให้ครบถ้วน');
+      return;
+    }
+
+    fetch(`${API_BASE}/config/shared-criteria`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${authToken}`
+      },
+      body: JSON.stringify({
+        year: selectedJudgeYear,
+        sharedCriteria: {
+          headlineTh: String(sharedCriteriaForm.headlineTh || '').trim(),
+          summaryTh: String(sharedCriteriaForm.summaryTh || '').trim(),
+          eligibilitySummaryTh: String(sharedCriteriaForm.eligibilitySummaryTh || '').trim(),
+          admissionRules: cleanedRules
+        }
+      })
+    })
+      .then(res => res.json())
+      .then(data => {
+        if (data.success) {
+          setJudgingNotice(`บันทึกคุณสมบัติและเกณฑ์การรับสมัครกลางประจำปี ${selectedJudgeYear} เรียบร้อยแล้ว`);
+          fetchConfigForYear(selectedJudgeYear);
+        } else {
+          setJudgingError(data.message || 'ไม่สามารถบันทึกเกณฑ์รับสมัครกลางได้');
+        }
+      })
+      .catch(() => setJudgingError('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้'));
+  };
+
   const handleSaveDynamicCategory = (e) => {
     e.preventDefault();
     setJudgingError('');
     setJudgingNotice('');
+    const cleanedSubTopics = (newCategoryForm.subTopics || [])
+      .map(t => ({
+        title: String(t?.title || '').trim(),
+        detail: String(t?.detail || '').trim()
+      }))
+      .filter(t => t.title && t.detail);
+    const cleanedExampleWorks = (newCategoryForm.exampleWorks || [])
+      .map(w => String(w || '').trim())
+      .filter(Boolean);
+    const cleanedExtraCriteria = (newCategoryForm.extraCriteria || [])
+      .map(c => ({
+        title: String(c?.title || '').trim(),
+        detail: String(c?.detail || '').trim()
+      }))
+      .filter(c => c.title && c.detail);
+
     fetch(`${API_BASE}/config/categories`, {
       method: 'POST',
       headers: {
@@ -1048,16 +1327,22 @@ export default function App() {
         code: newCategoryForm.code,
         nameTh: newCategoryForm.nameTh,
         nameEn: newCategoryForm.nameEn || undefined,
+        summaryTh: newCategoryForm.summaryTh,
         descriptionTh: newCategoryForm.description || undefined,
+        overlapHintTh: newCategoryForm.overlapHintTh,
+        subTopics: cleanedSubTopics,
+        exampleWorks: cleanedExampleWorks,
+        extraCriteria: cleanedExtraCriteria,
+        color: newCategoryForm.color || undefined,
         year: selectedJudgeYear,
-        isActive: true
+        isActive: newCategoryForm.isActive !== false
       })
     })
       .then(res => res.json())
       .then(data => {
         if (data.success) {
           setJudgingNotice(`เพิ่ม/อัปเดตกลุ่มนวัตกรรม "${newCategoryForm.nameTh}" สำหรับปี ${selectedJudgeYear} สำเร็จ`);
-          setNewCategoryForm({ code: '', nameTh: '', nameEn: '', description: '' });
+          setNewCategoryForm(createEmptyCategoryForm());
           fetchConfigForYear(selectedJudgeYear);
         } else {
           setJudgingError(data.message || 'ไม่สามารถบันทึกกลุ่มนวัตกรรมได้');
@@ -1177,7 +1462,7 @@ export default function App() {
             .then(r => r.json())
             .then(annData => {
               if (Array.isArray(annData?.data) && annData.data.length > 0) {
-                setAnnouncementsList(annData.data);
+                setAnnouncementsList(normalizeAnnouncementsList(annData.data));
               }
             })
             .catch(() => {});
@@ -1313,6 +1598,7 @@ export default function App() {
   const [hoveredDomainIndex, setHoveredDomainIndex] = useState(null);
   const [displayedDomainIndex, setDisplayedDomainIndex] = useState(-1);
   const [detailDomainModal, setDetailDomainModal] = useState(null);
+  const [domainModalFromSubmission, setDomainModalFromSubmission] = useState(false);
   const [subError, setSubError] = useState('');
 
   useEffect(() => {
@@ -1332,18 +1618,7 @@ export default function App() {
       .then(res => res.json())
       .then(data => {
         if (data.data && data.data.length > 0) {
-          const mapped = data.data.map(ann => {
-            let pdf = ann.pdfUrl;
-            if (!pdf || pdf === '#') {
-              if (ann.id === 'ann-2027-01' || ann.title?.includes('2027') || ann.title?.includes('2570')) {
-                pdf = '/docs/KMUTNB_Innovation_Awards_2027_Announcement.pdf';
-              } else {
-                pdf = '/docs/KMUTNB_Innovation_Awards_2026_Winners.pdf';
-              }
-            }
-            return { ...ann, pdfUrl: pdf };
-          });
-          setAnnouncementsList(mapped);
+          setAnnouncementsList(normalizeAnnouncementsList(data.data));
         }
       })
       .catch(err => console.warn('Using local fallback for announcements:', err));
@@ -1365,7 +1640,8 @@ export default function App() {
     const hasOpenModal = showPortalModal || showStatusModal || selectedWinnerModal || detailDomainModal || showJudgingModal;
     if (!hasOpenModal) return undefined;
 
-    const modal = document.querySelector('[role="dialog"]');
+    const dialogs = document.querySelectorAll('[role="dialog"]');
+    const modal = dialogs[dialogs.length - 1];
     const focusable = modal
       ? Array.from(modal.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'))
       : [];
@@ -1373,10 +1649,16 @@ export default function App() {
 
     const handleModalKeyDown = (event) => {
       if (event.key === 'Escape') {
+        if (detailDomainModal) {
+          setDetailDomainModal(null);
+          setDomainModalFromSubmission(false);
+          return;
+        }
         setShowPortalModal(false);
         setShowStatusModal(false);
         setSelectedWinnerModal(null);
         setDetailDomainModal(null);
+        setDomainModalFromSubmission(false);
         setShowJudgingModal(false);
         return;
       }
@@ -1480,6 +1762,8 @@ export default function App() {
     setPortalTab('login');
     setShowJudgingModal(false);
     setSelectedJudgeYear(resetYear);
+    setJudgeRoyalTrophyPublished(royalTrophyPublished);
+    setJudgeSharedCriteria(sharedCriteria);
     setJudgeDynamicCategories(dynamicCategories);
     setJudgeDynamicLevels(dynamicLevels);
     setJudgeTotalPrizePool(totalPrizePool);
@@ -1848,6 +2132,7 @@ export default function App() {
   };
 
   const openSubmissionWithDomain = (domainId) => {
+    setDomainModalFromSubmission(false);
     setSubForm(prev => ({ ...prev, category: domainId }));
     setShowPortalModal(true);
     if (user) setPortalTab('submission');
@@ -1859,8 +2144,16 @@ export default function App() {
   const highlightInlineVideoRef = useRef(null);
   const modalVideoRef = useRef(null);
 
-  const activeHighlightItem = highlightVersion === 'hype' ? EVENT_HIGHLIGHT_HYPE_2569 : EVENT_HIGHLIGHT_2569;
-  const activeHighlightChapters = highlightVersion === 'hype' ? EVENT_HIGHLIGHT_HYPE_CHAPTERS : EVENT_HIGHLIGHT_CHAPTERS;
+  const activeHighlightItem = useMemo(
+    () => getPublicHighlightItem(highlightVersion, royalTrophyPublished),
+    [highlightVersion, royalTrophyPublished]
+  );
+  const activeHighlightChapters = useMemo(
+    () => getHighlightChapters(highlightVersion, royalTrophyPublished),
+    [highlightVersion, royalTrophyPublished]
+  );
+  const activeTopTrophyShort = royalTrophyPublished ? ROYAL_TROPHY_SHORT_LABEL : HONORARY_TROPHY_LABEL;
+  const judgeTopTrophyShort = judgeRoyalTrophyPublished ? ROYAL_TROPHY_SHORT_LABEL : HONORARY_TROPHY_LABEL;
 
   const getHighlightChapterByTime = (seconds, version = highlightVersion) => {
     if (version === 'hype') {
@@ -2101,27 +2394,43 @@ export default function App() {
 
               <h3 className="event-highlight-title">
                 {highlightVersion === 'hype'
-                  ? 'ปลุกพลังนวัตกรรม สู่เกียรติยศถ้วยพระราชทานฯ (Official Hype Trailer)'
-                  : 'ประมวลภาพบรรยากาศวันจัดงานประกวดและพิธีมอบถ้วยพระราชทานฯ ประจำปี 2569'}
+                  ? (royalTrophyPublished
+                      ? 'ปลุกพลังนวัตกรรม สู่เกียรติยศถ้วยพระราชทานฯ (Official Hype Trailer)'
+                      : 'ปลุกพลังนวัตกรรม สู่เกียรติยศเวทีระดับประเทศ (Official Hype Trailer)')
+                  : (royalTrophyPublished
+                      ? 'ประมวลภาพบรรยากาศวันจัดงานประกวดและพิธีมอบถ้วยพระราชทานฯ ประจำปี 2569'
+                      : 'ประมวลภาพบรรยากาศวันจัดงานประกวดและพิธีมอบรางวัลเกียรติยศ ประจำปี 2569')}
               </h3>
               <div className="event-highlight-en">
                 {highlightVersion === 'hype'
-                  ? 'THE SPARK TO ROYAL GLORY • 6 AWARDED INNOVATIONS & FINAL ARENA'
-                  : 'KMUTNB INNOVATION AWARDS 2026 • FINAL PITCHING & ROYAL TROPHY CEREMONY'}
+                  ? (royalTrophyPublished
+                      ? 'THE SPARK TO ROYAL GLORY • 6 AWARDED INNOVATIONS & FINAL ARENA'
+                      : 'THE SPARK TO INNOVATION GLORY • 6 AWARDED INNOVATIONS & FINAL ARENA')
+                  : (royalTrophyPublished
+                      ? 'KMUTNB INNOVATION AWARDS 2026 • FINAL PITCHING & ROYAL TROPHY CEREMONY'
+                      : 'KMUTNB INNOVATION AWARDS 2026 • FINAL PITCHING & HONORARY AWARD CEREMONY')}
               </div>
 
               <p className="event-highlight-desc">
                 {highlightVersion === 'hype'
-                  ? 'รวมช็อตเด็ดการทำงานจริงของ 6 ผลงานนวัตกรรมที่คว้ารางวัลประจำปี 2569 ตัดสลับบรรยากาศการประชันวิสัยทัศน์บนเวทีรอบชิงชนะเลิศ (Final Pitching) และวินาทีแห่งความภาคภูมิใจในพิธีรับถ้วยพระราชทานฯ ณ อาคารอุทยานเทคโนโลยี มจพ.'
-                  : 'สัมผัสบรรยากาศจริงจากเวทีการประกวดสิ่งประดิษฐ์และนวัตกรรมพระจอมเกล้าพระนครเหนือ ประจำปี 2569 ณ อาคารอุทยานเทคโนโลยี มจพ. ครบทั้งช่วงพิธีเปิด การนำเสนอผลงานและสาธิตชิ้นงานต้นแบบต่อคณะกรรมการผู้ทรงคุณวุฒิ ไปจนถึงพิธีมอบถ้วยพระราชทานฯ อันทรงเกียรติ'}
+                  ? (royalTrophyPublished
+                      ? 'รวมช็อตเด็ดการทำงานจริงของ 6 ผลงานนวัตกรรมที่คว้ารางวัลประจำปี 2569 ตัดสลับบรรยากาศการประชันวิสัยทัศน์บนเวทีรอบชิงชนะเลิศ (Final Pitching) และวินาทีแห่งความภาคภูมิใจในพิธีรับถ้วยพระราชทานฯ ณ อาคารอุทยานเทคโนโลยี มจพ.'
+                      : 'รวมช็อตเด็ดการทำงานจริงของ 6 ผลงานนวัตกรรมที่คว้ารางวัลประจำปี 2569 ตัดสลับบรรยากาศการประชันวิสัยทัศน์บนเวทีรอบชิงชนะเลิศ (Final Pitching) และวินาทีแห่งความภาคภูมิใจในพิธีมอบรางวัลเกียรติยศ ณ อาคารอุทยานเทคโนโลยี มจพ.')
+                  : (royalTrophyPublished
+                      ? 'สัมผัสบรรยากาศจริงจากเวทีการประกวดสิ่งประดิษฐ์และนวัตกรรมพระจอมเกล้าพระนครเหนือ ประจำปี 2569 ณ อาคารอุทยานเทคโนโลยี มจพ. ครบทั้งช่วงพิธีเปิด การนำเสนอผลงานและสาธิตชิ้นงานต้นแบบต่อคณะกรรมการผู้ทรงคุณวุฒิ ไปจนถึงพิธีมอบถ้วยพระราชทานฯ อันทรงเกียรติ'
+                      : 'สัมผัสบรรยากาศจริงจากเวทีการประกวดสิ่งประดิษฐ์และนวัตกรรมพระจอมเกล้าพระนครเหนือ ประจำปี 2569 ณ อาคารอุทยานเทคโนโลยี มจพ. ครบทั้งช่วงพิธีเปิด การนำเสนอผลงานและสาธิตชิ้นงานต้นแบบต่อคณะกรรมการผู้ทรงคุณวุฒิ ไปจนถึงพิธีมอบรางวัลเกียรติยศอันทรงเกียรติ')}
               </p>
             </div>
 
             <div>
               <div className="event-highlight-metrics" style={{ marginBottom: '16px' }}>
                 <div className="event-highlight-metric-box">
-                  <span className="event-highlight-metric-val">ถ้วยพระราชทานฯ</span>
-                  <span className="event-highlight-metric-lbl">รางวัลสูงสุดเกียรติยศระดับประเทศ</span>
+                  <span className="event-highlight-metric-val">
+                    {royalTrophyPublished ? ROYAL_TROPHY_SHORT_LABEL : HONORARY_TROPHY_LABEL}
+                  </span>
+                  <span className="event-highlight-metric-lbl">
+                    {royalTrophyPublished ? 'รางวัลสูงสุดเกียรติยศระดับประเทศ' : 'ไฮไลท์พิธีมอบรางวัลปี 2569'}
+                  </span>
                 </div>
                 <div className="event-highlight-metric-box">
                   <span className="event-highlight-metric-val">6 ผลงานต้นแบบ</span>
@@ -2639,10 +2948,12 @@ export default function App() {
             <HeroThreeStage
               activeDomainIndex={hoveredDomainIndex}
               isPaused={isPausedHeroStage}
+              royalTrophyPublished={royalTrophyPublished}
               onDomainChange={setDisplayedDomainIndex}
               onSelectDomain={(idx) => {
-                if (DOMAINS[idx]) {
-                  setDetailDomainModal(DOMAINS[idx]);
+                if (heroStageDomains[idx]) {
+                  setDomainModalFromSubmission(false);
+                  setDetailDomainModal(heroStageDomains[idx]);
                 }
               }}
               onSelectOverview={() => {
@@ -2655,7 +2966,11 @@ export default function App() {
             <div className="hero-editorial-overlay">
               <div className="badge-royal inline-flex items-center gap-2 mb-1.5">
                 <Crown className="w-4 h-4 text-amber-300" />
-                <span>ชิงถ้วยพระราชทาน สมเด็จพระกนิษฐาธิราชเจ้า กรมสมเด็จพระเทพรัตนราชสุดาฯ สยามบรมราชกุมารี และถ้วยรางวัล มจพ.</span>
+                <span>
+                  {royalTrophyPublished
+                    ? `ชิง${ROYAL_TROPHY_FULL_LABEL} และถ้วยรางวัล มจพ.`
+                    : `ชิง${HONORARY_TROPHY_LABEL} และถ้วยรางวัล มจพ.`}
+                </span>
               </div>
               <h1 className="hero-editorial-main-title">KMUTNB INNOVATION AWARDS 2027</h1>
               <p className="hero-editorial-subtitle">
@@ -2673,7 +2988,7 @@ export default function App() {
                   <span>
                     {hoveredDomainIndex === 'overview' || (hoveredDomainIndex ?? displayedDomainIndex) === -1
                       ? 'เวทีกลาง • ภาพรวมการแข่งขัน KMUTNB 2027'
-                      : `สาขาที่ 0${(hoveredDomainIndex ?? displayedDomainIndex) + 1} • ${DOMAINS[hoveredDomainIndex ?? displayedDomainIndex]?.titleTh || DOMAINS[hoveredDomainIndex ?? displayedDomainIndex]?.titleEn}`}
+                      : `สาขาที่ 0${(hoveredDomainIndex ?? displayedDomainIndex) + 1} • ${heroStageDomains[hoveredDomainIndex ?? displayedDomainIndex]?.titleTh || heroStageDomains[hoveredDomainIndex ?? displayedDomainIndex]?.titleEn}`}
                   </span>
                   <span className="hero-stage-camera-hint">• คลิกที่จอกระจก 3D เพื่อโต้ตอบ</span>
                   <button
@@ -2777,14 +3092,17 @@ export default function App() {
                       <span>Overview</span>
                     </button>
 
-                    {DOMAINS.map((domain, idx) => {
+                    {heroStageDomains.map((domain, idx) => {
                       const IconComponent = domain.icon;
                       const isDomainActive = (hoveredDomainIndex ?? displayedDomainIndex) === idx;
                       return (
                         <button
                           key={domain.id}
                           type="button"
-                          onClick={() => setDetailDomainModal(domain)}
+                          onClick={() => {
+                            setDomainModalFromSubmission(false);
+                            setDetailDomainModal(domain);
+                          }}
                           onMouseEnter={() => setHoveredDomainIndex(idx)}
                           onMouseLeave={() => setHoveredDomainIndex(null)}
                           onFocus={() => setHoveredDomainIndex(idx)}
@@ -2857,7 +3175,7 @@ export default function App() {
                       <Award className="w-6 h-6" />
                     </div>
                     <h3 style={{ color: 'var(--gold-300)' }}>เงินรางวัลรวม {totalPrizePool.toLocaleString('en-US')} บาท</h3>
-                    <p>{dynamicLevels.length} ประเภทการแข่งขัน • รวม {totalAwardCount} รางวัล ชิงถ้วยพระราชทานฯ (ประเภทบุคคลทั่วไป) และถ้วยรางวัล มจพ. (อุดมศึกษา / ต่ำกว่าอุดมศึกษา) พร้อมเกียรติบัตร</p>
+                    <p>{dynamicLevels.length} ประเภทการแข่งขัน • รวม {totalAwardCount} รางวัล ชิง{activeTopTrophyShort} (ประเภทบุคคลทั่วไป) และถ้วยรางวัล มจพ. (อุดมศึกษา / ต่ำกว่าอุดมศึกษา) พร้อมเกียรติบัตร</p>
                   </div>
                   <button onClick={() => navigateTo('guidelines', 'prizes')} className="highlight-action-btn" style={{ color: 'var(--gold-300)' }}>
                     <span>ดูสัดส่วนเงินรางวัล</span>
@@ -2872,7 +3190,7 @@ export default function App() {
                       <GraduationCap className="w-6 h-6" />
                     </div>
                     <h3>เปิดรับ {dynamicLevels.length} ประเภทการแข่งขัน</h3>
-                    <p>บุคคลทั่วไป (ชิงถ้วยพระราชทานฯ), อุดมศึกษา (ชิงถ้วยรางวัล มจพ.) และต่ำกว่าอุดมศึกษา มัธยม/อาชีวศึกษา (ชิงถ้วยรางวัล มจพ.) • ทุกประเภทต้องมีชิ้นงานต้นแบบ Prototype</p>
+                    <p>บุคคลทั่วไป (ชิง{activeTopTrophyShort}), อุดมศึกษา (ชิงถ้วยรางวัล มจพ.) และต่ำกว่าอุดมศึกษา มัธยม/อาชีวศึกษา (ชิงถ้วยรางวัล มจพ.) • ทุกประเภทต้องมีชิ้นงานต้นแบบ Prototype</p>
                   </div>
                   <button onClick={() => navigateTo('guidelines', 'eligibility')} className="highlight-action-btn">
                     <span>ตรวจสอบคุณสมบัติ</span>
@@ -2887,23 +3205,26 @@ export default function App() {
                 <div className="section-header" style={{ marginBottom: '36px' }}>
                   <div className="badge-tag">
                     <Layers className="w-4 h-4" />
-                    <span>5 INNOVATION DOMAINS</span>
+                    <span>{activeDomains.length} INNOVATION DOMAINS</span>
                   </div>
-                  <h2>5 หมวดหมู่สาขานวัตกรรมเป้าหมาย</h2>
+                  <h2>{activeDomains.length} หมวดหมู่สาขานวัตกรรมเป้าหมาย</h2>
                   <p>
                     เลือกหมวดหมู่ที่สอดคล้องกับขอบเขตสิ่งประดิษฐ์หรืองานวิจัยของคุณเพื่อส่งเข้าประกวด
                   </p>
                 </div>
 
                 <div className="domains-grid">
-                  {DOMAINS.map(domain => {
+                  {activeDomains.map(domain => {
                     const IconComp = domain.icon;
                     return (
                       <div
                         key={domain.id}
                         className="domain-card"
                         style={{ cursor: 'pointer' }}
-                        onClick={() => setDetailDomainModal(domain)}
+                        onClick={() => {
+                          setDomainModalFromSubmission(false);
+                          setDetailDomainModal(domain);
+                        }}
                       >
                         <DomainLivingCardBg domainId={domain.id} bgImage={domain.bgImage} />
                         <div className="domain-card-overlay" />
@@ -2914,11 +3235,12 @@ export default function App() {
                         </div>
                         <div className="domain-card-content">
                           <h4>{domain.nameTh}</h4>
-                          <p>{domain.desc}</p>
+                          <p>{domain.summaryTh || domain.desc}</p>
                           <button 
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
+                              setDomainModalFromSubmission(false);
                               setDetailDomainModal(domain);
                             }}
                             className="domain-card-btn"
@@ -3142,11 +3464,11 @@ export default function App() {
                     : lvlTotalPrize === 105000 || lvlTotalPrize === 75000
                     ? 6
                     : 1;
-                  const trophyShort = lvl.trophyShortTh || (isRoyal ? 'ถ้วยพระราชทานฯ' : 'ถ้วยรางวัล มจพ.');
+                  const trophyShort = lvl.trophyShortTh || (isRoyal ? activeTopTrophyShort : 'ถ้วยรางวัล มจพ.');
                   const trophyFull =
                     lvl.trophyTitleTh ||
                     (isRoyal
-                      ? 'ถ้วยพระราชทาน สมเด็จพระกนิษฐาธิราชเจ้า กรมสมเด็จพระเทพรัตนราชสุดาฯ สยามบรมราชกุมารี'
+                      ? (royalTrophyPublished ? ROYAL_TROPHY_FULL_LABEL : HONORARY_TROPHY_LABEL)
                       : 'ถ้วยรางวัล มจพ.');
 
                   return (
@@ -3193,22 +3515,25 @@ export default function App() {
                             </span>
                           </li>
                         </ul>
-
-                        {lvl.requiresPrototype !== false && (
-                          <div className="tier-prototype-callout">
-                            <Box className="w-4 h-4 shrink-0" style={{ marginTop: '2px' }} />
-                            <span>ต้องมีชิ้นงานต้นแบบ (Prototype) เป็นขั้นต่ำ มีแต่ Idea ไม่ได้</span>
-                          </div>
-                        )}
                       </div>
 
-                      <div className="bento-tier-row">
-                        <span className="tier-award-label">
-                          <Trophy className="w-4 h-4" aria-hidden="true" /> รางวัลชนะเลิศ ({trophyShort}):
-                        </span>
-                        <strong style={{ color: isRoyal ? 'var(--gold-400)' : 'var(--cyan-300)' }}>
-                          {championPrize.toLocaleString('en-US')} บาท
-                        </strong>
+                      <div className="level-card-footer">
+                        {lvl.requiresPrototype !== false && (
+                          <div className="tier-prototype-callout">
+                            <Box className="w-4 h-4 shrink-0" aria-hidden="true" />
+                            <span>ต้องมีชิ้นงานต้นแบบ (Prototype)</span>
+                          </div>
+                        )}
+
+                        <div className="bento-tier-row">
+                          <span className="tier-award-label">
+                            <Trophy className="w-4 h-4 shrink-0" aria-hidden="true" />
+                            <span>รางวัลชนะเลิศ ({trophyShort})</span>
+                          </span>
+                          <strong style={{ color: isRoyal ? 'var(--gold-400)' : 'var(--cyan-300)' }}>
+                            {championPrize.toLocaleString('en-US')} บาท
+                          </strong>
+                        </div>
                       </div>
                     </div>
                   );
@@ -3217,32 +3542,32 @@ export default function App() {
 
               {/* General Rules Box */}
               <div className="general-rules-box" style={{ marginTop: '24px' }}>
-                <h4 style={{ fontSize: '1.05rem', color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '16px' }}>
+                <h4 style={{ fontSize: '1.05rem', color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
                   <ShieldCheck className="w-5 h-5 text-cyan-400" />
                   <span>ข้อกำหนดและกติกาการส่งผลงานทั่วไป (General Rules)</span>
                 </h4>
+                {sharedCriteria.eligibilitySummaryTh && (
+                  <p style={{ fontSize: '0.86rem', color: 'var(--cyan-300)', margin: '0 0 14px 0', lineHeight: 1.55 }}>
+                    {sharedCriteria.eligibilitySummaryTh}
+                  </p>
+                )}
                 <ul className="general-rules-grid">
-                  <li className="general-rule-item">
-                    <div style={{ color: 'var(--cyan-400)', fontWeight: 700, fontSize: '1.1rem' }}>01</div>
-                    <div>
-                      <h5>สิทธิ์ในทรัพย์สินทางปัญญา (IP)</h5>
-                      <p>ผลงานต้องเป็นลิขสิทธิ์ของผู้สมัครเอง ไม่คัดลอกหรือละเมิดทรัพย์สินทางปัญญา สิทธิบัตร หรือสิทธิของผู้อื่น</p>
-                    </div>
-                  </li>
-                  <li className="general-rule-item">
-                    <div style={{ color: 'var(--cyan-400)', fontWeight: 700, fontSize: '1.1rem' }}>02</div>
-                    <div>
-                      <h5>สถานะรางวัลเดิม</h5>
-                      <p>ผลงานต้องไม่เคยได้รับรางวัลชนะเลิศระดับชาติหรือนานาชาติที่ติดสัญญาเงื่อนไขผูกพันห้ามเผยแพร่</p>
-                    </div>
-                  </li>
-                  <li className="general-rule-item">
-                    <div style={{ color: 'var(--cyan-400)', fontWeight: 700, fontSize: '1.1rem' }}>03</div>
-                    <div>
-                      <h5>การเผยแพร่เพื่อการศึกษา</h5>
-                      <p>ยินยอมให้ผู้จัดงานเผยแพร่ภาพถ่าย วิดีโอ และบทคัดย่อ เพื่อประโยชน์ทางวิชาการและส่งเสริมนวัตกรรม</p>
-                    </div>
-                  </li>
+                  {sharedCriteria.admissionRules.map((rule, idx) => (
+                    <li key={rule.key || idx} className="general-rule-item">
+                      <div style={{ color: 'var(--cyan-400)', fontWeight: 700, fontSize: '1.1rem', minWidth: '28px' }}>
+                        {String(idx + 1).padStart(2, '0')}
+                      </div>
+                      <div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '4px' }}>
+                          <h5 style={{ marginBottom: 0 }}>{rule.titleTh}</h5>
+                          {rule.badgeTh && (
+                            <span className="shared-rule-badge">{rule.badgeTh}</span>
+                          )}
+                        </div>
+                        <p>{rule.detailTh}</p>
+                      </div>
+                    </li>
+                  ))}
                 </ul>
               </div>
             </section>
@@ -3252,20 +3577,26 @@ export default function App() {
               <div className="section-header" style={{ textAlign: 'left', margin: '0 0 28px 0', maxWidth: '100%' }}>
                 <div className="badge-tag">
                   <Layers className="w-4 h-4" />
-                  <span>SECTION 02 • 5 INNOVATION DOMAINS</span>
+                  <span>SECTION 02 • {activeDomains.length} INNOVATION DOMAINS</span>
                 </div>
-                <h2>2. หมวดของผลงานนวัตกรรมเป้าหมาย (5 Domains)</h2>
+                <h2>2. หมวดของผลงานนวัตกรรมเป้าหมาย ({activeDomains.length} Domains)</h2>
+                <p style={{ marginTop: '6px' }}>
+                  ผู้สมัครทั้ง 3 ประเภทการแข่งขัน (บุคคลทั่วไป, อุดมศึกษา และต่ำกว่าอุดมศึกษา) สามารถเลือกส่งผลงานได้ทุกหมวด
+                </p>
               </div>
 
               <div className="domains-grid">
-                {DOMAINS.map(domain => {
+                {activeDomains.map(domain => {
                   const IconComp = domain.icon;
                   return (
                     <div
                       key={domain.id}
                       className="domain-card"
                       style={{ cursor: 'pointer' }}
-                      onClick={() => setDetailDomainModal(domain)}
+                      onClick={() => {
+                        setDomainModalFromSubmission(false);
+                        setDetailDomainModal(domain);
+                      }}
                     >
                       <DomainLivingCardBg domainId={domain.id} bgImage={domain.bgImage} />
                       <div className="domain-card-overlay" />
@@ -3276,11 +3607,12 @@ export default function App() {
                       </div>
                       <div className="domain-card-content">
                         <h4>{domain.nameTh}</h4>
-                        <p>{domain.desc}</p>
+                        <p>{domain.summaryTh || domain.desc}</p>
                         <button 
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
+                            setDomainModalFromSubmission(false);
                             setDetailDomainModal(domain);
                           }}
                           className="domain-card-btn"
@@ -3304,7 +3636,7 @@ export default function App() {
                 </div>
                 <h2>3. รางวัลการประกวดและเกียรติยศ (เงินรางวัลรวม {totalPrizePool.toLocaleString('en-US')} บาท)</h2>
                 <p style={{ marginTop: '6px' }}>
-                  แบ่งการตัดสินตาม {dynamicLevels.length} ประเภทการแข่งขัน รวมทั้งสิ้น {totalAwardCount} รางวัล โดยประเภทบุคคลทั่วไปชิงถ้วยพระราชทานฯ และประเภทอุดมศึกษา / ต่ำกว่าอุดมศึกษาชิงถ้วยรางวัล มจพ. พร้อมเงินรางวัลและเกียรติบัตร
+                  แบ่งการตัดสินตาม {dynamicLevels.length} ประเภทการแข่งขัน รวมทั้งสิ้น {totalAwardCount} รางวัล โดยประเภทบุคคลทั่วไปชิง{activeTopTrophyShort} และประเภทอุดมศึกษา / ต่ำกว่าอุดมศึกษาชิงถ้วยรางวัล มจพ. พร้อมเงินรางวัลและเกียรติบัตร
                 </p>
               </div>
 
@@ -3312,7 +3644,7 @@ export default function App() {
                 {dynamicLevels.map((lvl, idx) => {
                   const lvlCode = lvl.code || lvl.id;
                   const isRoyal = Boolean(lvl.isRoyalTrophy);
-                  const trophyShort = lvl.trophyShortTh || (isRoyal ? 'ถ้วยพระราชทานฯ' : 'ถ้วยรางวัล มจพ.');
+                  const trophyShort = lvl.trophyShortTh || (isRoyal ? activeTopTrophyShort : 'ถ้วยรางวัล มจพ.');
                   const TierHeadingIcon = lvlCode === 'general_public' ? Building2 : GraduationCap;
                   const lvlTotalPrize = Number(lvl.totalPrizeAmount) || 0;
                   const isStandardPool = lvlTotalPrize === 105000 || lvlTotalPrize === 75000;
@@ -3468,7 +3800,7 @@ export default function App() {
                     <Box className="w-5 h-5 text-cyan-400" />
                   </div>
                   <h4>ชิ้นงานต้นแบบ / ผลการทดสอบ (Prototype)</h4>
-                  <p>ทุกประเภทการแข่งขันต้องมีชิ้นงานต้นแบบ (Prototype) เป็นขั้นต่ำ มีแต่ Idea ไม่ได้ และต้องสามารถสาธิตการทำงานหรือแสดงผลการทดสอบจริงได้</p>
+                  <p>กำหนดให้ผลงานทุกประเภทการแข่งขันต้องอยู่ในระดับชิ้นงานต้นแบบ (Prototype) เป็นอย่างน้อย ต้องไม่อยู่ในเพียงระดับแนวคิด (Concept) และสามารถสาธิตการทำงานหรือแสดงผลการทดสอบจริงได้</p>
                   <ul className="standard-req-list">
                     <li>สายฮาร์ดแวร์/วิศวกรรม: ชิ้นงานต้นแบบหรืออุปกรณ์ที่ทำงานได้จริง</li>
                     <li>สายซอฟต์แวร์/AI: ระบบต้นแบบ Live Demo หรือแอปพลิเคชันที่ทดสอบได้</li>
@@ -3485,53 +3817,48 @@ export default function App() {
                   <BarChart3 className="w-4 h-4" />
                   <span>SECTION 05 • JUDGING RUBRIC</span>
                 </div>
-                <h2>5. หลักเกณฑ์การพิจารณาตัดสินและสัดส่วนคะแนน (100 คะแนนเต็ม)</h2>
+                <h2>5. หลักเกณฑ์การพิจารณาตัดสินและสัดส่วนคะแนน</h2>
               </div>
 
-              <div className="criteria-grid">
-                <div className="criteria-card">
-                  <div className="criteria-header">
-                    <h5>ความคิดสร้างสรรค์และความแปลกใหม่ (Novelty & Innovation)</h5>
-                    <span className="criteria-score-badge">30 คะแนน</span>
-                  </div>
-                  <div className="criteria-progress-bg" role="progressbar" aria-label="ความคิดสร้างสรรค์และความแปลกใหม่ 30 คะแนน" aria-valuenow="30" aria-valuemin="0" aria-valuemax="100">
-                    <div className="criteria-progress-fill" style={{ width: '30%' }} />
-                  </div>
-                  <p>ความโดดเด่น ความคิดริเริ่มสร้างสรรค์ การแก้ปัญหาด้วยมุมมองใหม่ที่ไม่ซ้ำกับเทคโนโลยีที่มีอยู่เดิมในท้องตลาด</p>
-                </div>
-
-                <div className="criteria-card">
-                  <div className="criteria-header">
-                    <h5>ความเป็นไปได้ทางเทคนิคและการใช้งานจริง (Technical Feasibility)</h5>
-                    <span className="criteria-score-badge">25 คะแนน</span>
-                  </div>
-                  <div className="criteria-progress-bg" role="progressbar" aria-label="ความเป็นไปได้ทางเทคนิคและการใช้งานจริง 25 คะแนน" aria-valuenow="25" aria-valuemin="0" aria-valuemax="100">
-                    <div className="criteria-progress-fill" style={{ width: '25%' }} />
-                  </div>
-                  <p>ความถูกต้องตามหลักวิชาการ ประสิทธิภาพการทำงาน ความสมบูรณ์ของชิ้นงานต้นแบบ และความเสถียรในการทำงาน</p>
-                </div>
-
-                <div className="criteria-card">
-                  <div className="criteria-header">
-                    <h5>ผลกระทบเชิงเศรษฐกิจ สังคม หรือสิ่งแวดล้อม (Impact & Value)</h5>
-                    <span className="criteria-score-badge">25 คะแนน</span>
-                  </div>
-                  <div className="criteria-progress-bg" role="progressbar" aria-label="ผลกระทบเชิงเศรษฐกิจ สังคม หรือสิ่งแวดล้อม 25 คะแนน" aria-valuenow="25" aria-valuemin="0" aria-valuemax="100">
-                    <div className="criteria-progress-fill" style={{ width: '25%' }} />
-                  </div>
-                  <p>ศักยภาพในการนำไปต่อยอดเชิงพาณิชย์ การลดต้นทุน การยกระดับคุณภาพชีวิตชุมชน หรือการอนุรักษ์สิ่งแวดล้อม</p>
-                </div>
-
-                <div className="criteria-card">
-                  <div className="criteria-header">
-                    <h5>คุณภาพการนำเสนอและคลิปวิดีโอ (Presentation & Clarity)</h5>
-                    <span className="criteria-score-badge">20 คะแนน</span>
-                  </div>
-                  <div className="criteria-progress-bg" role="progressbar" aria-label="คุณภาพการนำเสนอและคลิปวิดีโอ 20 คะแนน" aria-valuenow="20" aria-valuemin="0" aria-valuemax="100">
-                    <div className="criteria-progress-fill" style={{ width: '20%' }} />
-                  </div>
-                  <p>ความชัดเจนในการสื่อสาร การตอบข้อซักถามของคณะกรรมการ ความน่าสนใจของคลิปวิดีโอ และการจัดเตรียมเอกสาร</p>
-                </div>
+              <div
+                className="general-rules-box"
+                style={{
+                  marginTop: 0,
+                  padding: '44px 28px',
+                  textAlign: 'center',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  gap: '12px',
+                  borderStyle: 'dashed',
+                  borderColor: 'rgba(56, 189, 248, 0.35)'
+                }}
+              >
+                <span
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '8px',
+                    padding: '6px 16px',
+                    borderRadius: '999px',
+                    background: 'rgba(56, 189, 248, 0.14)',
+                    border: '1px solid rgba(56, 189, 248, 0.42)',
+                    color: 'var(--cyan-300)',
+                    fontSize: '0.85rem',
+                    fontWeight: 700,
+                    letterSpacing: '0.06em',
+                    textTransform: 'uppercase'
+                  }}
+                >
+                  <Sparkles className="w-4 h-4" aria-hidden="true" />
+                  Coming Soon
+                </span>
+                <h4 style={{ fontSize: '1.15rem', color: 'var(--text-primary)', margin: '4px 0 0' }}>
+                  อยู่ระหว่างการประกาศรายละเอียดหลักเกณฑ์และสัดส่วนคะแนน
+                </h4>
+                <p style={{ color: 'var(--text-muted)', fontSize: '0.92rem', maxWidth: '560px', margin: 0, lineHeight: 1.6 }}>
+                  คณะกรรมการพิจารณาตัดสินอยู่ระหว่างจัดทำรายละเอียดเกณฑ์การให้คะแนนประจำปี 2570 จะอัปเดตให้ทราบอย่างเป็นทางการเร็ว ๆ นี้
+                </p>
               </div>
             </section>
 
@@ -3592,21 +3919,21 @@ export default function App() {
                   <div className="step-number">01</div>
                   <div className="step-date">บัดนี้ – 28 ก.พ. 2570</div>
                   <h4>เปิดรับสมัครและส่งผลงานออนไลน์</h4>
-                  <p>เปิดตัวเว็บไซต์และระบบรับสมัคร ประชาสัมพันธ์โครงการ จัดฝึกอบรมภายในมหาวิทยาลัย เปิดรับส่งผลงานออนไลน์ และตรวจสอบคัดกรองเอกสาร</p>
+                  <p>เปิดรับส่งผลงานออนไลน์ และตรวจสอบคัดกรองเอกสาร</p>
                 </div>
 
                 <div className="step-card">
                   <div className="step-number">02</div>
                   <div className="step-date">มีนาคม 2570</div>
                   <h4>ประเมินผลและประกาศผลรอบคัดเลือก</h4>
-                  <p>คณะกรรมการประเมินผลรอบคัดเลือก ประกาศรายชื่อผลงานที่ผ่านรอบคัดเลือกจำนวน 60 ทีม และแจ้งให้ผู้สมัครจัดทำโปสเตอร์ (Poster)</p>
+                  <p>คณะกรรมการประเมินผลรอบคัดเลือก ประกาศรายชื่อผลงานที่ผ่านรอบคัดเลือก</p>
                 </div>
 
                 <div className="step-card">
                   <div className="step-number">03</div>
                   <div className="step-date">เมษายน 2570</div>
                   <h4>ผู้ผ่านเข้ารอบจัดส่งโปสเตอร์</h4>
-                  <p>ผู้ผ่านเข้ารอบคัดเลือกทั้ง 60 ทีม ดำเนินการจัดทำและจัดส่งโปสเตอร์นำเสนอผลงาน (Poster) ตามรูปแบบที่โครงการกำหนด</p>
+                  <p>ผู้ผ่านเข้ารอบคัดเลือก ดำเนินการจัดทำและจัดส่งโปสเตอร์นำเสนอผลงาน (Poster) ตามรูปแบบที่โครงการกำหนด</p>
                 </div>
 
                 <div className="step-card">
@@ -3625,9 +3952,9 @@ export default function App() {
 
                 <div className="step-card" style={{ borderColor: 'var(--border-gold)' }}>
                   <div className="step-number" style={{ background: 'rgba(249, 115, 22, 0.18)', color: 'var(--orange-400)' }} aria-hidden="true"><Trophy /></div>
-                  <div className="step-date" style={{ color: 'var(--gold-300)' }}>มิถุนายน 2570</div>
+                  <div className="step-date" style={{ color: 'var(--gold-300)' }}>25 มิถุนายน 2570</div>
                   <h4>จัดงานประกวดและพิธีมอบรางวัล</h4>
-                  <p>จัดงานประกวด นำเสนอผลงานรอบชิงชนะเลิศ จัดแสดงนิทรรศการ และพิธีมอบถ้วยพระราชทานฯ และถ้วยรางวัล มจพ. ณ อุทยานเทคโนโลยี มจพ.</p>
+                  <p>จัดงานประกวด นำเสนอผลงานรอบชิงชนะเลิศ จัดแสดงนิทรรศการ และพิธีมอบ{activeTopTrophyShort} และถ้วยรางวัล มจพ. ณ อุทยานเทคโนโลยี มจพ.</p>
                 </div>
               </div>
 
@@ -4083,7 +4410,7 @@ export default function App() {
                       <Mail className="w-5 h-5 text-emerald-400" />
                       <div>
                         <div style={{ color: 'var(--text-muted)', fontSize: '0.75rem' }}>อีเมลสอบถามข้อมูล:</div>
-                        <div style={{ color: 'var(--text-primary)', fontWeight: 600 }}>innoaward@kmutnb.ac.th</div>
+                        <div style={{ color: 'var(--text-primary)', fontWeight: 600 }}>innoawards@technopark.kmutnb.ac.th</div>
                       </div>
                     </div>
 
@@ -4091,7 +4418,7 @@ export default function App() {
                       <Globe className="w-5 h-5 text-emerald-400" />
                       <div>
                         <div style={{ color: 'var(--text-muted)', fontSize: '0.75rem' }}>เว็บไซต์ทางการ:</div>
-                        <div style={{ color: 'var(--text-primary)', fontWeight: 600 }}>https://kmutnb-innoawards.com</div>
+                        <div style={{ color: 'var(--text-primary)', fontWeight: 600 }}>https://technopark.kmutnb.ac.th/innoawards</div>
                       </div>
                     </div>
                   </div>
@@ -4583,7 +4910,7 @@ export default function App() {
                               value={subForm.category}
                               onChange={e => setSubForm({...subForm, category: e.target.value})}
                             >
-                              {dynamicCategories.map(cat => {
+                              {activeDomains.map(cat => {
                                 const catCode = cat.code || cat.id;
                                 return (
                                   <option key={catCode} value={catCode}>
@@ -4592,6 +4919,43 @@ export default function App() {
                                 );
                               })}
                             </select>
+                            {(() => {
+                              const activeCategory = activeDomains.find(
+                                d => d.id === subForm.category || d.code === subForm.category
+                              );
+                              if (!activeCategory) return null;
+                              const previewExamples = Array.isArray(activeCategory.exampleWorks)
+                                ? activeCategory.exampleWorks.slice(0, 3)
+                                : [];
+                              return (
+                                <div className="submission-category-helper">
+                                  <p className="submission-category-helper-summary">
+                                    {activeCategory.summaryTh || activeCategory.desc}
+                                  </p>
+                                  {previewExamples.length > 0 && (
+                                    <div className="submission-category-helper-examples">
+                                      <span className="submission-category-helper-label">ตัวอย่าง:</span>
+                                      {previewExamples.map((ex, idx) => (
+                                        <span key={idx} className="submission-category-helper-chip">
+                                          {ex}
+                                        </span>
+                                      ))}
+                                    </div>
+                                  )}
+                                  <button
+                                    type="button"
+                                    className="submission-category-helper-btn"
+                                    onClick={() => {
+                                      setDomainModalFromSubmission(true);
+                                      setDetailDomainModal(activeCategory);
+                                    }}
+                                  >
+                                    <span>ดูรายละเอียดและเกณฑ์หมวดนี้</span>
+                                    <ArrowRight className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              );
+                            })()}
                           </div>
                           <div className="form-group">
                             <label htmlFor="submission-level" className="form-label">ประเภทการแข่งขัน *</label>
@@ -4602,7 +4966,7 @@ export default function App() {
                             >
                               {dynamicLevels.map(lvl => {
                                 const lvlCode = lvl.code || lvl.id;
-                                const trophyShort = lvl.trophyShortTh || (lvl.isRoyalTrophy ? 'ถ้วยพระราชทานฯ' : 'ถ้วยรางวัล มจพ.');
+                                const trophyShort = lvl.trophyShortTh || (lvl.isRoyalTrophy ? activeTopTrophyShort : 'ถ้วยรางวัล มจพ.');
                                 return (
                                   <option key={lvlCode} value={lvlCode}>
                                     {lvl.nameTh} — ชิง{trophyShort}
@@ -5584,7 +5948,7 @@ export default function App() {
 
               {(selectedWinnerModal.id === EVENT_HIGHLIGHT_2569.id || selectedWinnerModal.id === EVENT_HIGHLIGHT_HYPE_2569.id) && (
                 <div className="event-highlight-chapters" style={{ marginBottom: '18px' }} role="group" aria-label="เลือกช่วงเวลาสำคัญในวิดีโอไฮไลท์">
-                  {(selectedWinnerModal.id === EVENT_HIGHLIGHT_HYPE_2569.id ? EVENT_HIGHLIGHT_HYPE_CHAPTERS : EVENT_HIGHLIGHT_CHAPTERS).map((ch) => (
+                  {getHighlightChapters(selectedWinnerModal.id === EVENT_HIGHLIGHT_HYPE_2569.id ? 'hype' : 'full', royalTrophyPublished).map((ch) => (
                     <button
                       key={ch.id}
                       type="button"
@@ -5677,15 +6041,21 @@ export default function App() {
         );
       })()}
 
-      {/* --- MODAL 4: DOMAIN DETAIL MODAL (FROM HERO CATEGORY STRIP & DOMAIN CARDS) --- */}
+      {/* --- MODAL 4: DOMAIN DETAIL MODAL (FROM HERO CATEGORY STRIP, DOMAIN CARDS & SUBMISSION STEP 1) --- */}
       {detailDomainModal && (() => {
         const domainWinners = getDomainSampleWinners(
           detailDomainModal.id,
           winners.length > 0 ? winners : FALLBACK_WINNERS,
           2
         );
+        const exampleWorksList = Array.isArray(detailDomainModal.exampleWorks)
+          ? detailDomainModal.exampleWorks
+          : [];
+        const extraCriteriaList = Array.isArray(detailDomainModal.extraCriteria)
+          ? detailDomainModal.extraCriteria
+          : [];
         return (
-          <div className="modal-overlay">
+          <div className={`modal-overlay${domainModalFromSubmission ? ' modal-overlay-stacked' : ''}`}>
             <div
               className="modal-box"
               role="dialog"
@@ -5697,7 +6067,10 @@ export default function App() {
               <button
                 aria-label="ปิดหน้าต่างรายละเอียดประเภทการแข่งขัน"
                 className="modal-close-btn"
-                onClick={() => setDetailDomainModal(null)}
+                onClick={() => {
+                  setDetailDomainModal(null);
+                  setDomainModalFromSubmission(false);
+                }}
               >
                 <X className="w-5 h-5" />
               </button>
@@ -5719,7 +6092,7 @@ export default function App() {
                 {detailDomainModal.titleTh}
               </h2>
               <p style={{ fontSize: '0.92rem', lineHeight: 1.7, color: 'var(--text-secondary)', marginBottom: '18px' }}>
-                {detailDomainModal.overview || detailDomainModal.desc}
+                {detailDomainModal.overview || detailDomainModal.summaryTh || detailDomainModal.desc}
               </p>
 
               {/* Scope & Sub-Topics */}
@@ -5740,15 +6113,67 @@ export default function App() {
                 </div>
               )}
 
-              {/* Initial Criteria */}
-              {Array.isArray(detailDomainModal.initialCriteria) && detailDomainModal.initialCriteria.length > 0 && (
+              {/* Example Works & Overlap Hint */}
+              {(exampleWorksList.length > 0 || detailDomainModal.overlapHintTh) && (
                 <div style={{ background: 'rgba(24, 52, 88, 0.58)', border: '1px solid var(--border-subtle)', borderRadius: '12px', padding: '16px', marginBottom: '14px' }}>
-                  <h4 style={{ color: 'var(--cyan-300)', fontSize: '0.94rem', marginBottom: '10px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <CheckCircle2 className="w-4 h-4 text-cyan-400" />
-                    <span>เกณฑ์เบื้องต้นของผลงานในหมวดนี้ (Initial Criteria)</span>
+                  {exampleWorksList.length > 0 && (
+                    <>
+                      <h4 style={{ color: 'var(--cyan-300)', fontSize: '0.94rem', marginBottom: '10px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <Sparkles className="w-4 h-4 text-cyan-400" />
+                        <span>ตัวอย่างผลงานที่ส่งได้ในหมวดนี้</span>
+                      </h4>
+                      <div className="domain-example-chips">
+                        {exampleWorksList.map((work, idx) => (
+                          <span key={idx} className="domain-example-chip">
+                            {work}
+                          </span>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                  {detailDomainModal.overlapHintTh && (
+                    <div className="domain-overlap-callout" style={{ marginTop: exampleWorksList.length > 0 ? '12px' : 0 }}>
+                      <strong>คำแนะนำกรณีผลงานคาบเกี่ยว: </strong>
+                      <span>{detailDomainModal.overlapHintTh}</span>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Layer 1: Shared Admission Criteria (Same across all categories) */}
+              <div className="domain-shared-criteria-box">
+                <h4 style={{ color: 'var(--cyan-300)', fontSize: '0.94rem', marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <ShieldCheck className="w-4 h-4 text-cyan-400" />
+                  <span>คุณสมบัติและเกณฑ์การรับสมัคร (ใช้ร่วมกันทุกหมวด)</span>
+                </h4>
+                <p style={{ fontSize: '0.84rem', color: 'var(--text-primary)', fontWeight: 600, margin: '0 0 4px 0' }}>
+                  {sharedCriteria.headlineTh}
+                </p>
+                <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', lineHeight: 1.55, margin: '0 0 10px 0' }}>
+                  {sharedCriteria.eligibilitySummaryTh}
+                </p>
+                <ul style={{ margin: 0, paddingLeft: '18px', display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '0.85rem', lineHeight: 1.6, color: 'var(--text-secondary)' }}>
+                  {sharedCriteria.admissionRules.map((rule, idx) => (
+                    <li key={rule.key || idx}>
+                      {rule.badgeTh && (
+                        <span className="shared-rule-badge" style={{ marginRight: '6px' }}>{rule.badgeTh}</span>
+                      )}
+                      <strong style={{ color: 'var(--text-primary)' }}>{rule.titleTh}: </strong>
+                      <span>{rule.detailTh}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              {/* Layer 2: Conditional Category-Specific Extra Criteria (hidden when empty) */}
+              {extraCriteriaList.length > 0 && (
+                <div className="domain-extra-criteria-box">
+                  <h4 style={{ color: 'var(--gold-300)', fontSize: '0.94rem', marginBottom: '10px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <CheckCircle2 className="w-4 h-4 text-amber-300" />
+                    <span>เกณฑ์เพิ่มเติมเฉพาะหมวดนี้</span>
                   </h4>
-                  <ul style={{ margin: 0, paddingLeft: '18px', display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '0.86rem', lineHeight: 1.6, color: 'var(--text-secondary)' }}>
-                    {detailDomainModal.initialCriteria.map((criterion, idx) => (
+                  <ul style={{ margin: 0, paddingLeft: '18px', display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '0.85rem', lineHeight: 1.6, color: 'var(--text-secondary)' }}>
+                    {extraCriteriaList.map((criterion, idx) => (
                       <li key={idx}>
                         <strong style={{ color: 'var(--text-primary)' }}>{criterion.title}: </strong>
                         <span>{criterion.detail}</span>
@@ -5775,6 +6200,7 @@ export default function App() {
                           type="button"
                           onClick={() => {
                             setDetailDomainModal(null);
+                            setDomainModalFromSubmission(false);
                             openWinnerModal(w);
                           }}
                           className="domain-sample-video-item"
@@ -5802,32 +6228,66 @@ export default function App() {
               )}
 
               <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
-                <button
-                  type="button"
-                  className="btn-solid-primary"
-                  style={{ flex: 1.2 }}
-                  disabled={timeLeft.expired}
-                  onClick={() => {
-                    const targetId = detailDomainModal.id;
-                    setDetailDomainModal(null);
-                    openSubmissionWithDomain(targetId);
-                  }}
-                >
-                  <Rocket className="w-4 h-4" />
-                  <span>{timeLeft.expired ? 'ปิดรับสมัครแล้ว' : 'สมัครประกวดในหมวดนี้'}</span>
-                </button>
-                <button
-                  type="button"
-                  className="btn-outline-cyan"
-                  style={{ flex: 1 }}
-                  onClick={() => {
-                    setDetailDomainModal(null);
-                    navigateTo('guidelines', 'domains');
-                  }}
-                >
-                  <BookOpen className="w-4 h-4" />
-                  <span>ดูกติกาฉบับเต็ม</span>
-                </button>
+                {domainModalFromSubmission ? (
+                  <>
+                    <button
+                      type="button"
+                      className="btn-solid-primary"
+                      style={{ flex: 1.2 }}
+                      onClick={() => {
+                        const targetId = detailDomainModal.id || detailDomainModal.code;
+                        setSubForm(prev => ({ ...prev, category: targetId }));
+                        setDetailDomainModal(null);
+                        setDomainModalFromSubmission(false);
+                      }}
+                    >
+                      <CheckCircle2 className="w-4 h-4" />
+                      <span>ใช้หมวดนี้และกลับไปกรอกฟอร์ม</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-outline-cyan"
+                      style={{ flex: 1 }}
+                      onClick={() => {
+                        setDetailDomainModal(null);
+                        setDomainModalFromSubmission(false);
+                      }}
+                    >
+                      <span>ปิดหน้าต่าง</span>
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      className="btn-solid-primary"
+                      style={{ flex: 1.2 }}
+                      disabled={timeLeft.expired}
+                      onClick={() => {
+                        const targetId = detailDomainModal.id;
+                        setDetailDomainModal(null);
+                        setDomainModalFromSubmission(false);
+                        openSubmissionWithDomain(targetId);
+                      }}
+                    >
+                      <Rocket className="w-4 h-4" />
+                      <span>{timeLeft.expired ? 'ปิดรับสมัครแล้ว' : 'สมัครประกวดในหมวดนี้'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-outline-cyan"
+                      style={{ flex: 1 }}
+                      onClick={() => {
+                        setDetailDomainModal(null);
+                        setDomainModalFromSubmission(false);
+                        navigateTo('guidelines', 'domains');
+                      }}
+                    >
+                      <BookOpen className="w-4 h-4" />
+                      <span>ดูกติกาฉบับเต็ม</span>
+                    </button>
+                  </>
+                )}
               </div>
             </div>
           </div>
@@ -5991,7 +6451,7 @@ export default function App() {
                         const lvlCode = lvl.code || lvl.id;
                         return (
                           <option key={lvlCode} value={lvlCode}>
-                            {lvl.nameTh} ({lvl.trophyShortTh || (lvl.isRoyalTrophy ? 'ถ้วยพระราชทานฯ' : 'ถ้วยรางวัล มจพ.')})
+                            {lvl.nameTh} ({lvl.trophyShortTh || (lvl.isRoyalTrophy ? judgeTopTrophyShort : 'ถ้วยรางวัล มจพ.')})
                           </option>
                         );
                       })}
@@ -6127,7 +6587,7 @@ export default function App() {
                                   {sub.categoryNameTh || CATEGORY_LABELS_TH[sub.category] || sub.category}
                                 </span>
                                 <span className="badge-category" style={{ background: sub.isRoyalTrophy ? 'rgba(245, 158, 11, 0.18)' : 'rgba(6, 182, 212, 0.18)', borderColor: sub.isRoyalTrophy ? 'rgba(251, 191, 36, 0.45)' : 'rgba(56, 189, 248, 0.45)', color: sub.isRoyalTrophy ? 'var(--gold-300)' : 'var(--cyan-300)' }}>
-                                  {sub.educationLevelNameTh || LEVEL_LABELS_TH[sub.educationLevel] || sub.educationLevel} • {sub.trophyShortTh || (sub.isRoyalTrophy ? 'ถ้วยพระราชทานฯ' : 'ถ้วยรางวัล มจพ.')}
+                                  {sub.educationLevelNameTh || LEVEL_LABELS_TH[sub.educationLevel] || sub.educationLevel} • {sub.trophyShortTh || (sub.isRoyalTrophy ? judgeTopTrophyShort : 'ถ้วยรางวัล มจพ.')}
                                 </span>
                                 <span style={{ fontSize: '0.76rem', padding: '2px 8px', borderRadius: '999px', background: sub.hasPoster ? 'rgba(16, 185, 129, 0.2)' : 'rgba(245, 158, 11, 0.16)', color: sub.hasPoster ? 'var(--emerald-300)' : 'var(--gold-300)', fontWeight: 700 }}>
                                   {sub.hasPoster ? 'ส่ง POSTER แล้ว' : 'ยังไม่ส่ง POSTER'}
@@ -6221,14 +6681,14 @@ export default function App() {
                                             round3Status: 'PASSED',
                                             awardTier: 'GRAND_WINNER',
                                             round3Result: sub.isRoyalTrophy
-                                              ? 'รางวัลชนะเลิศ (ถ้วยพระราชทานฯ)'
+                                              ? undefined
                                               : `รางวัลชนะเลิศ (${sub.trophyShortTh || 'ถ้วยรางวัล มจพ.'})`
                                           },
                                           `มอบรางวัลชนะเลิศ: ${sub.trackingCode}`
                                         )
                                       }
                                     >
-                                      มอบรางวัลชนะเลิศ ({sub.isRoyalTrophy ? 'ถ้วยพระราชทานฯ' : (sub.trophyShortTh || 'ถ้วยรางวัล มจพ.')})
+                                      มอบรางวัลชนะเลิศ ({sub.trophyShortTh || (sub.isRoyalTrophy ? judgeTopTrophyShort : 'ถ้วยรางวัล มจพ.')})
                                     </button>
                                   </>
                                 )}
@@ -6357,6 +6817,57 @@ export default function App() {
             {/* TAB 3: ADMIN RUBRIC WEIGHTS, DYNAMIC CATEGORIES, RESULT PUBLISHING & MULTI-YEAR SETUP */}
             {judgingTab === 'setup' && user?.role === 'ADMIN' && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+                {/* 0. Year-Scoped Royal Trophy Visibility Toggle */}
+                <form
+                  onSubmit={handleSaveRoyalTrophyVisibility}
+                  className="royal-toggle-card"
+                >
+                  <div className="royal-toggle-header">
+                    <div>
+                      <h4 style={{ margin: '0 0 6px 0', color: 'var(--gold-300)', fontSize: '0.98rem' }}>
+                        0. สถานะการเผยแพร่ชื่อถ้วยพระราชทานฯ ประจำปี {selectedJudgeYear}
+                      </h4>
+                      <div className="royal-toggle-status-row">
+                        <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>สถานะปัจจุบัน:</span>
+                        <span
+                          className={`royal-toggle-status-pill ${judgeRoyalTrophyPublished ? 'is-published' : 'is-hidden'}`}
+                        >
+                          {judgeRoyalTrophyPublished
+                            ? '👑 เผยแพร่สู่สาธารณะแล้ว'
+                            : `🔒 ซ่อนไว้ชั่วคราว — แสดงเป็น "${HONORARY_TROPHY_LABEL}"`}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                  <label className="royal-toggle-checkbox-label">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(royalTrophyToggleDraft)}
+                      onChange={e => setRoyalTrophyToggleDraft(e.target.checked)}
+                      style={{ width: '18px', height: '18px', accentColor: '#F59E0B', cursor: 'pointer', flexShrink: 0, marginTop: '2px' }}
+                    />
+                    <div>
+                      <div style={{ fontWeight: 600, color: 'var(--text-primary)', fontSize: '0.88rem' }}>
+                        เผยแพร่ชื่อถ้วยพระราชทาน สมเด็จพระกนิษฐาธิราชเจ้าฯ สู่สาธารณะ
+                      </div>
+                      <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: '2px', lineHeight: 1.5 }}>
+                        (เปิดใช้งานเมื่อได้รับหนังสืออนุญาตจากสำนักพระราชวังแล้วเท่านั้น — เมื่อเปิดใช้งาน ระบบจะเปลี่ยนคำว่า &ldquo;{HONORARY_TROPHY_LABEL}&rdquo; เป็น &ldquo;{ROYAL_TROPHY_SHORT_LABEL}&rdquo; ทั้งหน้าเว็บ จอกระจก 3D และประกาศปี {selectedJudgeYear} ทันที)
+                      </div>
+                    </div>
+                  </label>
+                  <div>
+                    <button
+                      type="submit"
+                      className="btn-solid-primary"
+                      disabled={royalTrophySaving}
+                      style={{ padding: '8px 14px', fontSize: '0.82rem' }}
+                    >
+                      <Save className="w-4 h-4" />
+                      <span>{royalTrophySaving ? 'กำลังบันทึก...' : 'บันทึกสถานะการเผยแพร่'}</span>
+                    </button>
+                  </div>
+                </form>
+
                 {/* 1. Rubric Weights Editor */}
                 <form
                   onSubmit={handleSaveRubricWeights}
@@ -6397,24 +6908,201 @@ export default function App() {
                   </button>
                 </form>
 
-                {/* 2. Dynamic Innovation Categories Manager */}
+                {/* 2A. Shared Admission Criteria Editor (Applies across all categories for selectedJudgeYear) */}
+                <form
+                  onSubmit={handleSaveSharedCriteria}
+                  style={{ background: 'rgba(24, 52, 88, 0.45)', border: '1px solid var(--border-subtle)', borderRadius: '12px', padding: '16px' }}
+                >
+                  <h4 style={{ margin: '0 0 10px 0', color: 'var(--cyan-300)', fontSize: '0.96rem' }}>
+                    2A. ตั้งค่าคุณสมบัติและเกณฑ์การรับสมัครกลาง (ใช้ร่วมกันทุกหมวด) ประจำปี {selectedJudgeYear}
+                  </h4>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '12px' }}>
+                    <div>
+                      <label className="form-label" style={{ fontSize: '0.78rem' }}>หัวข้อหลักเกณฑ์กลาง *</label>
+                      <input
+                        type="text"
+                        required
+                        className="form-input"
+                        placeholder="หัวข้อหลักเกณฑ์กลาง"
+                        value={sharedCriteriaForm.headlineTh}
+                        onChange={e => setSharedCriteriaForm(prev => ({ ...prev, headlineTh: e.target.value }))}
+                      />
+                    </div>
+                    <div>
+                      <label className="form-label" style={{ fontSize: '0.78rem' }}>คำอธิบายภาพรวมเกณฑ์กลาง *</label>
+                      <textarea
+                        required
+                        rows={2}
+                        className="form-input"
+                        placeholder="คำอธิบายภาพรวมเกณฑ์กลาง"
+                        value={sharedCriteriaForm.summaryTh}
+                        onChange={e => setSharedCriteriaForm(prev => ({ ...prev, summaryTh: e.target.value }))}
+                      />
+                    </div>
+                    <div>
+                      <label className="form-label" style={{ fontSize: '0.78rem' }}>สรุปสิทธิ์การสมัครทั้ง 3 ประเภท *</label>
+                      <textarea
+                        required
+                        rows={2}
+                        className="form-input"
+                        placeholder="สรุปสิทธิ์การสมัคร"
+                        value={sharedCriteriaForm.eligibilitySummaryTh}
+                        onChange={e => setSharedCriteriaForm(prev => ({ ...prev, eligibilitySummaryTh: e.target.value }))}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="admin-list-editor">
+                    <div className="admin-list-editor-header">
+                      <span>รายการข้อกำหนดและกติกากลาง ({sharedCriteriaForm.admissionRules.length} ข้อ)</span>
+                      <button
+                        type="button"
+                        className="btn-outline-cyan"
+                        style={{ padding: '4px 10px', fontSize: '0.76rem' }}
+                        onClick={() =>
+                          setSharedCriteriaForm(prev => ({
+                            ...prev,
+                            admissionRules: [
+                              ...prev.admissionRules,
+                              { key: `rule_${prev.admissionRules.length + 1}`, badgeTh: '', titleTh: '', detailTh: '' }
+                            ]
+                          }))
+                        }
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>+ เพิ่มข้อเกณฑ์กลาง</span>
+                      </button>
+                    </div>
+                    {sharedCriteriaForm.admissionRules.map((rule, idx) => (
+                      <div key={rule.key || idx} className="admin-list-row admin-list-row-rule">
+                        <input
+                          type="text"
+                          className="form-input"
+                          placeholder="ป้ายกำกับ (เช่น บังคับ)"
+                          value={rule.badgeTh || ''}
+                          onChange={e => {
+                            const val = e.target.value;
+                            setSharedCriteriaForm(prev => ({
+                              ...prev,
+                              admissionRules: prev.admissionRules.map((r, i) => (i === idx ? { ...r, badgeTh: val } : r))
+                            }));
+                          }}
+                        />
+                        <input
+                          type="text"
+                          required
+                          className="form-input"
+                          placeholder="หัวข้อเกณฑ์ *"
+                          value={rule.titleTh}
+                          onChange={e => {
+                            const val = e.target.value;
+                            setSharedCriteriaForm(prev => ({
+                              ...prev,
+                              admissionRules: prev.admissionRules.map((r, i) => (i === idx ? { ...r, titleTh: val } : r))
+                            }));
+                          }}
+                        />
+                        <input
+                          type="text"
+                          required
+                          className="form-input"
+                          placeholder="รายละเอียดเกณฑ์ *"
+                          value={rule.detailTh}
+                          onChange={e => {
+                            const val = e.target.value;
+                            setSharedCriteriaForm(prev => ({
+                              ...prev,
+                              admissionRules: prev.admissionRules.map((r, i) => (i === idx ? { ...r, detailTh: val } : r))
+                            }));
+                          }}
+                        />
+                        <button
+                          type="button"
+                          aria-label="ลบข้อเกณฑ์กลาง"
+                          className="admin-list-remove-btn"
+                          onClick={() =>
+                            setSharedCriteriaForm(prev => ({
+                              ...prev,
+                              admissionRules: prev.admissionRules.filter((_, i) => i !== idx)
+                            }))
+                          }
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+
+                  <button type="submit" className="btn-solid-primary" style={{ padding: '8px 14px', fontSize: '0.82rem', marginTop: '12px' }}>
+                    <Save className="w-4 h-4" />
+                    <span>บันทึกคุณสมบัติและเกณฑ์กลางประจำปี {selectedJudgeYear}</span>
+                  </button>
+                </form>
+
+                {/* 2B. Dynamic Innovation Categories & Per-Category Guides Manager */}
                 <form
                   onSubmit={handleSaveDynamicCategory}
                   style={{ background: 'rgba(24, 52, 88, 0.45)', border: '1px solid var(--border-subtle)', borderRadius: '12px', padding: '16px' }}
                 >
-                  <h4 style={{ margin: '0 0 10px 0', color: 'var(--emerald-300)', fontSize: '0.96rem' }}>
-                    2. จัดการกลุ่มนวัตกรรมแบบยืดหยุ่น (รองรับ 3, 5, 6, 7+ กลุ่มต่อปี) ประจำปี {selectedJudgeYear}
-                  </h4>
-                  <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '10px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginBottom: '10px' }}>
+                    <h4 style={{ margin: 0, color: 'var(--emerald-300)', fontSize: '0.96rem' }}>
+                      2B. จัดการกลุ่มนวัตกรรมและคำอธิบายรายหมวด ประจำปี {selectedJudgeYear} (คลิกหมวดเพื่อแก้ไข)
+                    </h4>
+                    <button
+                      type="button"
+                      className="btn-outline-cyan"
+                      style={{ padding: '5px 12px', fontSize: '0.76rem' }}
+                      onClick={() => setNewCategoryForm(createEmptyCategoryForm())}
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>ล้างฟอร์ม / เพิ่มหมวดใหม่</span>
+                    </button>
+                  </div>
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '12px' }}>
                     {judgeDynamicCategories.map(cat => {
                       const catCode = cat.code || cat.id;
+                      const isSelected = newCategoryForm.code === catCode;
                       return (
-                        <span key={catCode} className="badge-category">
+                        <button
+                          key={catCode}
+                          type="button"
+                          onClick={() =>
+                            setNewCategoryForm({
+                              code: catCode,
+                              nameTh: cat.nameTh || '',
+                              nameEn: cat.nameEn || '',
+                              summaryTh: cat.summaryTh || '',
+                              description: cat.descriptionTh || '',
+                              overlapHintTh: cat.overlapHintTh || '',
+                              subTopics: Array.isArray(cat.subTopics)
+                                ? cat.subTopics.map(t => ({ title: t?.title || '', detail: t?.detail || '' }))
+                                : [],
+                              exampleWorks: Array.isArray(cat.exampleWorks)
+                                ? cat.exampleWorks.map(w => String(w || ''))
+                                : [],
+                              extraCriteria: Array.isArray(cat.extraCriteria)
+                                ? cat.extraCriteria.map(c => ({ title: c?.title || '', detail: c?.detail || '' }))
+                                : [],
+                              color: cat.color || '#06B6D4',
+                              isActive: cat.isActive !== false
+                            })
+                          }
+                          className="badge-category"
+                          style={{
+                            cursor: 'pointer',
+                            minHeight: '40px',
+                            padding: '6px 12px',
+                            borderColor: isSelected ? 'var(--emerald-400)' : 'rgba(52, 211, 153, 0.35)',
+                            background: isSelected ? 'rgba(16, 185, 129, 0.22)' : undefined,
+                            color: isSelected ? '#ffffff' : 'var(--emerald-300)'
+                          }}
+                        >
                           {cat.nameTh} ({catCode})
-                        </span>
+                        </button>
                       );
                     })}
                   </div>
+
                   <div className="responsive-two-col-grid" style={{ gap: '10px', marginBottom: '10px' }}>
                     <input
                       type="text"
@@ -6432,10 +7120,225 @@ export default function App() {
                       value={newCategoryForm.nameTh}
                       onChange={e => setNewCategoryForm(prev => ({ ...prev, nameTh: e.target.value }))}
                     />
+                    <input
+                      type="text"
+                      className="form-input"
+                      placeholder="ชื่อกลุ่มนวัตกรรม (English)"
+                      value={newCategoryForm.nameEn}
+                      onChange={e => setNewCategoryForm(prev => ({ ...prev, nameEn: e.target.value }))}
+                    />
+                    <input
+                      type="text"
+                      className="form-input"
+                      placeholder="คำอธิบายสั้นสำหรับหน้าการ์ดและ Step 1 (summaryTh)"
+                      value={newCategoryForm.summaryTh}
+                      onChange={e => setNewCategoryForm(prev => ({ ...prev, summaryTh: e.target.value }))}
+                    />
                   </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '12px' }}>
+                    <textarea
+                      rows={2}
+                      className="form-input"
+                      placeholder="คำนิยามขอบเขตทางการ (descriptionTh / overview ใน Popup)"
+                      value={newCategoryForm.description}
+                      onChange={e => setNewCategoryForm(prev => ({ ...prev, description: e.target.value }))}
+                    />
+                    <textarea
+                      rows={2}
+                      className="form-input"
+                      placeholder="คำแนะนำกรณีผลงานคาบเกี่ยวหลายหมวด (overlapHintTh)"
+                      value={newCategoryForm.overlapHintTh}
+                      onChange={e => setNewCategoryForm(prev => ({ ...prev, overlapHintTh: e.target.value }))}
+                    />
+                  </div>
+
+                  {/* Structured SubTopics Editor */}
+                  <div className="admin-list-editor" style={{ marginBottom: '12px' }}>
+                    <div className="admin-list-editor-header">
+                      <span>ขอบเขตและหัวข้อย่อย ({newCategoryForm.subTopics.length} รายการ)</span>
+                      <button
+                        type="button"
+                        className="btn-outline-cyan"
+                        style={{ padding: '4px 10px', fontSize: '0.76rem' }}
+                        onClick={() =>
+                          setNewCategoryForm(prev => ({
+                            ...prev,
+                            subTopics: [...prev.subTopics, { title: '', detail: '' }]
+                          }))
+                        }
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>+ เพิ่มหัวข้อย่อย</span>
+                      </button>
+                    </div>
+                    {newCategoryForm.subTopics.map((topic, idx) => (
+                      <div key={idx} className="admin-list-row admin-list-row-pair">
+                        <input
+                          type="text"
+                          className="form-input"
+                          placeholder="หัวข้อกลุ่มย่อย"
+                          value={topic.title}
+                          onChange={e => {
+                            const val = e.target.value;
+                            setNewCategoryForm(prev => ({
+                              ...prev,
+                              subTopics: prev.subTopics.map((t, i) => (i === idx ? { ...t, title: val } : t))
+                            }));
+                          }}
+                        />
+                        <input
+                          type="text"
+                          className="form-input"
+                          placeholder="รายละเอียดขอบเขต"
+                          value={topic.detail}
+                          onChange={e => {
+                            const val = e.target.value;
+                            setNewCategoryForm(prev => ({
+                              ...prev,
+                              subTopics: prev.subTopics.map((t, i) => (i === idx ? { ...t, detail: val } : t))
+                            }));
+                          }}
+                        />
+                        <button
+                          type="button"
+                          aria-label="ลบหัวข้อย่อย"
+                          className="admin-list-remove-btn"
+                          onClick={() =>
+                            setNewCategoryForm(prev => ({
+                              ...prev,
+                              subTopics: prev.subTopics.filter((_, i) => i !== idx)
+                            }))
+                          }
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Structured ExampleWorks Editor */}
+                  <div className="admin-list-editor" style={{ marginBottom: '12px' }}>
+                    <div className="admin-list-editor-header">
+                      <span>ตัวอย่างผลงานที่ส่งได้ ({newCategoryForm.exampleWorks.length} ตัวอย่าง)</span>
+                      <button
+                        type="button"
+                        className="btn-outline-cyan"
+                        style={{ padding: '4px 10px', fontSize: '0.76rem' }}
+                        onClick={() =>
+                          setNewCategoryForm(prev => ({
+                            ...prev,
+                            exampleWorks: [...prev.exampleWorks, '']
+                          }))
+                        }
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>+ เพิ่มตัวอย่างผลงาน</span>
+                      </button>
+                    </div>
+                    {newCategoryForm.exampleWorks.map((work, idx) => (
+                      <div key={idx} className="admin-list-row admin-list-row-single">
+                        <input
+                          type="text"
+                          className="form-input"
+                          placeholder="เช่น ระบบโรงเรือนอัจฉริยะควบคุมน้ำ-ปุ๋ยอัตโนมัติ"
+                          value={work}
+                          onChange={e => {
+                            const val = e.target.value;
+                            setNewCategoryForm(prev => ({
+                              ...prev,
+                              exampleWorks: prev.exampleWorks.map((w, i) => (i === idx ? val : w))
+                            }));
+                          }}
+                        />
+                        <button
+                          type="button"
+                          aria-label="ลบตัวอย่างผลงาน"
+                          className="admin-list-remove-btn"
+                          onClick={() =>
+                            setNewCategoryForm(prev => ({
+                              ...prev,
+                              exampleWorks: prev.exampleWorks.filter((_, i) => i !== idx)
+                            }))
+                          }
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Structured ExtraCriteria Editor */}
+                  <div className="admin-list-editor" style={{ marginBottom: '12px' }}>
+                    <div className="admin-list-editor-header">
+                      <div>
+                        <span>เกณฑ์เพิ่มเติมเฉพาะหมวด ({newCategoryForm.extraCriteria.length} ข้อ)</span>
+                        <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', fontWeight: 400, marginTop: '2px' }}>
+                          เว้นว่างได้หากหมวดนี้ใช้คุณสมบัติและเกณฑ์รับสมัครกลาง 100%
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn-outline-cyan"
+                        style={{ padding: '4px 10px', fontSize: '0.76rem' }}
+                        onClick={() =>
+                          setNewCategoryForm(prev => ({
+                            ...prev,
+                            extraCriteria: [...prev.extraCriteria, { title: '', detail: '' }]
+                          }))
+                        }
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>+ เพิ่มเกณฑ์เพิ่มเติมเฉพาะหมวด</span>
+                      </button>
+                    </div>
+                    {newCategoryForm.extraCriteria.map((crit, idx) => (
+                      <div key={idx} className="admin-list-row admin-list-row-pair">
+                        <input
+                          type="text"
+                          className="form-input"
+                          placeholder="หัวข้อเกณฑ์เพิ่มเติม"
+                          value={crit.title}
+                          onChange={e => {
+                            const val = e.target.value;
+                            setNewCategoryForm(prev => ({
+                              ...prev,
+                              extraCriteria: prev.extraCriteria.map((c, i) => (i === idx ? { ...c, title: val } : c))
+                            }));
+                          }}
+                        />
+                        <input
+                          type="text"
+                          className="form-input"
+                          placeholder="รายละเอียดเกณฑ์เพิ่มเติม"
+                          value={crit.detail}
+                          onChange={e => {
+                            const val = e.target.value;
+                            setNewCategoryForm(prev => ({
+                              ...prev,
+                              extraCriteria: prev.extraCriteria.map((c, i) => (i === idx ? { ...c, detail: val } : c))
+                            }));
+                          }}
+                        />
+                        <button
+                          type="button"
+                          aria-label="ลบเกณฑ์เพิ่มเติมเฉพาะหมวด"
+                          className="admin-list-remove-btn"
+                          onClick={() =>
+                            setNewCategoryForm(prev => ({
+                              ...prev,
+                              extraCriteria: prev.extraCriteria.filter((_, i) => i !== idx)
+                            }))
+                          }
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+
                   <button type="submit" className="btn-solid-primary" style={{ padding: '8px 14px', fontSize: '0.82rem' }}>
-                    <Plus className="w-4 h-4" />
-                    <span>เพิ่ม/อัปเดตกลุ่มนวัตกรรมในปี {selectedJudgeYear}</span>
+                    <Save className="w-4 h-4" />
+                    <span>บันทึกกลุ่มนวัตกรรมและคำอธิบายประจำปี {selectedJudgeYear}</span>
                   </button>
                 </form>
 
@@ -6460,7 +7363,7 @@ export default function App() {
                               nameTh: lvl.nameTh || '',
                               nameEn: lvl.nameEn || '',
                               eligibleTh: lvl.eligible || '',
-                              trophyShortTh: lvl.trophyShortTh || (lvl.isRoyalTrophy ? 'ถ้วยพระราชทานฯ' : 'ถ้วยรางวัล มจพ.'),
+                              trophyShortTh: lvl.trophyShortTh || (lvl.isRoyalTrophy ? judgeTopTrophyShort : 'ถ้วยรางวัล มจพ.'),
                               isRoyalTrophy: Boolean(lvl.isRoyalTrophy),
                               totalPrizeAmount:
                                 lvl.totalPrizeAmount !== '' &&
@@ -6481,7 +7384,7 @@ export default function App() {
                             color: lvl.isRoyalTrophy ? 'var(--gold-300)' : 'var(--cyan-300)'
                           }}
                         >
-                          {lvl.nameTh} • {lvl.trophyShortTh || (lvl.isRoyalTrophy ? 'ถ้วยพระราชทานฯ' : 'ถ้วยรางวัล มจพ.')} • {Number(lvl.totalPrizeAmount || 0).toLocaleString('en-US')} ฿
+                          {lvl.nameTh} • {lvl.trophyShortTh || (lvl.isRoyalTrophy ? judgeTopTrophyShort : 'ถ้วยรางวัล มจพ.')} • {Number(lvl.totalPrizeAmount || 0).toLocaleString('en-US')} ฿
                         </button>
                       );
                     })}
@@ -6528,11 +7431,15 @@ export default function App() {
                           setNewLevelForm(prev => ({
                             ...prev,
                             isRoyalTrophy: e.target.checked,
-                            trophyShortTh: e.target.checked ? 'ถ้วยพระราชทานฯ' : 'ถ้วยรางวัล มจพ.'
+                            trophyShortTh: e.target.checked ? judgeTopTrophyShort : 'ถ้วยรางวัล มจพ.'
                           }))
                         }
                       />
-                      <span>ชิงถ้วยพระราชทานฯ (หากไม่เลือก จะเป็น ถ้วยรางวัล มจพ.)</span>
+                      <span>
+                        {judgeRoyalTrophyPublished
+                          ? 'ชิงถ้วยพระราชทานฯ (หากไม่เลือก จะเป็น ถ้วยรางวัล มจพ.)'
+                          : 'ระดับเกียรติยศสูงสุด — แสดงเป็น "ถ้วยรางวัลเกียรติยศ" จนกว่าจะเปิดเผยแพร่ (หากไม่เลือก จะเป็น ถ้วยรางวัล มจพ.)'}
+                      </span>
                     </label>
                     <label style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', minHeight: '44px', cursor: 'pointer' }}>
                       <input

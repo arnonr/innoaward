@@ -9,6 +9,7 @@ import {
 } from '../judging/rubric-utils';
 import {
   CATEGORIES_2570_DEFAULTS,
+  DEFAULT_SHARED_CRITERIA_2570,
   KMUTNB_TROPHY_SHORT_TH,
   KMUTNB_TROPHY_TITLE_TH,
   LEVELS_2570_DEFAULTS,
@@ -16,6 +17,15 @@ import {
   ROYAL_TROPHY_SHORT_TH,
   ROYAL_TROPHY_TITLE_TH,
   formatLevelPrizeSummaryLine,
+  getDefaultCategory2570ByCode,
+  maskPrizeBreakdown,
+  maskRoyalTrophyText,
+  normalizeSharedCriteriaConfig,
+  resolvePublicTrophyFields,
+  sanitizeExampleWorks,
+  sanitizeExtraCriteria,
+  sanitizeSubTopics,
+  validateSharedCriteriaInput,
 } from './competition-defaults';
 
 function sanitizePrizeBreakdown(rawBreakdown: unknown): Record<string, unknown>[] {
@@ -24,6 +34,55 @@ function sanitizePrizeBreakdown(rawBreakdown: unknown): Record<string, unknown>[
     (raw): raw is Record<string, unknown> =>
       Boolean(raw && typeof raw === 'object' && !Array.isArray(raw))
   );
+}
+
+function formatYearCategoryResponse(yc: {
+  customNameTh: string | null;
+  customNameEn: string | null;
+  customDescription: string | null;
+  summaryTh: string | null;
+  subTopics: unknown;
+  exampleWorks: unknown;
+  overlapHintTh: string | null;
+  extraCriteria: unknown;
+  orderIndex: number;
+  isActive: boolean;
+  category: {
+    id: string;
+    code: string;
+    nameTh: string;
+    nameEn: string;
+    descriptionTh: string | null;
+    icon: string | null;
+    color: string | null;
+    bgImage: string | null;
+  };
+}) {
+  const fallbackSpec = getDefaultCategory2570ByCode(yc.category.code);
+  return {
+    id: yc.category.code,
+    code: yc.category.code,
+    categoryId: yc.category.id,
+    nameTh: yc.customNameTh || yc.category.nameTh,
+    nameEn: yc.customNameEn || yc.category.nameEn,
+    summaryTh: yc.summaryTh ?? fallbackSpec?.summaryTh ?? '',
+    descriptionTh:
+      yc.customDescription || yc.category.descriptionTh || fallbackSpec?.descriptionTh || '',
+    subTopics:
+      yc.subTopics != null ? sanitizeSubTopics(yc.subTopics) : (fallbackSpec?.subTopics ?? []),
+    exampleWorks:
+      yc.exampleWorks != null
+        ? sanitizeExampleWorks(yc.exampleWorks)
+        : (fallbackSpec?.exampleWorks ?? []),
+    overlapHintTh: yc.overlapHintTh ?? fallbackSpec?.overlapHintTh ?? '',
+    extraCriteria:
+      yc.extraCriteria != null ? sanitizeExtraCriteria(yc.extraCriteria) : [],
+    icon: yc.category.icon,
+    color: yc.category.color,
+    bgImage: yc.category.bgImage,
+    orderIndex: yc.orderIndex,
+    isActive: yc.isActive,
+  };
 }
 
 const yearConfigInclude = {
@@ -83,40 +142,37 @@ export const configController = new Elysia()
       });
 
       const categoriesFormatted = targetYear
-        ? targetYear.categories.map((yc) => ({
-            id: yc.category.code,
-            code: yc.category.code,
-            categoryId: yc.category.id,
-            nameTh: yc.customNameTh || yc.category.nameTh,
-            nameEn: yc.category.nameEn,
-            descriptionTh: yc.customDescription || yc.category.descriptionTh,
-            icon: yc.category.icon,
-            color: yc.category.color,
-            bgImage: yc.category.bgImage,
-            isActive: yc.isActive,
-          }))
+        ? targetYear.categories.map((yc) => formatYearCategoryResponse(yc))
         : CATEGORIES_2570_DEFAULTS.map((spec) => ({
             id: spec.code,
             code: spec.code,
             categoryId: spec.code,
             nameTh: spec.nameTh,
             nameEn: spec.nameEn,
+            summaryTh: spec.summaryTh,
             descriptionTh: spec.descriptionTh,
+            subTopics: spec.subTopics,
+            exampleWorks: spec.exampleWorks,
+            overlapHintTh: spec.overlapHintTh,
+            extraCriteria: spec.extraCriteria,
             icon: spec.icon,
             color: spec.color,
             bgImage: spec.bgImage,
+            orderIndex: spec.orderIndex,
             isActive: true,
           }));
 
+      const royalTrophyPublished = Boolean(targetYear?.royalTrophyPublished);
+
       const levelsFormatted = targetYear
         ? targetYear.levels.map((yl) => {
-            const breakdown = sanitizePrizeBreakdown(yl.prizeBreakdown);
-            const trophyShortTh =
-              (typeof yl.trophyShortTh === 'string' && yl.trophyShortTh.trim()) ||
-              (yl.isRoyalTrophy ? ROYAL_TROPHY_SHORT_TH : KMUTNB_TROPHY_SHORT_TH);
-            const trophyTitleTh =
-              (typeof yl.trophyTitleTh === 'string' && yl.trophyTitleTh.trim()) ||
-              (yl.isRoyalTrophy ? ROYAL_TROPHY_TITLE_TH : KMUTNB_TROPHY_TITLE_TH);
+            const breakdown = maskPrizeBreakdown(yl.prizeBreakdown, royalTrophyPublished);
+            const { trophyTitleTh, trophyShortTh } = resolvePublicTrophyFields({
+              isRoyalTrophy: yl.isRoyalTrophy,
+              royalTrophyPublished,
+              trophyTitleTh: yl.trophyTitleTh,
+              trophyShortTh: yl.trophyShortTh,
+            });
 
             return {
               id: yl.educationLevel.code,
@@ -134,21 +190,30 @@ export const configController = new Elysia()
               prizeBreakdown: breakdown,
             };
           })
-        : LEVELS_2570_DEFAULTS.map((spec) => ({
-            id: spec.code,
-            code: spec.code,
-            educationLevelId: spec.code,
-            nameTh: spec.nameTh,
-            nameEn: spec.nameEn,
-            eligible: spec.eligibleTh,
-            trophyTitleTh: spec.trophyTitleTh,
-            trophyShortTh: spec.trophyShortTh,
-            isRoyalTrophy: spec.isRoyalTrophy,
-            totalPrizeAmount: spec.totalPrizeAmount,
-            requiresPrototype: spec.requiresPrototype,
-            prototypeRuleTh: spec.prototypeRuleTh,
-            prizeBreakdown: spec.prizeBreakdown,
-          }));
+        : LEVELS_2570_DEFAULTS.map((spec) => {
+            const { trophyTitleTh, trophyShortTh } = resolvePublicTrophyFields({
+              isRoyalTrophy: spec.isRoyalTrophy,
+              royalTrophyPublished: false,
+              trophyTitleTh: spec.trophyTitleTh,
+              trophyShortTh: spec.trophyShortTh,
+            });
+
+            return {
+              id: spec.code,
+              code: spec.code,
+              educationLevelId: spec.code,
+              nameTh: spec.nameTh,
+              nameEn: spec.nameEn,
+              eligible: spec.eligibleTh,
+              trophyTitleTh,
+              trophyShortTh,
+              isRoyalTrophy: spec.isRoyalTrophy,
+              totalPrizeAmount: spec.totalPrizeAmount,
+              requiresPrototype: spec.requiresPrototype,
+              prototypeRuleTh: spec.prototypeRuleTh,
+              prizeBreakdown: maskPrizeBreakdown(spec.prizeBreakdown, false),
+            };
+          });
 
       const totalPrizePool = levelsFormatted.reduce((sum, l) => sum + l.totalPrizeAmount, 0);
       const totalAwardCount = levelsFormatted.reduce((sum, l) => {
@@ -166,6 +231,7 @@ export const configController = new Elysia()
       }));
 
       const rubricConfig = normalizeRubricConfig(targetYear?.rubricConfig);
+      const sharedCriteria = normalizeSharedCriteriaConfig(targetYear?.sharedCriteriaConfig);
 
       return {
         event: {
@@ -177,9 +243,11 @@ export const configController = new Elysia()
             'โครงการประกวดสิ่งประดิษฐ์ และนวัตกรรมพระจอมเกล้าพระนครเหนือ ประจำปี 2570',
           nameEn: targetYear?.titleEn || 'KMUTNB Innovation Awards 2027',
           themeTh: targetYear?.themeTh || 'นวัตกรรมขับเคลื่อนเศรษฐกิจและสังคมที่ยั่งยืน',
-          grandPrize:
-            targetYear?.grandPrize ||
-            ROYAL_TROPHY_TITLE_TH,
+          royalTrophyPublished,
+          grandPrize: maskRoyalTrophyText(
+            targetYear?.grandPrize || ROYAL_TROPHY_TITLE_TH,
+            royalTrophyPublished
+          ),
           eventDate: targetYear?.eventDate?.toISOString() || '2027-06-25T01:30:00.000Z',
           submissionStart: targetYear?.submissionStart?.toISOString() || '2026-10-31T17:00:00.000Z',
           submissionDeadline:
@@ -189,6 +257,7 @@ export const configController = new Elysia()
           organizer: 'อุทยานเทคโนโลยี มจพ.',
         },
         rubricConfig,
+        sharedCriteria,
         years: allYears.map((y) => ({
           id: y.id,
           year: y.year,
@@ -196,6 +265,7 @@ export const configController = new Elysia()
           titleTh: y.titleTh,
           titleEn: y.titleEn,
           isCurrent: y.isCurrent,
+          royalTrophyPublished: Boolean(y.royalTrophyPublished),
           status: y.status,
           submissionDeadline: y.submissionEnd?.toISOString() || null,
         })),
@@ -313,6 +383,104 @@ export const configController = new Elysia()
     }
   )
 
+  // Toggle Royal Trophy Public Visibility per Competition Year (Admin Only)
+  .patch(
+    '/api/config/royal-trophy',
+    async ({ body, currentUser, set }) => {
+      if (!currentUser) {
+        set.status = 401;
+        return { success: false, message: 'กรุณาเข้าสู่ระบบก่อนดำเนินการ' };
+      }
+      if (currentUser.role !== Role.ADMIN) {
+        set.status = 403;
+        return {
+          success: false,
+          message: 'เฉพาะผู้ดูแลระบบ (ADMIN) เท่านั้นที่สามารถตั้งค่าการเผยแพร่ชื่อถ้วยรางวัลได้',
+        };
+      }
+
+      const targetYear = body.year
+        ? await prisma.competitionYear.findUnique({ where: { year: body.year } })
+        : await prisma.competitionYear.findFirst({ where: { isCurrent: true } });
+
+      if (!targetYear) {
+        set.status = 404;
+        return { success: false, message: 'ไม่พบข้อมูลปีการแข่งขันที่ระบุ' };
+      }
+
+      const nextPublished = Boolean(body.royalTrophyPublished);
+      await prisma.competitionYear.update({
+        where: { id: targetYear.id },
+        data: { royalTrophyPublished: nextPublished },
+      });
+
+      return {
+        success: true,
+        message: nextPublished
+          ? `เปิดเผยแพร่ชื่อถ้วยพระราชทานฯ ประจำปี ${targetYear.year} สู่สาธารณะเรียบร้อยแล้ว`
+          : `ซ่อนชื่อถ้วยพระราชทานฯ ประจำปี ${targetYear.year} ชั่วคราว (แสดงเป็น "ถ้วยรางวัลเกียรติยศ") เรียบร้อยแล้ว`,
+        year: targetYear.year,
+        royalTrophyPublished: nextPublished,
+      };
+    },
+    {
+      body: t.Object({
+        year: t.Optional(t.Number()),
+        royalTrophyPublished: t.Boolean(),
+      }),
+    }
+  )
+
+  // Update Shared Admission & Eligibility Criteria per Competition Year (Admin Only)
+  .patch(
+    '/api/config/shared-criteria',
+    async ({ body, currentUser, set }) => {
+      if (!currentUser) {
+        set.status = 401;
+        return { success: false, message: 'กรุณาเข้าสู่ระบบก่อนดำเนินการ' };
+      }
+      if (currentUser.role !== Role.ADMIN) {
+        set.status = 403;
+        return {
+          success: false,
+          message: 'เฉพาะผู้ดูแลระบบ (ADMIN) เท่านั้นที่สามารถตั้งค่าคุณสมบัติและเกณฑ์การรับสมัครกลางได้',
+        };
+      }
+
+      const validation = validateSharedCriteriaInput(body.sharedCriteria);
+      if (!validation.valid || !validation.config) {
+        set.status = 400;
+        return { success: false, message: validation.message };
+      }
+
+      const targetYear = body.year
+        ? await prisma.competitionYear.findUnique({ where: { year: body.year } })
+        : await prisma.competitionYear.findFirst({ where: { isCurrent: true } });
+
+      if (!targetYear) {
+        set.status = 404;
+        return { success: false, message: 'ไม่พบข้อมูลปีการแข่งขันที่ระบุ' };
+      }
+
+      await prisma.competitionYear.update({
+        where: { id: targetYear.id },
+        data: { sharedCriteriaConfig: validation.config as any },
+      });
+
+      return {
+        success: true,
+        message: 'บันทึกคุณสมบัติและเกณฑ์การรับสมัครกลางเรียบร้อยแล้ว',
+        sharedCriteria: validation.config,
+      };
+    },
+    {
+      body: t.Object({
+        year: t.Optional(t.Number()),
+        sharedCriteria: t.Any(),
+      }),
+    }
+  )
+
   // Add or Update Dynamic Innovation Category for a Competition Year (Admin Only)
   .post(
     '/api/config/categories',
@@ -370,28 +538,96 @@ export const configController = new Elysia()
           ? `${trophyClause} เงินรางวัลรวม ${activeYearPool.toLocaleString('en-US')} บาท และเกียรติบัตร`
           : `ชิง${ROYAL_TROPHY_SHORT_TH} ${KMUTNB_TROPHY_SHORT_TH} เงินรางวัลรวม 255,000 บาท และเกียรติบัตร`;
 
-      const existingCount = await prisma.category.count();
-      const cat = await prisma.category.upsert({
+      let cat = await prisma.category.findUnique({
         where: { code: cleanCode },
-        update: {
-          nameTh: body.nameTh.trim(),
-          nameEn: body.nameEn?.trim() || body.nameTh.trim(),
-          descriptionTh: body.descriptionTh?.trim() || '',
-          color: body.color || '#06B6D4',
-          isActive: true,
-        },
-        create: {
-          code: cleanCode,
-          nameTh: body.nameTh.trim(),
-          nameEn: body.nameEn?.trim() || body.nameTh.trim(),
-          descriptionTh: body.descriptionTh?.trim() || '',
-          color: body.color || '#06B6D4',
-          orderIndex: existingCount + 1,
-          isActive: true,
+      });
+
+      if (!cat) {
+        const existingCount = await prisma.category.count();
+        cat = await prisma.category.create({
+          data: {
+            code: cleanCode,
+            nameTh: body.nameTh.trim(),
+            nameEn: body.nameEn?.trim() || body.nameTh.trim(),
+            descriptionTh: body.descriptionTh?.trim() || '',
+            icon: body.icon?.trim() || 'Box',
+            color: body.color || '#06B6D4',
+            bgImage: body.bgImage?.trim() || '/domain-engineering.jpg',
+            orderIndex: body.orderIndex ?? existingCount + 1,
+            isActive: targetYear.isCurrent ? (body.isActive ?? true) : false,
+          },
+        });
+      } else if (
+        targetYear.isCurrent &&
+        body.isActive !== undefined &&
+        cat.isActive !== body.isActive
+      ) {
+        cat = await prisma.category.update({
+          where: { id: cat.id },
+          data: { isActive: body.isActive },
+        });
+      }
+
+      const existingYearCat = await prisma.competitionYearCategory.findUnique({
+        where: {
+          competitionYearId_categoryId: {
+            competitionYearId: targetYear.id,
+            categoryId: cat.id,
+          },
         },
       });
 
-      const isActive = body.isActive !== undefined ? body.isActive : true;
+      const fallbackSpec = getDefaultCategory2570ByCode(cleanCode);
+      const resolvedCustomNameTh = body.nameTh.trim();
+      const resolvedCustomNameEn =
+        body.nameEn !== undefined
+          ? body.nameEn.trim() || body.nameTh.trim()
+          : existingYearCat
+            ? existingYearCat.customNameEn
+            : cat.nameEn;
+      const resolvedCustomDescription =
+        body.descriptionTh !== undefined
+          ? body.descriptionTh.trim()
+          : existingYearCat
+            ? existingYearCat.customDescription
+            : cat.descriptionTh || '';
+      const resolvedSummaryTh =
+        body.summaryTh !== undefined
+          ? body.summaryTh.trim()
+          : existingYearCat
+            ? existingYearCat.summaryTh
+            : (fallbackSpec?.summaryTh ?? '');
+      const resolvedSubTopics =
+        body.subTopics !== undefined
+          ? sanitizeSubTopics(body.subTopics)
+          : existingYearCat
+            ? undefined
+            : (fallbackSpec?.subTopics ?? []);
+      const resolvedExampleWorks =
+        body.exampleWorks !== undefined
+          ? sanitizeExampleWorks(body.exampleWorks)
+          : existingYearCat
+            ? undefined
+            : (fallbackSpec?.exampleWorks ?? []);
+      const resolvedOverlapHintTh =
+        body.overlapHintTh !== undefined
+          ? body.overlapHintTh.trim()
+          : existingYearCat
+            ? existingYearCat.overlapHintTh
+            : (fallbackSpec?.overlapHintTh ?? '');
+      const resolvedExtraCriteria =
+        body.extraCriteria !== undefined
+          ? sanitizeExtraCriteria(body.extraCriteria)
+          : existingYearCat
+            ? undefined
+            : (fallbackSpec?.extraCriteria ?? []);
+      const resolvedIsActive =
+        body.isActive !== undefined ? body.isActive : (existingYearCat?.isActive ?? true);
+      const resolvedOrderIndex =
+        body.orderIndex !== undefined
+          ? body.orderIndex
+          : (existingYearCat?.orderIndex ?? cat.orderIndex);
+
       const yearCat = await prisma.competitionYearCategory.upsert({
         where: {
           competitionYearId_categoryId: {
@@ -400,33 +636,43 @@ export const configController = new Elysia()
           },
         },
         update: {
-          customNameTh: body.nameTh.trim(),
-          customDescription: body.descriptionTh?.trim() || cat.descriptionTh || '',
-          isActive,
+          customNameTh: resolvedCustomNameTh,
+          customNameEn: resolvedCustomNameEn,
+          customDescription: resolvedCustomDescription,
+          summaryTh: resolvedSummaryTh,
+          ...(resolvedSubTopics !== undefined ? { subTopics: resolvedSubTopics as any } : {}),
+          ...(resolvedExampleWorks !== undefined
+            ? { exampleWorks: resolvedExampleWorks as any }
+            : {}),
+          overlapHintTh: resolvedOverlapHintTh,
+          ...(resolvedExtraCriteria !== undefined
+            ? { extraCriteria: resolvedExtraCriteria as any }
+            : {}),
+          isActive: resolvedIsActive,
+          orderIndex: resolvedOrderIndex,
         },
         create: {
           competitionYearId: targetYear.id,
           categoryId: cat.id,
-          customNameTh: body.nameTh.trim(),
-          customDescription: body.descriptionTh?.trim() || cat.descriptionTh || '',
+          customNameTh: resolvedCustomNameTh,
+          customNameEn: resolvedCustomNameEn,
+          customDescription: resolvedCustomDescription,
+          summaryTh: resolvedSummaryTh,
+          subTopics: (resolvedSubTopics ?? []) as any,
+          exampleWorks: (resolvedExampleWorks ?? []) as any,
+          overlapHintTh: resolvedOverlapHintTh,
+          extraCriteria: (resolvedExtraCriteria ?? []) as any,
           prizeSummary: categoryPrizeSummary,
-          isActive,
-          orderIndex: cat.orderIndex,
+          isActive: resolvedIsActive,
+          orderIndex: resolvedOrderIndex,
         },
+        include: { category: true },
       });
 
       return {
         success: true,
         message: 'อัปเดตกลุ่มนวัตกรรมประจำปีเรียบร้อยแล้ว',
-        data: {
-          id: cat.code,
-          categoryId: cat.id,
-          nameTh: yearCat.customNameTh || cat.nameTh,
-          nameEn: cat.nameEn,
-          descriptionTh: yearCat.customDescription || cat.descriptionTh,
-          color: cat.color,
-          isActive: yearCat.isActive,
-        },
+        data: formatYearCategoryResponse(yearCat),
       };
     },
     {
@@ -435,8 +681,16 @@ export const configController = new Elysia()
         code: t.String({ minLength: 2 }),
         nameTh: t.String({ minLength: 2 }),
         nameEn: t.Optional(t.String()),
+        summaryTh: t.Optional(t.String()),
         descriptionTh: t.Optional(t.String()),
+        subTopics: t.Optional(t.Array(t.Any())),
+        exampleWorks: t.Optional(t.Array(t.Any())),
+        overlapHintTh: t.Optional(t.String()),
+        extraCriteria: t.Optional(t.Array(t.Any())),
+        icon: t.Optional(t.String()),
         color: t.Optional(t.String()),
+        bgImage: t.Optional(t.String()),
+        orderIndex: t.Optional(t.Number()),
         isActive: t.Optional(t.Boolean()),
       }),
     }
@@ -610,7 +864,15 @@ export const configController = new Elysia()
         },
       });
 
-      const responseBreakdown = sanitizePrizeBreakdown(yearLevel.prizeBreakdown);
+      const royalTrophyPublished = Boolean(targetYear.royalTrophyPublished);
+      const responseBreakdown = maskPrizeBreakdown(yearLevel.prizeBreakdown, royalTrophyPublished);
+      const { trophyTitleTh: publicTrophyTitleTh, trophyShortTh: publicTrophyShortTh } =
+        resolvePublicTrophyFields({
+          isRoyalTrophy: yearLevel.isRoyalTrophy,
+          royalTrophyPublished,
+          trophyTitleTh: yearLevel.trophyTitleTh,
+          trophyShortTh: yearLevel.trophyShortTh,
+        });
 
       return {
         success: true,
@@ -622,8 +884,8 @@ export const configController = new Elysia()
           nameTh: yearLevel.customNameTh || eduLevel.nameTh,
           nameEn: yearLevel.customNameEn || eduLevel.nameEn,
           eligible: yearLevel.customEligibleTh || eduLevel.eligibleTh || '',
-          trophyTitleTh: yearLevel.trophyTitleTh,
-          trophyShortTh: yearLevel.trophyShortTh,
+          trophyTitleTh: publicTrophyTitleTh,
+          trophyShortTh: publicTrophyShortTh,
           isRoyalTrophy: yearLevel.isRoyalTrophy,
           totalPrizeAmount: yearLevel.totalPrizeAmount,
           requiresPrototype: yearLevel.requiresPrototype,
@@ -631,7 +893,7 @@ export const configController = new Elysia()
           prizeBreakdown: responseBreakdown,
           prizeSummary: formatLevelPrizeSummaryLine({
             prizeBreakdown: responseBreakdown,
-            trophyShortTh: yearLevel.trophyShortTh,
+            trophyShortTh: publicTrophyShortTh,
             totalPrizeAmount: yearLevel.totalPrizeAmount,
           }),
           isActive: yearLevel.isActive,
@@ -698,6 +960,9 @@ export const configController = new Elysia()
       const clonedRubric = previousCurrent?.rubricConfig
         ? normalizeRubricConfig(previousCurrent.rubricConfig)
         : DEFAULT_RUBRIC_CONFIG;
+      const clonedSharedCriteria = previousCurrent?.sharedCriteriaConfig
+        ? normalizeSharedCriteriaConfig(previousCurrent.sharedCriteriaConfig)
+        : DEFAULT_SHARED_CRITERIA_2570;
 
       const setAsCurrent = body.setAsCurrent !== undefined ? body.setAsCurrent : true;
       if (setAsCurrent) {
@@ -732,7 +997,9 @@ export const configController = new Elysia()
           themeTh: 'นวัตกรรมขับเคลื่อนเศรษฐกิจและสังคมที่ยั่งยืน',
           submissionEnd: !Number.isNaN(submissionEnd.getTime()) ? submissionEnd : undefined,
           isCurrent: setAsCurrent,
+          royalTrophyPublished: false,
           rubricConfig: clonedRubric as any,
+          sharedCriteriaConfig: clonedSharedCriteria as any,
         },
       });
 
@@ -748,7 +1015,13 @@ export const configController = new Elysia()
         let sourceCategories: Array<{
           categoryId: string;
           customNameTh: string | null;
+          customNameEn: string | null;
           customDescription: string | null;
+          summaryTh: string | null;
+          subTopics: unknown;
+          exampleWorks: unknown;
+          overlapHintTh: string | null;
+          extraCriteria: unknown;
           prizeSummary: string | null;
           orderIndex: number;
         }> = [];
@@ -757,7 +1030,13 @@ export const configController = new Elysia()
           sourceCategories = previousCurrent.categories.map((yc) => ({
             categoryId: yc.categoryId,
             customNameTh: yc.customNameTh,
+            customNameEn: yc.customNameEn,
             customDescription: yc.customDescription,
+            summaryTh: yc.summaryTh,
+            subTopics: yc.subTopics,
+            exampleWorks: yc.exampleWorks,
+            overlapHintTh: yc.overlapHintTh,
+            extraCriteria: yc.extraCriteria,
             prizeSummary: yc.prizeSummary,
             orderIndex: yc.orderIndex,
           }));
@@ -767,14 +1046,28 @@ export const configController = new Elysia()
               where: { code: catSpec.code },
               update: {},
               create: {
-                ...catSpec,
+                code: catSpec.code,
+                nameTh: catSpec.nameTh,
+                nameEn: catSpec.nameEn,
+                descriptionTh: catSpec.descriptionTh,
+                descriptionEn: catSpec.descriptionEn,
+                icon: catSpec.icon,
+                color: catSpec.color,
+                bgImage: catSpec.bgImage,
+                orderIndex: catSpec.orderIndex,
                 isActive: true,
               },
             });
             sourceCategories.push({
               categoryId: cat.id,
               customNameTh: null,
+              customNameEn: catSpec.nameEn,
               customDescription: null,
+              summaryTh: catSpec.summaryTh,
+              subTopics: catSpec.subTopics,
+              exampleWorks: catSpec.exampleWorks,
+              overlapHintTh: catSpec.overlapHintTh,
+              extraCriteria: catSpec.extraCriteria,
               prizeSummary: defaultPrizeSummary,
               orderIndex: catSpec.orderIndex,
             });
@@ -782,6 +1075,13 @@ export const configController = new Elysia()
         }
 
         for (const sc of sourceCategories) {
+          const sanitizedSubTopics =
+            sc.subTopics != null ? sanitizeSubTopics(sc.subTopics) : undefined;
+          const sanitizedExamples =
+            sc.exampleWorks != null ? sanitizeExampleWorks(sc.exampleWorks) : undefined;
+          const sanitizedExtra =
+            sc.extraCriteria != null ? sanitizeExtraCriteria(sc.extraCriteria) : undefined;
+
           await prisma.competitionYearCategory.upsert({
             where: {
               competitionYearId_categoryId: {
@@ -791,7 +1091,13 @@ export const configController = new Elysia()
             },
             update: {
               customNameTh: sc.customNameTh,
+              customNameEn: sc.customNameEn,
               customDescription: sc.customDescription,
+              summaryTh: sc.summaryTh,
+              ...(sanitizedSubTopics !== undefined ? { subTopics: sanitizedSubTopics as any } : {}),
+              ...(sanitizedExamples !== undefined ? { exampleWorks: sanitizedExamples as any } : {}),
+              overlapHintTh: sc.overlapHintTh,
+              ...(sanitizedExtra !== undefined ? { extraCriteria: sanitizedExtra as any } : {}),
               prizeSummary: sc.prizeSummary,
               isActive: true,
               orderIndex: sc.orderIndex,
@@ -800,7 +1106,13 @@ export const configController = new Elysia()
               competitionYearId: createdYear.id,
               categoryId: sc.categoryId,
               customNameTh: sc.customNameTh,
+              customNameEn: sc.customNameEn,
               customDescription: sc.customDescription,
+              summaryTh: sc.summaryTh,
+              subTopics: sanitizedSubTopics as any,
+              exampleWorks: sanitizedExamples as any,
+              overlapHintTh: sc.overlapHintTh,
+              extraCriteria: sanitizedExtra as any,
               prizeSummary: sc.prizeSummary,
               isActive: true,
               orderIndex: sc.orderIndex,

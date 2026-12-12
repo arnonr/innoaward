@@ -1,5 +1,10 @@
 import { Elysia, t } from 'elysia';
 import { prisma } from '../../lib/prisma';
+import {
+  maskPrizeBreakdown,
+  maskRoyalTrophyText,
+  resolvePublicTrophyFields,
+} from '../config/competition-defaults';
 
 export const mastersController = new Elysia({ prefix: '/api/masters' })
   // Get all competition years
@@ -18,9 +23,36 @@ export const mastersController = new Elysia({ prefix: '/api/masters' })
       },
     });
 
+    const maskedYears = years.map((y) => {
+      const isPub = Boolean(y.royalTrophyPublished);
+      return {
+        ...y,
+        grandPrize: maskRoyalTrophyText(y.grandPrize, isPub),
+        categories: y.categories.map((yc) => ({
+          ...yc,
+          prizeSummary:
+            yc.prizeSummary != null ? maskRoyalTrophyText(yc.prizeSummary, isPub) : yc.prizeSummary,
+        })),
+        levels: y.levels.map((yl) => {
+          const { trophyTitleTh, trophyShortTh } = resolvePublicTrophyFields({
+            isRoyalTrophy: yl.isRoyalTrophy,
+            royalTrophyPublished: isPub,
+            trophyTitleTh: yl.trophyTitleTh,
+            trophyShortTh: yl.trophyShortTh,
+          });
+          return {
+            ...yl,
+            trophyTitleTh,
+            trophyShortTh,
+            prizeBreakdown: maskPrizeBreakdown(yl.prizeBreakdown, isPub),
+          };
+        }),
+      };
+    });
+
     return {
       success: true,
-      data: years,
+      data: maskedYears,
     };
   })
 
@@ -54,9 +86,14 @@ export const mastersController = new Elysia({ prefix: '/api/masters' })
         orderBy: { orderIndex: 'asc' },
       });
 
+      const isPub = Boolean(compYear.royalTrophyPublished);
       return {
         success: true,
-        data: yearCategories,
+        data: yearCategories.map((yc) => ({
+          ...yc,
+          prizeSummary:
+            yc.prizeSummary != null ? maskRoyalTrophyText(yc.prizeSummary, isPub) : yc.prizeSummary,
+        })),
       };
     },
     {
@@ -96,9 +133,23 @@ export const mastersController = new Elysia({ prefix: '/api/masters' })
         orderBy: { orderIndex: 'asc' },
       });
 
+      const isPub = Boolean(compYear.royalTrophyPublished);
       return {
         success: true,
-        data: yearLevels,
+        data: yearLevels.map((yl) => {
+          const { trophyTitleTh, trophyShortTh } = resolvePublicTrophyFields({
+            isRoyalTrophy: yl.isRoyalTrophy,
+            royalTrophyPublished: isPub,
+            trophyTitleTh: yl.trophyTitleTh,
+            trophyShortTh: yl.trophyShortTh,
+          });
+          return {
+            ...yl,
+            trophyTitleTh,
+            trophyShortTh,
+            prizeBreakdown: maskPrizeBreakdown(yl.prizeBreakdown, isPub),
+          };
+        }),
       };
     },
     {

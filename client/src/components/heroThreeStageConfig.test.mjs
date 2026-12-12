@@ -285,27 +285,40 @@ test('getHeroTitleCharState staggers letter-by-letter entrance with flash and co
   assert.equal(settled.alpha, 1);
 });
 
-test('HeroThreeStage.jsx HUD reflects 2570 3-tier 255,000 THB & 5-domain Prototype rules without "+ อื่นๆ" or plaques', () => {
+test('HeroThreeStage.jsx HUD reflects 2570 3-tier 255,000 THB & 5-domain Prototype rules with fail-closed royalTrophyPublished toggle and zero plaques', () => {
   const heroSrc = fs.readFileSync(HERO_STAGE_JSX_PATH, 'utf8');
 
-  // Top bar items (Spec §5.4)
+  // Top bar items
   assert.equal(heroSrc.includes('5 หมวดการแข่งขัน'), true);
   assert.equal(heroSrc.includes('ต้องมี Prototype ขั้นต่ำ'), true);
   assert.equal(heroSrc.includes('เงินรางวัลรวม 255,000 บาท'), true);
 
-  // Bottom telemetry cards (Spec §5.4)
+  // Fail-closed prop default & live texture refresh
+  assert.equal(heroSrc.includes('royalTrophyPublished = false'), true);
+  assert.equal(heroSrc.includes('refreshRoyalTrophyTexturesRef'), true);
+
+  // Hidden (default royalTrophyPublished = false) strings across all 3 glass textures
+  assert.equal(heroSrc.includes('ถ้วยรางวัลเกียรติยศ & ถ้วย มจพ.'), true);
+  assert.equal(heroSrc.includes('KMUTNB INNOVATION AWARD'), true);
+  assert.equal(
+    heroSrc.includes('5 หมวดนวัตกรรมเป้าหมาย • ชิงถ้วยรางวัลเกียรติยศ ถ้วยรางวัล มจพ. และเงินรางวัลรวม 255,000 บาท'),
+    true
+  );
+
+  // Published (royalTrophyPublished = true) strings across all 3 glass textures
   assert.equal(heroSrc.includes('ถ้วยพระราชทานฯ & ถ้วย มจพ.'), true);
+  assert.equal(heroSrc.includes('THE ROYAL INNOVATION AWARD'), true);
+  assert.equal(
+    heroSrc.includes('5 หมวดนวัตกรรมเป้าหมาย • ชิงถ้วยพระราชทานฯ ถ้วยรางวัล มจพ. และเงินรางวัลรวม 255,000 บาท'),
+    true
+  );
+
+  // Shared HUD cards
   assert.equal(heroSrc.includes('สูงสุดแห่งเกียรติยศ 3 ประเภทการแข่งขัน'), true);
   assert.equal(heroSrc.includes('255,000 THB'), true);
   assert.equal(heroSrc.includes('เงินรางวัลรวม 3 ประเภท (18 รางวัล)'), true);
   assert.equal(heroSrc.includes('5 หมวดนวัตกรรม'), true);
   assert.equal(heroSrc.includes('ต้องมีชิ้นงานต้นแบบ (Prototype) ขั้นต่ำ'), true);
-
-  // Breakthrough subtitle (Spec §5.4)
-  assert.equal(
-    heroSrc.includes('5 หมวดนวัตกรรมเป้าหมาย • ชิงถ้วยพระราชทานฯ ถ้วยรางวัล มจพ. และเงินรางวัลรวม 255,000 บาท'),
-    true
-  );
 
   // Forbidden legacy / plaque strings
   assert.equal(heroSrc.includes('+ อื่นๆ'), false);
