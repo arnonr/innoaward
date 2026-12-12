@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8" />
+  <title>Act 4 - 2570 Stakes and Numbers</title>
+  <link rel="stylesheet" href="/scripts/promo2570/scenes/common.css" />
+  <style>
+    .stage {
+      position: relative;
+      width: 1920px;
+      height: 1080px;
+      background: rgba(11, 17, 32, 0.56);
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      padding: 72px 128px;
+    }
+
+    .hero-metric {
+      text-align: center;
+      margin-bottom: 40px;
+    }
+
+    .prize-row {
+      display: inline-flex;
+      align-items: baseline;
+      gap: 24px;
+    }
+
+    .prize-num {
+      font-size: 132px;
+      font-weight: 900;
+      line-height: 1;
+      color: var(--honor-gold);
+      letter-spacing: -0.02em;
+    }
+
+    .prize-unit {
+      font-size: 56px;
+      font-weight: 700;
+      color: var(--ink-on-dark);
+    }
+
+    .prize-sub {
+      font-size: 32px;
+      font-weight: 600;
+      color: var(--ink-on-dark);
+      margin-top: 14px;
+    }
+
+    .prize-trophy {
+      font-size: 27px;
+      font-weight: 500;
+      color: var(--ink-on-dark-muted);
+      margin-top: 6px;
+    }
+
+    .ledger {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      border-top: 1px solid var(--hairline-dark);
+      border-bottom: 1px solid var(--hairline-dark);
+      background: rgba(14, 21, 37, 0.72);
+    }
+
+    .ledger-col {
+      padding: 34px 36px;
+      border-right: 1px solid var(--hairline-dark);
+      opacity: 0;
+    }
+
+    .ledger-col:last-child {
+      border-right: none;
+    }
+
+    .ledger-head {
+      font-size: 40px;
+      font-weight: 700;
+      color: var(--ink-on-dark);
+      margin-bottom: 10px;
+    }
+
+    .ledger-head.accent {
+      color: var(--vermilion-bright);
+    }
+
+    .ledger-desc {
+      font-size: 25px;
+      font-weight: 400;
+      color: var(--ink-on-dark-muted);
+      line-height: 1.48;
+    }
+
+    .domains-bar {
+      margin-top: 34px;
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 14px;
+    }
+
+    .domain-pill {
+      padding: 12px 22px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      background: rgba(22, 32, 54, 0.82);
+      font-family: var(--font-th-body);
+      font-size: 22px;
+      font-weight: 600;
+      color: var(--ink-on-dark);
+      letter-spacing: 0;
+      line-height: 1.3;
+      opacity: 0;
+    }
+  </style>
+</head>
+<body>
+  <div id="stage" class="stage">
+    <div id="heroMetric" class="hero-metric">
+      <div class="prize-row">
+        <span id="prizeNum" class="tabular prize-num">0</span>
+        <span class="th-display prize-unit">บาท</span>
+      </div>
+      <div id="prizeSub" class="th-display prize-sub">เงินรางวัลรวม 18 รางวัล</div>
+      <div id="prizeTrophy" class="th-body prize-trophy">ชิงถ้วยรางวัลเกียรติยศ และถ้วยรางวัล มจพ.</div>
+    </div>
+
+    <div id="ledger" class="ledger">
+      <div id="col0" class="ledger-col">
+        <div class="th-display ledger-head">3 ประเภทการแข่งขัน</div>
+        <div class="th-body ledger-desc">บุคคลทั่วไป (105,000) • อุดมศึกษา (75,000) • มัธยมศึกษา / อาชีวศึกษา (75,000)</div>
+      </div>
+      <div id="col1" class="ledger-col">
+        <div class="th-display ledger-head">5 หมวดนวัตกรรม</div>
+        <div class="th-body ledger-desc">เปิดกว้างครอบคลุมเกษตร แพทย์ AI พลังงาน BCG และคุณภาพชีวิต</div>
+      </div>
+      <div id="col2" class="ledger-col">
+        <div class="tabular ledger-head accent">Prototype</div>
+        <div class="th-body ledger-desc">ต้องมีชิ้นงานต้นแบบขั้นต่ำ ไม่รับพิจารณาผลงานที่เป็นเพียงแนวคิด</div>
+      </div>
+    </div>
+
+    <div class="domains-bar">
+      <span id="d0" class="domain-pill">เกษตรและอาหาร</span>
+      <span id="d1" class="domain-pill">สาธารณสุขและการแพทย์</span>
+      <span id="d2" class="domain-pill">วิศวกรรม AI และอุปกรณ์อัจฉริยะ</span>
+      <span id="d3" class="domain-pill">พลังงาน สิ่งแวดล้อม วัสดุ และ BCG</span>
+      <span id="d4" class="domain-pill">คุณภาพชีวิตและ Soft Power</span>
+    </div>
+  </div>
+
+  <script>
+    const clamp01 = (v) => Math.max(0, Math.min(1, v));
+    const easeOut = (t) => 1 - Math.pow(1 - clamp01(t), 3);
+
+    window.seekTo = (ms) => {
+      const stage = document.getElementById('stage');
+      const outP = clamp01((ms - 7550) / 450);
+      stage.style.opacity = (1 - outP).toFixed(4);
+
+      const mIn = easeOut(ms / 600);
+      const hm = document.getElementById('heroMetric');
+      hm.style.opacity = mIn.toFixed(4);
+      hm.style.transform = `translateY(${((1 - mIn) * 28).toFixed(2)}px)`;
+
+      // Animated count-up 0 -> 255,000 over 0..1600ms
+      const countP = easeOut(ms / 1600);
+      const val = Math.round(255000 * countP);
+      document.getElementById('prizeNum').textContent = val.toLocaleString('en-US');
+
+      const subP = easeOut((ms - 700) / 550);
+      document.getElementById('prizeSub').style.opacity = subP.toFixed(4);
+      const trP = easeOut((ms - 1050) / 550);
+      document.getElementById('prizeTrophy').style.opacity = trP.toFixed(4);
+
+      // 3-column hairline ledger
+      document.getElementById('ledger').style.opacity = easeOut((ms - 1500) / 450).toFixed(4);
+      [0, 1, 2].forEach((i) => {
+        const col = document.getElementById(`col${i}`);
+        const p = easeOut((ms - (1700 + i * 450)) / 550);
+        col.style.opacity = p.toFixed(4);
+        col.style.transform = `translateY(${((1 - p) * 24).toFixed(2)}px)`;
+      });
+
+      // 5 domain chips
+      [0, 1, 2, 3, 4].forEach((i) => {
+        const chip = document.getElementById(`d${i}`);
+        const p = easeOut((ms - (3400 + i * 240)) / 420);
+        chip.style.opacity = p.toFixed(4);
+        chip.style.transform = `translateY(${((1 - p) * 18).toFixed(2)}px)`;
+      });
+    };
+  </script>
+</body>
+</html>

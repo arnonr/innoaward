@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8" />
+  <title>Promo 2570 Poster (Center Safe)</title>
+  <link rel="stylesheet" href="/scripts/promo2570/scenes/common.css" />
+  <style>
+    .stage {
+      position: relative;
+      width: 1920px;
+      height: 1080px;
+      background: var(--bg-stage-deep);
+      overflow: hidden;
+    }
+
+    .bg-photo {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: center center;
+      filter: contrast(1.06) brightness(0.76);
+    }
+
+    .scrim {
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(circle at 50% 48%, rgba(14, 21, 37, 0.36) 0%, rgba(11, 17, 32, 0.86) 100%);
+    }
+
+    /* Strictly inside middle 44% vertical [24%..68%] x 76% horizontal [12%..88%]
+       so it renders cleanly both inside .hero-cinema-stage and in the 16:9 video modal */
+    .safe-box {
+      position: absolute;
+      top: 24%;
+      bottom: 30%;
+      left: 12%;
+      right: 12%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+    }
+
+    .wordmark {
+      width: 980px;
+      max-width: 90%;
+      height: auto;
+      display: block;
+      filter: drop-shadow(0 16px 40px rgba(0, 0, 0, 0.72));
+    }
+
+    .rule {
+      width: 640px;
+      margin: 24px 0 22px;
+    }
+
+    .headline {
+      font-size: 46px;
+      font-weight: 700;
+      color: var(--ink-on-dark);
+      text-shadow: 0 4px 20px rgba(0, 0, 0, 0.65);
+    }
+
+    .sub {
+      font-size: 32px;
+      font-weight: 600;
+      color: var(--honor-gold);
+      margin-top: 8px;
+      text-shadow: 0 4px 18px rgba(0, 0, 0, 0.65);
+    }
+  </style>
+</head>
+<body>
+  <div class="stage">
+    <img class="bg-photo" src="/client/public/hero-stage-keyvisual.jpg" alt="" />
+    <div class="scrim"></div>
+    <div class="safe-box">
+      <img class="wordmark" src="/client/public/hero-wordmark-2027.png" alt="KMUTNB Innovation Awards 2027" />
+      <div class="hairline-rule rule"></div>
+      <div class="th-display headline">เตรียมตัวให้พร้อม • เวทีปี <span class="tabular">2570</span> กำลังกลับมา</div>
+      <div class="th-display sub">เงินรางวัลรวม <span class="tabular">255,000</span> บาท (<span class="tabular">18</span> รางวัล) • <span class="tabular">3</span> ประเภท • <span class="tabular">5</span> หมวดนวัตกรรม</div>
+    </div>
+  </div>
+
+  <script>
+    window.seekTo = () => {};
+  </script>
+</body>
+</html>

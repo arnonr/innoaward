@@ -1,0 +1,102 @@
+@import url("/scripts/promo2570/fonts/fonts.css");
+
+:root {
+  --bg-stage: #0E1525;
+  --bg-stage-deep: #0B1120;
+  --bg-stage-elevated: #162036;
+  --ink-on-dark: #F8FAFC;
+  --ink-on-dark-muted: #CBD5E1;
+  --vermilion: #C2410C;
+  --vermilion-bright: #EA580C;
+  --honor-gold: #E2B44B;
+  --hairline-dark: rgba(255, 255, 255, 0.16);
+  --surface-pill: #F8F7F4;
+  --ink-primary: #111827;
+
+  --font-display: "Archivo", "Anuphan", sans-serif;
+  --font-th-display: "Anuphan", sans-serif;
+  --font-th-body: "Sarabun", sans-serif;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  width: 1920px;
+  height: 1080px;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: transparent;
+  color: var(--ink-on-dark);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: geometricPrecision;
+}
+
+.th-display {
+  font-family: var(--font-th-display);
+  letter-spacing: 0;
+  line-height: 1.35;
+}
+
+.th-body {
+  font-family: var(--font-th-body);
+  letter-spacing: 0;
+  line-height: 1.45;
+}
+
+.tabular {
+  font-family: var(--font-display);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Generous padding prevents clipping of Thai upper tone marks & lower vowels */
+.reveal-mask {
+  overflow: hidden;
+  padding-top: 0.24em;
+  padding-bottom: 0.16em;
+  margin-top: -0.24em;
+  margin-bottom: -0.16em;
+}
+
+.hairline-rule {
+  height: 3px;
+  background: linear-gradient(90deg, var(--vermilion-bright) 0%, var(--honor-gold) 100%);
+  transform-origin: left center;
+}
+
+.agency-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 18px;
+  padding: 10px 26px;
+  border-radius: 999px;
+  background: var(--surface-pill);
+  border: 1px solid rgba(17, 24, 39, 0.14);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.36);
+}
+
+.agency-pill img {
+  height: 44px;
+  width: auto;
+  display: block;
+}
+
+.agency-pill-divider {
+  width: 1px;
+  height: 28px;
+  background: rgba(17, 24, 39, 0.18);
+}
+
+.agency-pill-label {
+  font-family: var(--font-th-display);
+  font-size: 21px;
+  font-weight: 600;
+  color: var(--ink-primary);
+  letter-spacing: 0;
+  line-height: 1.2;
+}

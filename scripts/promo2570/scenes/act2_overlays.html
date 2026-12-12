@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8" />
+  <title>Act 2 - Stage and Prototype Overlays</title>
+  <link rel="stylesheet" href="/scripts/promo2570/scenes/common.css" />
+  <style>
+    .stage {
+      position: relative;
+      width: 1920px;
+      height: 1080px;
+    }
+
+    .bottom-scrim {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 410px;
+      background: linear-gradient(
+        to top,
+        rgba(11, 17, 32, 0.92) 0%,
+        rgba(14, 21, 37, 0.68) 54%,
+        rgba(14, 21, 37, 0.0) 100%
+      );
+    }
+
+    .top-corner-mark {
+      position: absolute;
+      top: 56px;
+      right: 96px;
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 20px;
+      border-radius: 999px;
+      background: rgba(14, 21, 37, 0.78);
+      border: 1px solid rgba(226, 180, 75, 0.42);
+      font-family: var(--font-display);
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      color: var(--honor-gold);
+    }
+
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--vermilion-bright);
+    }
+
+    .caption-slot {
+      position: absolute;
+      left: 104px;
+      bottom: 84px;
+      max-width: 1320px;
+      opacity: 0;
+    }
+
+    .caption-rule {
+      width: 140px;
+      margin-bottom: 18px;
+    }
+
+    .caption-title {
+      font-size: 62px;
+      font-weight: 700;
+      color: var(--ink-on-dark);
+      text-shadow: 0 4px 20px rgba(0, 0, 0, 0.45);
+    }
+
+    .caption-sub {
+      font-size: 32px;
+      font-weight: 500;
+      color: var(--ink-on-dark-muted);
+      margin-top: 8px;
+    }
+  </style>
+</head>
+<body>
+  <div class="stage">
+    <div class="bottom-scrim"></div>
+    <div id="corner" class="top-corner-mark">
+      <span class="dot"></span>
+      <span>KMUTNB INNOVATION AWARDS • 2570</span>
+    </div>
+
+    <div id="slot0" class="caption-slot">
+      <div id="r0" class="hairline-rule caption-rule"></div>
+      <div class="reveal-mask">
+        <div id="t0" class="th-display caption-title">จากห้องแล็บ... สู่เวทีจริง</div>
+      </div>
+      <div id="s0" class="th-body caption-sub">นำเสนอผลงานและสาธิตการใช้งานจริงต่อคณะกรรมการ</div>
+    </div>
+
+    <div id="slot1" class="caption-slot">
+      <div id="r1" class="hairline-rule caption-rule"></div>
+      <div class="reveal-mask">
+        <div id="t1" class="th-display caption-title">พิสูจน์ศักยภาพด้วยชิ้นงานต้นแบบ</div>
+      </div>
+      <div id="s1" class="th-body caption-sub">เปิดรับผลงานที่มีชิ้นงานต้นแบบ (Prototype) ขั้นต่ำทุกระดับ</div>
+    </div>
+
+    <div id="slot2" class="caption-slot">
+      <div id="r2" class="hairline-rule caption-rule"></div>
+      <div class="reveal-mask">
+        <div id="t2" class="th-display caption-title">สู่มาตรฐานเวทีนวัตกรรมระดับประเทศ</div>
+      </div>
+      <div id="s2" class="th-body caption-sub">ต่อหน้าคณะกรรมการผู้ทรงคุณวุฒิ ณ อุทยานเทคโนโลยี มจพ.</div>
+    </div>
+  </div>
+
+  <script>
+    const clamp01 = (v) => Math.max(0, Math.min(1, v));
+    const easeOut = (t) => 1 - Math.pow(1 - clamp01(t), 3);
+
+    function animateSlot(idx, ms, startMs, endMs) {
+      const slot = document.getElementById(`slot${idx}`);
+      const rule = document.getElementById(`r${idx}`);
+      const title = document.getElementById(`t${idx}`);
+      const sub = document.getElementById(`s${idx}`);
+
+      const inP = easeOut((ms - startMs) / 480);
+      const outP = clamp01((ms - (endMs - 360)) / 360);
+      const op = inP * (1 - outP);
+
+      slot.style.opacity = op.toFixed(4);
+      rule.style.transform = `scaleX(${easeOut((ms - startMs) / 550).toFixed(4)})`;
+      title.style.transform = `translateY(${((1 - inP) * 34).toFixed(2)}px)`;
+      const subIn = easeOut((ms - (startMs + 140)) / 480);
+      sub.style.opacity = subIn.toFixed(4);
+      sub.style.transform = `translateY(${((1 - subIn) * 20).toFixed(2)}px)`;
+    }
+
+    window.seekTo = (ms) => {
+      const cornerOp = easeOut(ms / 400) * (1 - clamp01((ms - 11600) / 400));
+      document.getElementById('corner').style.opacity = cornerOp.toFixed(4);
+      animateSlot(0, ms, 120, 4000);
+      animateSlot(1, ms, 4050, 8000);
+      animateSlot(2, ms, 8050, 11950);
+    };
+  </script>
+</body>
+</html>

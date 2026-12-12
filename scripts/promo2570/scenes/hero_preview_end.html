@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8" />
+  <title>Hero Preview End Lockup (Center Safe)</title>
+  <link rel="stylesheet" href="/scripts/promo2570/scenes/common.css" />
+  <style>
+    .stage {
+      position: relative;
+      width: 1920px;
+      height: 1080px;
+      background: radial-gradient(circle at 50% 48%, rgba(14, 21, 37, 0.35) 0%, rgba(11, 17, 32, 0.78) 100%);
+    }
+
+    /* Strictly inside middle 44% vertical [25%..69%] x 76% horizontal [12%..88%]
+       so .hero-cinema-stage top badge and bottom HTML bar never overlap any pixel of text */
+    .safe-box {
+      position: absolute;
+      top: 25%;
+      bottom: 31%;
+      left: 12%;
+      right: 12%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+    }
+
+    .wordmark {
+      width: 980px;
+      max-width: 92%;
+      height: auto;
+      display: block;
+      filter: drop-shadow(0 12px 32px rgba(0, 0, 0, 0.72));
+      opacity: 0;
+    }
+
+    .rule {
+      width: 620px;
+      margin: 22px 0 20px;
+    }
+
+    .stakes {
+      font-size: 42px;
+      font-weight: 700;
+      color: var(--honor-gold);
+      text-shadow: 0 4px 18px rgba(0, 0, 0, 0.65);
+      opacity: 0;
+    }
+
+    .sub {
+      font-size: 30px;
+      font-weight: 600;
+      color: var(--ink-on-dark);
+      margin-top: 8px;
+      text-shadow: 0 4px 16px rgba(0, 0, 0, 0.65);
+      opacity: 0;
+    }
+  </style>
+</head>
+<body>
+  <div class="stage">
+    <div id="safe" class="safe-box">
+      <img id="wm" class="wordmark" src="/client/public/hero-wordmark-2027.png" alt="KMUTNB Innovation Awards 2027" />
+      <div id="rule" class="hairline-rule rule"></div>
+      <div id="st" class="th-display stakes">ชิงเงินรางวัลรวม <span class="tabular">255,000</span> บาท • <span class="tabular">18</span> รางวัล</div>
+      <div id="sb" class="th-display sub">เปิดรับผลงานต้นแบบ ถึง <span class="tabular">28</span> ก.พ. <span class="tabular">2570</span></div>
+    </div>
+  </div>
+
+  <script>
+    const clamp01 = (v) => Math.max(0, Math.min(1, v));
+    const easeOut = (t) => 1 - Math.pow(1 - clamp01(t), 3);
+
+    window.seekTo = (ms) => {
+      const fadeOut = clamp01((ms - 3050) / 450);
+      document.getElementById('safe').style.opacity = (1 - fadeOut).toFixed(4);
+
+      const wmP = easeOut(ms / 650);
+      const wm = document.getElementById('wm');
+      wm.style.opacity = wmP.toFixed(4);
+      wm.style.transform = `scale(${(0.95 + 0.05 * wmP).toFixed(4)})`;
+
+      document.getElementById('rule').style.transform = `scaleX(${easeOut((ms - 350) / 600).toFixed(4)})`;
+
+      const stP = easeOut((ms - 650) / 550);
+      const st = document.getElementById('st');
+      st.style.opacity = stP.toFixed(4);
+      st.style.transform = `translateY(${((1 - stP) * 20).toFixed(2)}px)`;
+
+      const sbP = easeOut((ms - 950) / 550);
+      const sb = document.getElementById('sb');
+      sb.style.opacity = sbP.toFixed(4);
+      sb.style.transform = `translateY(${((1 - sbP) * 16).toFixed(2)}px)`;
+    };
+  </script>
+</body>
+</html>

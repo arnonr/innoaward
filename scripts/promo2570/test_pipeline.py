@@ -1,5 +1,6 @@
 """Unit and verification tests for the KMUTNB Innovation Awards 2570 promo video pipeline."""
 
+import json
 import os
 import socket
 import struct
@@ -119,6 +120,92 @@ class TestCDPRendererProtocol(unittest.TestCase):
         finally:
             srv.close()
             cli.close()
+
+
+FORBIDDEN_STRINGS = (
+    "ถ้วยพระราชทาน",
+    "180,000",
+    "12 รางวัล",
+    "2 ระดับ",
+    "#00F5A0",
+    "#00D9F5",
+    "#00f5a0",
+    "#00d9f5",
+    "26 มิถุนายน 2569",
+)
+
+
+class TestConfigAndScenesGuardrails(unittest.TestCase):
+    def test_config_guardrails(self):
+        cfg_path = SCRIPT_DIR / "config.json"
+        self.assertTrue(cfg_path.exists(), f"Missing {cfg_path}")
+        raw_cfg = cfg_path.read_text(encoding="utf-8")
+        for bad in FORBIDDEN_STRINGS:
+            self.assertNotIn(bad, raw_cfg, f"Forbidden string '{bad}' found in config.json")
+
+        cfg = json.loads(raw_cfg)
+        self.assertAlmostEqual(cfg["promo_duration_sec"], 42.0, places=3)
+
+        acts = cfg["acts"]
+        total_act_dur = sum(float(a["duration_sec"]) for a in acts)
+        self.assertAlmostEqual(total_act_dur, 42.0, places=3)
+
+        for act in acts:
+            clip_sum = sum(float(c["duration_sec"]) for c in act["clips"])
+            self.assertAlmostEqual(
+                clip_sum,
+                float(act["duration_sec"]),
+                places=3,
+                msg=f"Act {act['id']} clip durations ({clip_sum}) != act duration ({act['duration_sec']})",
+            )
+            for clip in act["clips"]:
+                if clip.get("source") == "hilight69.mp4":
+                    s = float(clip["start_sec"])
+                    e = s + float(clip["duration_sec"])
+                    # Must not overlap forbidden royal trophy ceremony [92.0, 108.0]
+                    overlaps = (s < 108.0) and (e > 92.0)
+                    self.assertFalse(
+                        overlaps,
+                        f"Clip in {act['id']} [{s}, {e}] overlaps forbidden [92.0, 108.0]",
+                    )
+
+        for seg in cfg["audio"]["segments"]:
+            if seg.get("source") == "hilight69.mp4":
+                self.assertLessEqual(
+                    float(seg["end_sec"]),
+                    84.8,
+                    f"Audio segment {seg} enters MC speech zone >= 84.8s",
+                )
+
+    def test_scenes_expose_seek_and_thai_rules(self):
+        scenes_dir = SCRIPT_DIR / "scenes"
+        self.assertTrue(scenes_dir.is_dir(), f"Missing {scenes_dir}")
+
+        css_path = scenes_dir / "common.css"
+        self.assertTrue(css_path.exists(), "Missing scenes/common.css")
+        css_text = css_path.read_text(encoding="utf-8")
+        self.assertIn("letter-spacing: 0", css_text)
+        self.assertNotIn("background-clip: text", css_text)
+        for bad in FORBIDDEN_STRINGS:
+            self.assertNotIn(bad, css_text, f"Forbidden string '{bad}' in common.css")
+
+        expected_htmls = [
+            "act1_hook.html",
+            "act2_overlays.html",
+            "act3_glory.html",
+            "act4_stakes.html",
+            "act5_cta.html",
+            "hero_preview_end.html",
+            "poster.html",
+        ]
+        for fname in expected_htmls:
+            p = scenes_dir / fname
+            self.assertTrue(p.exists(), f"Missing scene {fname}")
+            txt = p.read_text(encoding="utf-8")
+            self.assertIn("window.seekTo", txt, f"Scene {fname} must expose window.seekTo")
+            self.assertNotIn("background-clip: text", txt)
+            for bad in FORBIDDEN_STRINGS:
+                self.assertNotIn(bad, txt, f"Forbidden string '{bad}' in {fname}")
 
 
 if __name__ == "__main__":

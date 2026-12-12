@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8" />
+  <title>Act 3 - Moment of Glory</title>
+  <link rel="stylesheet" href="/scripts/promo2570/scenes/common.css" />
+  <style>
+    .stage {
+      position: relative;
+      width: 1920px;
+      height: 1080px;
+    }
+
+    .bottom-scrim {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 440px;
+      background: linear-gradient(
+        to top,
+        rgba(11, 17, 32, 0.94) 0%,
+        rgba(14, 21, 37, 0.72) 56%,
+        rgba(14, 21, 37, 0.0) 100%
+      );
+    }
+
+    .content {
+      position: absolute;
+      left: 104px;
+      right: 104px;
+      bottom: 84px;
+    }
+
+    .title {
+      font-size: 66px;
+      font-weight: 700;
+      color: var(--ink-on-dark);
+      text-shadow: 0 4px 20px rgba(0, 0, 0, 0.45);
+    }
+
+    .rule {
+      width: 240px;
+      margin: 18px 0 26px;
+    }
+
+    .tiers {
+      display: flex;
+      gap: 20px;
+      flex-wrap: nowrap;
+    }
+
+    .tier-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 14px;
+      padding: 16px 28px;
+      border-radius: 10px;
+      background: rgba(22, 32, 54, 0.88);
+      border: 1px solid rgba(226, 180, 75, 0.45);
+      opacity: 0;
+    }
+
+    .tier-num {
+      font-family: var(--font-display);
+      font-size: 24px;
+      font-weight: 800;
+      color: var(--honor-gold);
+    }
+
+    .tier-label {
+      font-family: var(--font-th-display);
+      font-size: 28px;
+      font-weight: 600;
+      color: var(--ink-on-dark);
+      letter-spacing: 0;
+      line-height: 1.25;
+    }
+  </style>
+</head>
+<body>
+  <div class="stage">
+    <div class="bottom-scrim"></div>
+    <div id="wrap" class="content">
+      <div class="reveal-mask">
+        <div id="title" class="th-display title">พื้นที่ของนวัตกรทุกรุ่น</div>
+      </div>
+      <div id="rule" class="hairline-rule rule"></div>
+      <div class="tiers">
+        <div id="c0" class="tier-chip">
+          <span class="tier-num tabular">01</span>
+          <span class="tier-label">มัธยมศึกษา / อาชีวศึกษา</span>
+        </div>
+        <div id="c1" class="tier-chip">
+          <span class="tier-num tabular">02</span>
+          <span class="tier-label">อุดมศึกษา</span>
+        </div>
+        <div id="c2" class="tier-chip">
+          <span class="tier-num tabular">03</span>
+          <span class="tier-label">บุคคลทั่วไป</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const clamp01 = (v) => Math.max(0, Math.min(1, v));
+    const easeOut = (t) => 1 - Math.pow(1 - clamp01(t), 3);
+
+    window.seekTo = (ms) => {
+      const fadeOut = clamp01((ms - 5550) / 450);
+      const wrap = document.getElementById('wrap');
+      const title = document.getElementById('title');
+      const rule = document.getElementById('rule');
+
+      const tIn = easeOut((ms - 150) / 550);
+      wrap.style.opacity = (1 - fadeOut).toFixed(4);
+      title.style.opacity = tIn.toFixed(4);
+      title.style.transform = `translateY(${((1 - tIn) * 38).toFixed(2)}px)`;
+      rule.style.transform = `scaleX(${easeOut((ms - 350) / 600).toFixed(4)})`;
+
+      [0, 1, 2].forEach((i) => {
+        const el = document.getElementById(`c${i}`);
+        const p = easeOut((ms - (650 + i * 320)) / 500);
+        el.style.opacity = p.toFixed(4);
+        el.style.transform = `translateY(${((1 - p) * 26).toFixed(2)}px)`;
+      });
+    };
+  </script>
+</body>
+</html>

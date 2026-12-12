@@ -1,0 +1,230 @@
+{
+  "promo_duration_sec": 42.0,
+  "fps": 30,
+  "width": 1920,
+  "height": 1080,
+  "crops": {
+    "hilight69": "crop=1728:972:96:100,scale=1920:1080:flags=lanczos,setsar=1",
+    "prototype": "crop=1600:900:160:90,scale=1920:1080:flags=lanczos,setsar=1",
+    "keyvisual": "scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,setsar=1"
+  },
+  "grade": {
+    "standard": "eq=contrast=1.06:saturation=1.06:brightness=-0.02,vignette=PI/5",
+    "dimmed_hook": "eq=contrast=1.08:saturation=0.72:brightness=-0.16,vignette=PI/4",
+    "dark_ledger_bg": "gblur=sigma=14,eq=contrast=0.92:saturation=0.40:brightness=-0.38,vignette=PI/4"
+  },
+  "audio": {
+    "crossfade_sec": 1.5,
+    "fade_in_sec": 0.4,
+    "fade_out_sec": 2.0,
+    "loudnorm": "loudnorm=I=-14:TP=-1.5:LRA=11",
+    "segments": [
+      {
+        "id": "seg_a_intro_drop",
+        "source": "hilight69.mp4",
+        "start_sec": 65.0,
+        "end_sec": 84.5
+      },
+      {
+        "id": "seg_b_driving_resolve",
+        "source": "hilight69.mp4",
+        "start_sec": 25.0,
+        "end_sec": 49.0
+      }
+    ]
+  },
+  "acts": [
+    {
+      "id": "act1",
+      "name": "Anticipation Hook",
+      "duration_sec": 9.0,
+      "scene": "act1_hook.html",
+      "transparent": true,
+      "clips": [
+        {
+          "type": "image",
+          "source": "client/public/hero-stage-keyvisual.jpg",
+          "start_sec": 0.0,
+          "duration_sec": 3.5,
+          "crop_preset": "keyvisual",
+          "grade_preset": "standard",
+          "zoom": "in"
+        },
+        {
+          "type": "video",
+          "source": "hilight69.mp4",
+          "start_sec": 6.2,
+          "duration_sec": 2.7,
+          "crop_preset": "hilight69",
+          "grade_preset": "dimmed_hook"
+        },
+        {
+          "type": "video",
+          "source": "hilight69.mp4",
+          "start_sec": 12.2,
+          "duration_sec": 2.8,
+          "crop_preset": "hilight69",
+          "grade_preset": "dimmed_hook"
+        }
+      ]
+    },
+    {
+      "id": "act2",
+      "name": "Real Stage & Prototype Energy",
+      "duration_sec": 12.0,
+      "scene": "act2_overlays.html",
+      "transparent": true,
+      "clips": [
+        {
+          "type": "video",
+          "source": "hilight69.mp4",
+          "start_sec": 41.5,
+          "duration_sec": 1.5,
+          "crop_preset": "hilight69",
+          "grade_preset": "standard"
+        },
+        {
+          "type": "video",
+          "source": "video/HDPE Butt Fusion Welding Control and Logging Unit.mp4",
+          "start_sec": 95.0,
+          "duration_sec": 1.5,
+          "crop_preset": "prototype",
+          "grade_preset": "standard"
+        },
+        {
+          "type": "video",
+          "source": "hilight69.mp4",
+          "start_sec": 44.3,
+          "duration_sec": 1.5,
+          "crop_preset": "hilight69",
+          "grade_preset": "standard"
+        },
+        {
+          "type": "video",
+          "source": "video/แผ่นรองหลังแนวเชื่อมจีโอโพลิเมอร์ทนความร้อนสูงจากวัสดุเหลือทิ้งอุตสาหกรรม.mp4",
+          "start_sec": 83.5,
+          "duration_sec": 1.5,
+          "crop_preset": "prototype",
+          "grade_preset": "standard"
+        },
+        {
+          "type": "video",
+          "source": "hilight69.mp4",
+          "start_sec": 50.2,
+          "duration_sec": 1.5,
+          "crop_preset": "hilight69",
+          "grade_preset": "standard"
+        },
+        {
+          "type": "video",
+          "source": "video/ระบบการตรวจคัดกรองโรคมะเร็งตับผ่านการวิเคราะห์สารประกอบอินทรีย์ระเหยง่ายในลมหายใจด้วยระบบปัญญาประดิษฐ์.mp4",
+          "start_sec": 59.5,
+          "duration_sec": 1.5,
+          "crop_preset": "prototype",
+          "grade_preset": "standard"
+        },
+        {
+          "type": "video",
+          "source": "hilight69.mp4",
+          "start_sec": 68.5,
+          "duration_sec": 1.5,
+          "crop_preset": "hilight69",
+          "grade_preset": "standard"
+        },
+        {
+          "type": "video",
+          "source": "hilight69.mp4",
+          "start_sec": 71.2,
+          "duration_sec": 1.5,
+          "crop_preset": "hilight69",
+          "grade_preset": "standard"
+        }
+      ]
+    },
+    {
+      "id": "act3",
+      "name": "The Moment of Glory",
+      "duration_sec": 6.0,
+      "scene": "act3_glory.html",
+      "transparent": true,
+      "clips": [
+        {
+          "type": "video",
+          "source": "hilight69.mp4",
+          "start_sec": 80.5,
+          "duration_sec": 1.8,
+          "crop_preset": "hilight69",
+          "grade_preset": "standard"
+        },
+        {
+          "type": "video",
+          "source": "hilight69.mp4",
+          "start_sec": 89.3,
+          "duration_sec": 1.8,
+          "crop_preset": "hilight69",
+          "grade_preset": "standard"
+        },
+        {
+          "type": "video",
+          "source": "hilight69.mp4",
+          "start_sec": 111.5,
+          "duration_sec": 2.4,
+          "crop_preset": "hilight69",
+          "grade_preset": "standard"
+        }
+      ]
+    },
+    {
+      "id": "act4",
+      "name": "2570 Stakes and Numbers",
+      "duration_sec": 8.0,
+      "scene": "act4_stakes.html",
+      "transparent": true,
+      "clips": [
+        {
+          "type": "video",
+          "source": "hilight69.mp4",
+          "start_sec": 114.5,
+          "duration_sec": 8.0,
+          "crop_preset": "hilight69",
+          "grade_preset": "dark_ledger_bg"
+        }
+      ]
+    },
+    {
+      "id": "act5",
+      "name": "Call to Action Lockup",
+      "duration_sec": 7.0,
+      "scene": "act5_cta.html",
+      "transparent": true,
+      "clips": [
+        {
+          "type": "image",
+          "source": "client/public/hero-stage-keyvisual.jpg",
+          "start_sec": 0.0,
+          "duration_sec": 7.0,
+          "crop_preset": "keyvisual",
+          "grade_preset": "standard",
+          "zoom": "in"
+        }
+      ]
+    }
+  ],
+  "hero_preview": {
+    "duration_sec": 14.0,
+    "width": 960,
+    "height": 540,
+    "fps": 24,
+    "max_bytes": 1800000,
+    "end_scene": "hero_preview_end.html",
+    "end_duration_sec": 3.5,
+    "poster_scene": "poster.html",
+    "poster_time_ms": 1200.0
+  },
+  "outputs": {
+    "youtube_master": "output/KMUTNB-Innovation-Awards-2570-Promo.mp4",
+    "web_modal": "client/public/promo-2570.mp4",
+    "hero_preview": "client/public/hero-stage-preview.mp4",
+    "poster": "client/public/promo-2570-poster.jpg"
+  }
+}
