@@ -1,15 +1,23 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import confetti from 'canvas-confetti';
 import {
-  Trophy, Award, Rocket, Search, CheckCircle2,
+  Search, CheckCircle2,
   FileText, Download, UserCheck, ShieldCheck, ChevronRight,
   ExternalLink, X, LogIn, UserPlus, Send, Save,
   BookOpen, Layers, Calendar, MapPin, Phone, Mail, Globe,
-  Zap, Leaf, Users, Activity, Box, Cpu, Sparkles, GraduationCap, Building2, ArrowRight,
-  User, Video, ClipboardList, CheckSquare,
-  Megaphone, Crown, Medal, Menu,
-  Play, Copy, Maximize2, Film, Plus, Trash2, Share2
+  Leaf, Users, Activity, Cpu, Building2, ArrowRight,
+  User, CheckSquare, Menu,
+  Play, Pause, Copy, Maximize2, Film, Plus, Trash2, Share2
 } from 'lucide-react';
+import {
+  HonorCrestMark,
+  TrophyChaliceMark,
+  LaurelMedalMark,
+  PrototypeCubeMark,
+  AcademyMark,
+  EditorialArrowUpRight,
+  CompassMark,
+} from './components/EditorialMarks';
 import './App.css';
 import ArtifactUploadField from './components/ArtifactUploadField';
 import { resolveServerUploadUrl } from './components/artifactUploadUtils';
@@ -20,6 +28,13 @@ import {
   mergeDynamicDomains,
   normalizeClientSharedCriteria,
 } from './components/domainCatalog';
+import {
+  EVENT_PROMO_2570_ID,
+  getPublicPromo2570Item,
+  getPromo2570Chapters,
+  getPromo2570ChapterByTime,
+  isPromo2570Item,
+} from './components/promo2570Meta';
 import {
   FALLBACK_WINNERS_2569,
   createInitialSubmissionForm,
@@ -91,23 +106,23 @@ const DOMAIN_ICONS = {
   agri_food: Leaf,
   health_medtech: Activity,
   engineering_ai: Cpu,
-  energy_env_material_bcg: Zap,
-  quality_of_life_soft_power: Sparkles,
-  energy_environment: Zap,
+  energy_env_material_bcg: CompassMark,
+  quality_of_life_soft_power: CompassMark,
+  energy_environment: CompassMark,
   food_agriculture: Leaf,
   social_economy: Users,
   medical_device: Activity,
-  material: Box,
+  material: PrototypeCubeMark,
 };
 
 const DOMAIN_ICONS_BY_KEY = {
   Leaf,
   Activity,
   Cpu,
-  Zap,
-  Sparkles,
+  Zap: CompassMark,
+  Sparkles: CompassMark,
   Users,
-  Box,
+  Box: PrototypeCubeMark,
 };
 
 const createEmptyCategoryForm = () => ({
@@ -156,7 +171,9 @@ const WINNER_IMAGES = {
   'event-highlight-2569': '/highlight-2569-poster.jpg',
   'EVENT-2569-HIGHLIGHT': '/highlight-2569-poster.jpg',
   'event-highlight-hype-2569': '/highlight-2569-hype-poster.jpg',
-  'EVENT-2569-HYPE': '/highlight-2569-hype-poster.jpg'
+  'EVENT-2569-HYPE': '/highlight-2569-hype-poster.jpg',
+  [EVENT_PROMO_2570_ID]: '/promo-2570-poster.jpg',
+  'PROMO-2570-OFFICIAL': '/promo-2570-poster.jpg'
 };
 
 const WINNER_VIDEOS = {
@@ -175,7 +192,9 @@ const WINNER_VIDEOS = {
   'event-highlight-2569': '/highlight-2569.mp4',
   'EVENT-2569-HIGHLIGHT': '/highlight-2569.mp4',
   'event-highlight-hype-2569': '/highlight-2569-hype.mp4',
-  'EVENT-2569-HYPE': '/highlight-2569-hype.mp4'
+  'EVENT-2569-HYPE': '/highlight-2569-hype.mp4',
+  [EVENT_PROMO_2570_ID]: '/promo-2570.mp4',
+  'PROMO-2570-OFFICIAL': '/promo-2570.mp4'
 };
 
 const WINNER_VIDEO_DURATIONS = {
@@ -194,7 +213,9 @@ const WINNER_VIDEO_DURATIONS = {
   'event-highlight-2569': '02:07',
   'EVENT-2569-HIGHLIGHT': '02:07',
   'event-highlight-hype-2569': '01:29',
-  'EVENT-2569-HYPE': '01:29'
+  'EVENT-2569-HYPE': '01:29',
+  [EVENT_PROMO_2570_ID]: '00:42',
+  'PROMO-2570-OFFICIAL': '00:42'
 };
 
 const HONORARY_TROPHY_LABEL = 'ถ้วยรางวัลเกียรติยศ';
@@ -418,14 +439,14 @@ const renderAwardBadge = (w) => {
     if (!isRoyal) {
       return (
         <span className="badge-royal is-kmutnb">
-          <Crown className="w-3.5 h-3.5" />
+          <HonorCrestMark className="w-3.5 h-3.5" />
           <span>{w.awardBadgeText || `รางวัลชนะเลิศ • ${w.trophyShortTh || 'ถ้วยรางวัล มจพ.'}`}</span>
         </span>
       );
     }
     return (
       <span className="badge-royal is-honor">
-        <Crown className="w-3.5 h-3.5" />
+        <HonorCrestMark className="w-3.5 h-3.5" />
         <span>
           {w.awardBadgeText ||
             `รางวัลชนะเลิศ • ${w.trophyShortTh || (Number(w.year) <= 2569 ? ROYAL_TROPHY_SHORT_LABEL : HONORARY_TROPHY_LABEL)}`}
@@ -436,7 +457,7 @@ const renderAwardBadge = (w) => {
   if (tier === 'runner_up_1') {
     return (
       <span className="badge-royal is-kmutnb">
-        <Medal className="w-3.5 h-3.5" />
+        <LaurelMedalMark className="w-3.5 h-3.5" />
         <span>{w.awardBadgeText || 'รองชนะเลิศอันดับ 1'}</span>
       </span>
     );
@@ -444,14 +465,14 @@ const renderAwardBadge = (w) => {
   if (tier === 'runner_up_2') {
     return (
       <span className="badge-royal is-honor">
-        <Medal className="w-3.5 h-3.5" />
+        <LaurelMedalMark className="w-3.5 h-3.5" />
         <span>{w.awardBadgeText || 'รองชนะเลิศอันดับ 2'}</span>
       </span>
     );
   }
   return (
     <span className="badge-category">
-      <Award className="w-3.5 h-3.5" />
+      <LaurelMedalMark className="w-3.5 h-3.5" />
       <span>{w.awardBadgeText || 'รางวัลชมเชย'}</span>
     </span>
   );
@@ -1046,7 +1067,7 @@ export default function App() {
     () =>
       mergeDynamicDomains(dynamicCategories, DOMAIN_CATALOG).map(domain => ({
         ...domain,
-        icon: DOMAIN_ICONS[domain.id] || DOMAIN_ICONS_BY_KEY[domain.iconKey] || Box
+        icon: DOMAIN_ICONS[domain.id] || DOMAIN_ICONS_BY_KEY[domain.iconKey] || PrototypeCubeMark
       })),
     [dynamicCategories]
   );
@@ -2083,9 +2104,55 @@ export default function App() {
 
   const [highlightVersion, setHighlightVersion] = useState('hype'); // 'hype' | 'full'
   const [activeHighlightChapter, setActiveHighlightChapter] = useState('hook');
+  const [activePromoChapter, setActivePromoChapter] = useState('promo_hook');
   const [highlightSeekTime, setHighlightSeekTime] = useState(0);
+  const [heroPreviewPaused, setHeroPreviewPaused] = useState(
+    () =>
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  );
+  const heroVideoRef = useRef(null);
   const highlightInlineVideoRef = useRef(null);
   const modalVideoRef = useRef(null);
+
+  useEffect(() => {
+    const videoEl = heroVideoRef.current;
+    if (!videoEl || currentView !== 'home') return undefined;
+
+    let isVisibleInViewport = true;
+    const syncPlayback = () => {
+      if (heroPreviewPaused || document.hidden || !isVisibleInViewport) {
+        videoEl.pause();
+      } else {
+        videoEl.play().catch(() => {});
+      }
+    };
+
+    let observer;
+    if (typeof IntersectionObserver !== 'undefined') {
+      observer = new IntersectionObserver(
+        (entries) => {
+          const entry = entries[0];
+          if (entry) {
+            isVisibleInViewport = entry.isIntersecting;
+            syncPlayback();
+          }
+        },
+        { threshold: 0.25 }
+      );
+      observer.observe(videoEl);
+    }
+
+    const handleVisibilityChange = () => syncPlayback();
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    syncPlayback();
+
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      if (observer) observer.disconnect();
+    };
+  }, [heroPreviewPaused, currentView]);
 
   const activeHighlightItem = useMemo(
     () => getPublicHighlightItem(highlightVersion, royalTrophyPublished),
@@ -2113,6 +2180,9 @@ export default function App() {
 
   const openWinnerModal = (w) => {
     setPlayingCardId(null);
+    if (isPromo2570Item(w)) {
+      setActivePromoChapter('promo_hook');
+    }
     setSelectedWinnerModal(w);
   };
 
@@ -2211,33 +2281,23 @@ export default function App() {
                 />
               ) : (
                 <>
-                  <video
-                    key={`preview-${videoInfo.src}`}
-                    src={videoInfo.src}
-                    poster={posterUrl}
-                    muted
-                    loop
-                    playsInline
-                    preload="metadata"
-                    className="winner-card-image winner-card-video-preview"
-                    onMouseEnter={(e) => {
-                      e.currentTarget.play().catch(() => {});
-                    }}
-                    onMouseLeave={(e) => {
-                      e.currentTarget.pause();
-                      e.currentTarget.currentTime = 0;
-                    }}
+                  <img
+                    src={posterUrl}
+                    alt={activeHighlightItem.titleTh}
+                    loading="lazy"
+                    decoding="async"
+                    className="winner-card-image"
                   />
                   <div className="winner-video-stage-scrim" aria-hidden="true" />
 
                   <div className="winner-video-stage-topbar">
                     <span className="badge-royal is-honor">
-                      <Crown className="w-3.5 h-3.5" />
+                      <HonorCrestMark className="w-3.5 h-3.5" />
                       <span>{highlightVersion === 'hype' ? 'ประมวลภาพไฮไลท์ • 2569' : 'บรรยากาศวันจัดงาน • 2569'}</span>
                     </span>
                     <span className="winner-video-badge">
                       <Film className="w-3.5 h-3.5" />
-                      <span>HD 1080P • {videoInfo.duration}</span>
+                      <span>{videoInfo.duration}</span>
                     </span>
                   </div>
 
@@ -2250,25 +2310,7 @@ export default function App() {
                     <span className="event-highlight-play-circle">
                       <Play className="w-7 h-7" style={{ fill: 'currentColor', marginLeft: '2px' }} />
                     </span>
-                    <span className="winner-video-play-caption">
-                      {highlightVersion === 'hype'
-                        ? `คลิกเพื่อรับชมวิดีโอสรุปไฮไลท์ (${videoInfo.duration} นาที)`
-                        : `คลิกเพื่อรับชมบรรยากาศวันจัดงานฉบับเต็ม (${videoInfo.duration} นาที)`}
-                    </span>
                   </button>
-
-                  <div className="winner-video-stage-bottombar" aria-hidden="true">
-                    <div className="winner-video-stage-meta">
-                      <span className="winner-video-live-indicator">
-                        <span className="winner-video-live-dot" />
-                        <span>26 มิ.ย. 2569 • อาคารอุทยานเทคโนโลยี มจพ.</span>
-                      </span>
-                      <span className="winner-video-tracking-chip">KMUTNB INNOVATION AWARDS 2026</span>
-                    </div>
-                    <div className="winner-video-scrubber">
-                      <div className="winner-video-scrubber-fill" style={{ width: '42%' }} />
-                    </div>
-                  </div>
                 </>
               )}
             </div>
@@ -2308,7 +2350,7 @@ export default function App() {
                   onClick={() => handleSwitchHighlightVersion('hype')}
                   className={`event-mode-tab ${highlightVersion === 'hype' ? 'active' : ''}`}
                 >
-                  <Zap className="w-3.5 h-3.5" />
+                  <Play className="w-3.5 h-3.5" />
                   <span>วิดีโอสรุปไฮไลท์</span>
                   <span className="event-mode-tab-badge">01:29</span>
                 </button>
@@ -2383,7 +2425,7 @@ export default function App() {
                     className="btn-gold-cinema"
                   >
                     <Play className="w-4 h-4" style={{ fill: 'currentColor' }} />
-                    <span>{highlightVersion === 'hype' ? 'เล่นวิดีโอสรุปไฮไลท์' : 'เล่นวิดีโอไฮไลท์'}</span>
+                    <span>{highlightVersion === 'hype' ? 'เล่นไฮไลท์' : 'เล่นฉบับเต็ม'}</span>
                   </button>
                 )}
 
@@ -2393,7 +2435,7 @@ export default function App() {
                   className="btn-outline-on-dark"
                 >
                   <Maximize2 className="w-4 h-4" />
-                  <span>เปิดรับชมเต็มจอ</span>
+                  <span>ดูเต็มจอ</span>
                 </button>
 
                 {!isHallOfFame && (
@@ -2404,9 +2446,8 @@ export default function App() {
                       navigateTo('halloffame');
                     }}
                     className="btn-outline-on-dark"
-                    style={{ marginLeft: 'auto' }}
                   >
-                    <span>ดูคลังผลงานปี 2569</span>
+                    <span>คลังผลงานปี 2569</span>
                     <ChevronRight className="w-4 h-4" />
                   </button>
                 )}
@@ -2469,33 +2510,13 @@ export default function App() {
             )
           ) : (
             <>
-              {videoInfo.type === 'file' ? (
-                <video
-                  key={`preview-${cardKey}-${videoInfo.src}`}
-                  src={videoInfo.src}
-                  poster={posterUrl}
-                  muted
-                  loop
-                  playsInline
-                  preload="metadata"
-                  className="winner-card-image winner-card-video-preview"
-                  onMouseEnter={(e) => {
-                    e.currentTarget.play().catch(() => {});
-                  }}
-                  onMouseLeave={(e) => {
-                    e.currentTarget.pause();
-                    e.currentTarget.currentTime = 0;
-                  }}
-                />
-              ) : (
-                <img
-                  src={posterUrl}
-                  alt={w.titleTh}
-                  loading="lazy"
-                  decoding="async"
-                  className="winner-card-image"
-                />
-              )}
+              <img
+                src={posterUrl}
+                alt={w.titleTh}
+                loading="lazy"
+                decoding="async"
+                className="winner-card-image"
+              />
 
               <div className="winner-video-stage-scrim" aria-hidden="true" />
 
@@ -2504,7 +2525,7 @@ export default function App() {
                 <div>{renderAwardBadge(w)}</div>
                 <span className="winner-video-badge">
                   <Film className="w-3.5 h-3.5" />
-                  <span>VIDEO • {videoInfo.duration}</span>
+                  <span>{videoInfo.duration}</span>
                 </span>
               </div>
 
@@ -2518,26 +2539,7 @@ export default function App() {
                 <span className="winner-video-play-circle">
                   <Play className="w-6 h-6" style={{ fill: 'currentColor', marginLeft: '2px' }} />
                 </span>
-                <span className="winner-video-play-caption">
-                  {videoInfo.type === 'file' || videoInfo.type === 'embed'
-                    ? 'คลิกเพื่อเล่นวิดีโอผลงาน'
-                    : 'คลิกเพื่อรับชมวิดีโอผลงาน'}
-                </span>
               </button>
-
-              {/* Bottom Cinema HUD + Progress Bar */}
-              <div className="winner-video-stage-bottombar" aria-hidden="true">
-                <div className="winner-video-stage-meta">
-                  <span className="winner-video-live-indicator">
-                    <span className="winner-video-live-dot" />
-                    <span>{videoInfo.type === 'file' ? 'HD 1080P • VDO PITCH' : 'VDO PRESENTATION'}</span>
-                  </span>
-                  <span className="winner-video-tracking-chip">{w.trackingCode}</span>
-                </div>
-                <div className="winner-video-scrubber">
-                  <div className="winner-video-scrubber-fill" />
-                </div>
-              </div>
             </>
           )}
         </div>
@@ -2570,11 +2572,6 @@ export default function App() {
           </div>
 
           <div className="winner-card-footer">
-            <span style={{ fontSize: '0.8rem', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-              <Video className="w-3.5 h-3.5" />
-              <span>{w.awardNameTh || 'ผลงานที่ได้รับรางวัล'}</span>
-            </span>
-
             <div className="winner-card-actions">
               {(videoInfo.type === 'file' || videoInfo.type === 'embed') && !isPlayingInline && (
                 <button
@@ -2619,9 +2616,13 @@ export default function App() {
               aria-label="หน้าแรก KMUTNB Innovation Awards 2027"
             >
               <img className="pro-brand-logo" src={getAssetUrl('/logo-68.png')} alt="KMUTNB Techno Park" />
+              <span className="pro-brand-divider" aria-hidden="true" />
               <span className="pro-brand-text">
-                <span className="brand-heading">KMUTNB INNOVATION AWARDS</span>
-                <span>อุทยานเทคโนโลยี มจพ.</span>
+                <span className="brand-heading">
+                  <strong className="brand-heading-kmutnb">KMUTNB</strong>{' '}
+                  <span className="brand-heading-sub">INNOVATION AWARDS</span>
+                </span>
+                <span className="pro-brand-subtitle">อุทยานเทคโนโลยี มจพ.</span>
               </span>
             </button>
 
@@ -2733,8 +2734,8 @@ export default function App() {
                 }}
                 className="btn-solid-primary header-btn-cta"
               >
-                <Rocket className="w-4 h-4" />
                 <span>{user ? 'ยื่นผลงาน' : 'สมัครประกวด'}</span>
+                <EditorialArrowUpRight className="w-4 h-4" />
               </button>
 
               <button
@@ -2864,8 +2865,8 @@ export default function App() {
                   className="btn-solid-primary"
                   style={{ width: '100%' }}
                 >
-                  <Rocket className="w-4 h-4" />
                   <span>{user ? 'ยื่นผลงาน' : 'สมัครประกวด'}</span>
+                  <EditorialArrowUpRight className="w-4 h-4" />
                 </button>
               </div>
             </div>
@@ -2887,11 +2888,22 @@ export default function App() {
         <main>
           {/* SECTION 1: Dark Ceremonial Hero Stage */}
           <section className="hero-stage">
-            <div className="pro-container">
+            <div className="hero-stage-backdrop" aria-hidden="true">
+              <img
+                src={getAssetUrl('/hero-stage-keyvisual.jpg')}
+                alt=""
+                className="hero-stage-bg-img"
+                fetchPriority="high"
+                decoding="async"
+              />
+              <div className="hero-stage-scrim" />
+            </div>
+            <div className="pro-container hero-stage-content">
               <div className="hero-split-grid">
                 <div>
                   <div className="hero-trophy-pill">
-                    <Crown className="w-4 h-4" />
+                    <HonorCrestMark className="w-4 h-4" />
+                    <span className="hero-seal-divider" aria-hidden="true" />
                     <span>
                       {royalTrophyPublished
                         ? `ชิง${ROYAL_TROPHY_FULL_LABEL} และถ้วยรางวัล มจพ.`
@@ -2899,7 +2911,18 @@ export default function App() {
                     </span>
                   </div>
 
-                  <h1 className="hero-editorial-h1">KMUTNB INNOVATION AWARDS 2027</h1>
+                  <h1 className="hero-editorial-h1">
+                    <span className="sr-only">KMUTNB INNOVATION AWARDS 2027</span>
+                    <img
+                      src={getAssetUrl('/hero-wordmark-2027.png')}
+                      alt=""
+                      aria-hidden="true"
+                      className="hero-wordmark-img"
+                      decoding="async"
+                      fetchPriority="high"
+                    />
+                  </h1>
+                  <div className="hero-wordmark-rule" aria-hidden="true" />
                   <p className="hero-editorial-lead">
                     เวทีประกวดสิ่งประดิษฐ์และนวัตกรรมพระจอมเกล้าพระนครเหนือ ประจำปี 2570
                   </p>
@@ -2965,8 +2988,8 @@ export default function App() {
                       className="btn-solid-primary"
                       disabled={timeLeft.expired}
                     >
-                      <Rocket className="w-4 h-4" />
                       <span>{timeLeft.expired ? 'ปิดรับสมัครแล้ว' : (user ? 'เข้าสู่หน้ายื่นผลงาน' : 'สมัครส่งผลงานฟรี')}</span>
+                      <EditorialArrowUpRight className="w-4 h-4" />
                     </button>
 
                     <button
@@ -2989,29 +3012,77 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Right 5 Cols: Real Stage Cinema Preview */}
-                <div className="hero-cinema-card">
-                  <button
-                    type="button"
-                    className="hero-cinema-media-btn"
-                    onClick={() => openWinnerModal(getPublicHighlightItem('hype', royalTrophyPublished))}
-                    aria-label="รับชมไฮไลท์บรรยากาศเวทีประกวด KMUTNB Innovation Awards 2026"
-                  >
-                    <img
-                      src={getAssetUrl('/technopark-bg.jpg')}
-                      alt="เวทีประกวดสิ่งประดิษฐ์และนวัตกรรม ณ อาคารอุทยานเทคโนโลยี มจพ."
-                      className="hero-cinema-poster"
-                      decoding="async"
+                {/* Right Column: Live Stage Cinema Loop + Quick Links */}
+                <div className="hero-stage-side">
+                  <div className="hero-cinema-stage">
+                    <video
+                      ref={heroVideoRef}
+                      src={getAssetUrl('/hero-stage-preview.mp4')}
+                      poster={getAssetUrl('/promo-2570-poster.jpg')}
+                      muted
+                      loop
+                      playsInline
+                      autoPlay={!heroPreviewPaused}
+                      preload="auto"
+                      className="hero-cinema-video"
+                      onClick={() => openWinnerModal(getPublicPromo2570Item(royalTrophyPublished))}
                     />
-                    <div className="hero-cinema-scrim" aria-hidden="true" />
-                    <span className="hero-cinema-play-pill" aria-hidden="true">
-                      <Play className="w-6 h-6" style={{ fill: 'currentColor', marginLeft: '2px' }} />
-                    </span>
-                    <div className="hero-cinema-caption">
-                      <strong>รับชมภาพบรรยากาศเวทีรอบชิงชนะเลิศ ปี 2569</strong>
-                      <span>6 ผลงานนวัตกรรมต้นแบบ • อาคารอุทยานเทคโนโลยี มจพ.</span>
+                    <div className="hero-cinema-stage-scrim" aria-hidden="true" />
+
+                    <div className="hero-cinema-stage-top">
+                      <span className="hero-cinema-live-tag">
+                        <span className="hud-dot" aria-hidden="true" />
+                        <span>วิดีโอประชาสัมพันธ์ ปี 2570</span>
+                      </span>
+                      <button
+                        type="button"
+                        className="hero-cinema-pause-btn"
+                        aria-label={heroPreviewPaused ? 'เล่นภาพตัวอย่างต่อ' : 'หยุดภาพตัวอย่างชั่วคราว'}
+                        aria-pressed={heroPreviewPaused}
+                        onClick={() => setHeroPreviewPaused(prev => !prev)}
+                      >
+                        {heroPreviewPaused ? (
+                          <Play className="w-4 h-4" style={{ fill: 'currentColor', marginLeft: '1px' }} />
+                        ) : (
+                          <Pause className="w-4 h-4" />
+                        )}
+                      </button>
                     </div>
-                  </button>
+
+                    <div className="hero-cinema-stage-bar">
+                      <div className="hero-cinema-stage-copy">
+                        <strong>เตรียมตัวให้พร้อม • เวทีปี 2570 กำลังกลับมา</strong>
+                        <span>เงินรางวัลรวม 255,000 บาท • เปิดรับถึง 28 ก.พ. 2570</span>
+                      </div>
+                      <button
+                        type="button"
+                        className="hero-cinema-watch-btn"
+                        onClick={() => openWinnerModal(getPublicPromo2570Item(royalTrophyPublished))}
+                      >
+                        <Play className="w-4 h-4" style={{ fill: 'currentColor' }} />
+                        <span>ชมคลิปโปรโม 00:42</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="hero-stage-footlinks">
+                    <button
+                      type="button"
+                      className="hero-stage-footlink"
+                      onClick={() => document.getElementById('home-domains')?.scrollIntoView({ behavior: 'smooth' })}
+                    >
+                      <Layers className="w-4 h-4" />
+                      <span>ดู {activeDomains.length} หมวดนวัตกรรม</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="hero-stage-footlink"
+                      onClick={() => document.getElementById('home-tiers')?.scrollIntoView({ behavior: 'smooth' })}
+                    >
+                      <TrophyChaliceMark className="w-4 h-4" />
+                      <span>ประเภทและเงินรางวัล</span>
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -3024,7 +3095,7 @@ export default function App() {
                 >
                   <div className="announcement-pill-left">
                     <span className="announcement-pill-badge">
-                      <Megaphone className="w-3.5 h-3.5" />
+                      <span className="announcement-diamond" aria-hidden="true" />
                       <span>ประกาศล่าสุด</span>
                     </span>
                     <span className="announcement-pill-text">
@@ -3041,7 +3112,7 @@ export default function App() {
           </section>
 
           {/* SECTION 2: 3-Tier Architectural Hairline Ledger */}
-          <section className="section-wrapper section-wrapper-surface">
+          <section id="home-tiers" className="section-wrapper">
             <div className="pro-container">
               <div className="section-header-row">
                 <div className="section-header" style={{ marginBottom: 0 }}>
@@ -3077,7 +3148,7 @@ export default function App() {
                       className={`ledger-column${isHonor ? ' is-honor-tier' : ''}`}
                     >
                       <span className="ledger-tier-badge">
-                        {isHonor ? <Crown className="w-3.5 h-3.5" /> : <GraduationCap className="w-3.5 h-3.5" />}
+                        {isHonor ? <HonorCrestMark className="w-3.5 h-3.5" /> : <AcademyMark className="w-3.5 h-3.5" />}
                         <span>
                           {lvlCode === 'below_higher'
                             ? 'นักเรียนมัธยม/อาชีวะสมัครได้'
@@ -3098,12 +3169,12 @@ export default function App() {
 
                       <ul className="ledger-meta-list">
                         <li>
-                          <Trophy className="w-4 h-4 shrink-0" style={{ color: 'var(--kmutnb-vermilion)' }} />
+                          <TrophyChaliceMark className="w-4 h-4 shrink-0" style={{ color: 'var(--kmutnb-vermilion)' }} />
                           <span>รางวัลชนะเลิศ: ชิง{trophyShort} พร้อมเกียรติบัตร</span>
                         </li>
                         {lvl.requiresPrototype !== false && (
                           <li>
-                            <Box className="w-4 h-4 shrink-0" style={{ color: 'var(--kmutnb-vermilion)' }} />
+                            <PrototypeCubeMark className="w-4 h-4 shrink-0" style={{ color: 'var(--kmutnb-vermilion)' }} />
                             <span>ต้องมีชิ้นงานต้นแบบ (Prototype) เป็นขั้นต่ำ</span>
                           </li>
                         )}
@@ -3116,7 +3187,7 @@ export default function App() {
           </section>
 
           {/* SECTION 3: 5 Innovation Domains (Clean Full-Bleed Spread, Zero Nested Cards) */}
-          <section className="section-wrapper">
+          <section id="home-domains" className="section-wrapper section-wrapper-surface">
             <div className="pro-container">
               <div className="section-header-row">
                 <div className="section-header" style={{ marginBottom: 0 }}>
@@ -3136,7 +3207,7 @@ export default function App() {
               </div>
 
               <div className="domains-grid">
-                {activeDomains.map((domain) => (
+                {activeDomains.map((domain, idx) => (
                   <div
                     key={domain.id}
                     className="domain-card"
@@ -3145,6 +3216,7 @@ export default function App() {
                       setDetailDomainModal(domain);
                     }}
                   >
+                    <span className="domain-card-index">{String(idx + 1).padStart(2, '0')}</span>
                     <img
                       src={getAssetUrl(domain.bgImage)}
                       alt=""
@@ -3178,7 +3250,16 @@ export default function App() {
 
           {/* SECTION 4: Dark Ceremonial Cinema Band (2569 Event Highlight + All 6 Real 2569 Winners) */}
           <section className="section-wrapper section-wrapper-stage">
-            <div className="pro-container">
+            <div className="stage-top-backdrop" aria-hidden="true">
+              <img
+                src={getAssetUrl('/hero-stage-keyvisual.jpg')}
+                alt=""
+                className="stage-top-backdrop-img"
+                loading="lazy"
+                decoding="async"
+              />
+            </div>
+            <div className="pro-container stage-foreground">
               {renderEventHighlightShowcase({ isHallOfFame: false })}
 
               <div className="section-header-row" style={{ marginTop: '48px' }}>
@@ -3207,13 +3288,12 @@ export default function App() {
           </section>
 
           {/* SECTION 5: 4-Step Prep & Direct Downloads */}
-          <section className="section-wrapper section-wrapper-surface">
+          <section className="section-wrapper">
             <div className="pro-container">
               <div id="checklist" className="prep-checklist-banner">
                 <div className="prep-checklist-header">
                   <div>
                     <h2>
-                      <ClipboardList className="w-6 h-6" style={{ color: 'var(--kmutnb-vermilion)' }} />
                       <span>เตรียม 4 สิ่งนี้ให้พร้อมก่อนเริ่มกรอกใบสมัคร</span>
                     </h2>
                   </div>
@@ -3257,7 +3337,7 @@ export default function App() {
                         className="prep-download-link"
                       >
                         <FileText className="w-3.5 h-3.5" />
-                        <span>ประกาศเกณฑ์การประกวด 2570 (.pdf)</span>
+                        <span>ประกาศเกณฑ์ประกวด 2570 (.pdf)</span>
                       </a>
                     </div>
                   </div>
@@ -3274,6 +3354,51 @@ export default function App() {
                     <p>ต้องมีชิ้นงานต้นแบบที่สาธิตการทำงานหรือแสดงผลทดสอบจริง ไม่รับเฉพาะแนวคิด (Idea)</p>
                   </div>
                 </div>
+              </div>
+            </div>
+          </section>
+
+          {/* CLOSING CEREMONIAL CTA BAND */}
+          <section className="home-closing-stage">
+            <div className="home-closing-backdrop" aria-hidden="true">
+              <img
+                src={getAssetUrl('/technopark-bg.jpg')}
+                alt=""
+                className="home-closing-bg-img"
+                loading="lazy"
+                decoding="async"
+              />
+              <div className="home-closing-scrim" />
+            </div>
+            <div className="pro-container home-closing-inner">
+              <div>
+                <h2>พร้อมนำชิ้นงานต้นแบบของคุณขึ้นเวทีระดับชาติแล้วหรือยัง?</h2>
+                <p>
+                  เปิดรับข้อเสนอโครงการถึง 28 ก.พ. 2570 • สมัครฟรีไม่มีค่าใช้จ่าย • ชิงเงินรางวัลรวม {totalPrizePool.toLocaleString('en-US')} บาท
+                </p>
+              </div>
+              <div className="home-closing-actions">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowPortalModal(true);
+                    if (user) setPortalTab('submission');
+                    else setPortalTab('register');
+                  }}
+                  className="btn-solid-primary"
+                  disabled={timeLeft.expired}
+                >
+                  <span>{timeLeft.expired ? 'ปิดรับสมัครแล้ว' : (user ? 'เข้าสู่หน้ายื่นผลงาน' : 'สมัครส่งผลงานฟรี')}</span>
+                  <EditorialArrowUpRight className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigateTo('contact')}
+                  className="btn-outline-on-dark"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>ดาวน์โหลดคู่มือและแบบฟอร์ม</span>
+                </button>
               </div>
             </div>
           </section>
@@ -3382,7 +3507,7 @@ export default function App() {
                   return (
                     <article key={lvlCode} className={`ledger-column${isRoyal ? ' is-honor-tier' : ''}`}>
                       <span className="ledger-tier-badge">
-                        {isRoyal ? <Crown className="w-3.5 h-3.5" /> : <GraduationCap className="w-3.5 h-3.5" />}
+                        {isRoyal ? <HonorCrestMark className="w-3.5 h-3.5" /> : <AcademyMark className="w-3.5 h-3.5" />}
                         <span>ประเภทที่ {idx + 1}</span>
                       </span>
                       <h3>{lvl.nameTh}</h3>
@@ -3397,12 +3522,12 @@ export default function App() {
                       </p>
                       <ul className="ledger-meta-list">
                         <li>
-                          <Trophy className="w-4 h-4 shrink-0" style={{ color: 'var(--kmutnb-vermilion)' }} />
+                          <TrophyChaliceMark className="w-4 h-4 shrink-0" style={{ color: 'var(--kmutnb-vermilion)' }} />
                           <span>รางวัลชนะเลิศ ({championPrize.toLocaleString('en-US')} บาท): {trophyFull} พร้อมเกียรติบัตร</span>
                         </li>
                         {lvl.requiresPrototype !== false && (
                           <li>
-                            <Box className="w-4 h-4 shrink-0" style={{ color: 'var(--kmutnb-vermilion)' }} />
+                            <PrototypeCubeMark className="w-4 h-4 shrink-0" style={{ color: 'var(--kmutnb-vermilion)' }} />
                             <span>ต้องมีชิ้นงานต้นแบบ (Prototype) เป็นขั้นต่ำ</span>
                           </li>
                         )}
@@ -3505,7 +3630,7 @@ export default function App() {
                   const lvlCode = lvl.code || lvl.id;
                   const isRoyal = Boolean(lvl.isRoyalTrophy);
                   const trophyShort = lvl.trophyShortTh || (isRoyal ? activeTopTrophyShort : 'ถ้วยรางวัล มจพ.');
-                  const TierHeadingIcon = lvlCode === 'general_public' ? Building2 : GraduationCap;
+                  const TierHeadingIcon = lvlCode === 'general_public' ? Building2 : AcademyMark;
                   const lvlTotalPrize = Number(lvl.totalPrizeAmount) || 0;
                   const isStandardPool = lvlTotalPrize === 105000 || lvlTotalPrize === 75000;
                   const fallbackBreakdown = isRoyal
@@ -3587,7 +3712,7 @@ export default function App() {
                               }`}
                             >
                               <div className="prize-medal-icon" aria-hidden="true">
-                                {isChampion ? <Crown /> : isHonorable ? <Award /> : <Medal />}
+                                {isChampion ? <HonorCrestMark /> : <LaurelMedalMark />}
                               </div>
                               <h4>{displayHeading}</h4>
                               <div className="prize-cash-amount">
@@ -3755,8 +3880,8 @@ export default function App() {
                   }}
                   className="btn-solid-primary"
                 >
-                  <Rocket className="w-4 h-4" />
                   <span>{user ? 'ยื่นผลงาน' : 'สมัครประกวด'}</span>
+                  <EditorialArrowUpRight className="w-4 h-4" />
                 </button>
               </div>
 
@@ -4098,7 +4223,7 @@ export default function App() {
                 <div className="winner-grid">
                   {filteredWinners.length === 0 ? (
                     <div style={{ gridColumn: '1 / -1', textAlign: 'center', padding: '48px 24px', background: 'var(--bg-surface)', borderRadius: '16px', border: '1px solid var(--border-hairline)' }}>
-                      <Trophy className="w-12 h-12" style={{ margin: '0 auto 14px', color: 'var(--kmutnb-vermilion)' }} />
+                      <TrophyChaliceMark className="w-12 h-12" style={{ margin: '0 auto 14px', color: 'var(--kmutnb-vermilion)' }} />
                       <h2 style={{ fontSize: '1.2rem', marginBottom: '8px' }}>ไม่พบผลงานตามเงื่อนไขที่ค้นหา</h2>
                       <p style={{ color: 'var(--ink-secondary)', fontSize: '0.9rem', marginBottom: '16px' }}>
                         ลองปรับเปลี่ยนตัวเลือกปีการประกวด หมวดหมู่ หรือคำค้นหาใหม่อีกครั้ง
@@ -4247,9 +4372,13 @@ export default function App() {
         <div className="pro-container">
           <div className="site-footer-grid">
             <div>
-              <strong style={{ fontSize: '1.05rem', display: 'block', marginBottom: '6px' }}>
-                KMUTNB INNOVATION AWARDS 2027
-              </strong>
+              <img
+                src={getAssetUrl('/hero-wordmark-2027.png')}
+                alt="KMUTNB INNOVATION AWARDS 2027"
+                className="footer-wordmark-img"
+                decoding="async"
+                loading="lazy"
+              />
               <p style={{ fontSize: '0.86rem', color: 'var(--ink-on-dark-muted)', maxWidth: '46ch' }}>
                 โครงการประกวดสิ่งประดิษฐ์และนวัตกรรมพระจอมเกล้าพระนครเหนือ ประจำปี 2570 ณ อุทยานเทคโนโลยี มจพ.
               </p>
@@ -5682,24 +5811,38 @@ export default function App() {
       {selectedWinnerModal && (() => {
         const modalVideoInfo = getWinnerVideoInfo(selectedWinnerModal);
         const modalPosterUrl = getWinnerPosterUrl(selectedWinnerModal);
+        const isPromo2570 = isPromo2570Item(selectedWinnerModal);
+        const isHighlight2569 =
+          selectedWinnerModal.id === EVENT_HIGHLIGHT_2569.id ||
+          selectedWinnerModal.id === EVENT_HIGHLIGHT_HYPE_2569.id;
         return (
           <div className="modal-overlay" onClick={() => setSelectedWinnerModal(null)}>
             <div className="modal-box winner-video-modal-box" role="dialog" aria-modal="true" aria-labelledby="winner-modal-title" style={{ maxWidth: '860px' }} onClick={e => e.stopPropagation()}>
-              <button aria-label="ปิดหน้าต่างรายละเอียดผลงาน" className="modal-close-btn" onClick={() => setSelectedWinnerModal(null)}>
+              <button aria-label={isPromo2570 ? 'ปิดหน้าต่างวิดีโอประชาสัมพันธ์' : 'ปิดหน้าต่างรายละเอียดผลงาน'} className="modal-close-btn" onClick={() => setSelectedWinnerModal(null)}>
                 <X className="w-5 h-5" />
               </button>
 
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '14px', flexWrap: 'wrap', paddingRight: '52px' }}>
-                {renderAwardBadge(selectedWinnerModal)}
-                <span className="badge-category">
-                  ปีการประกวด {selectedWinnerModal.year || '2569'}
-                </span>
-                <span className="badge-category">
-                  {selectedWinnerModal.categoryNameTh || getCategoryNameTh(selectedWinnerModal)}
-                </span>
-                <span className="badge-category">
-                  {selectedWinnerModal.educationLevelNameTh || getLevelNameTh(selectedWinnerModal, selectedWinnerModal.year)}
-                </span>
+                {isPromo2570 ? (
+                  <>
+                    <span className="badge-winner">วิดีโอประชาสัมพันธ์ • 2570</span>
+                    <span className="badge-category">ปีการประกวด 2570</span>
+                    <span className="badge-category">{selectedWinnerModal.category}</span>
+                  </>
+                ) : (
+                  <>
+                    {renderAwardBadge(selectedWinnerModal)}
+                    <span className="badge-category">
+                      ปีการประกวด {selectedWinnerModal.year || '2569'}
+                    </span>
+                    <span className="badge-category">
+                      {selectedWinnerModal.categoryNameTh || getCategoryNameTh(selectedWinnerModal)}
+                    </span>
+                    <span className="badge-category">
+                      {selectedWinnerModal.educationLevelNameTh || getLevelNameTh(selectedWinnerModal, selectedWinnerModal.year)}
+                    </span>
+                  </>
+                )}
                 <span className="winner-video-badge">
                   <Film className="w-3.5 h-3.5" />
                   <span>VIDEO • {modalVideoInfo.duration}</span>
@@ -5710,7 +5853,7 @@ export default function App() {
               <div className="winner-modal-video-stage">
                 {modalVideoInfo.type === 'file' ? (
                   <video
-                    ref={(selectedWinnerModal.id === EVENT_HIGHLIGHT_2569.id || selectedWinnerModal.id === EVENT_HIGHLIGHT_HYPE_2569.id) ? modalVideoRef : undefined}
+                    ref={(isPromo2570 || isHighlight2569) ? modalVideoRef : undefined}
                     key={`modal-player-${modalVideoInfo.src}`}
                     src={modalVideoInfo.src}
                     poster={modalPosterUrl}
@@ -5720,13 +5863,18 @@ export default function App() {
                     preload="auto"
                     className="winner-modal-video-player"
                     onLoadedMetadata={(e) => {
-                      if ((selectedWinnerModal.id === EVENT_HIGHLIGHT_2569.id || selectedWinnerModal.id === EVENT_HIGHLIGHT_HYPE_2569.id) && highlightSeekTime > 0) {
+                      if (isHighlight2569 && highlightSeekTime > 0) {
                         e.currentTarget.currentTime = highlightSeekTime;
                       }
                       e.currentTarget.play().catch(() => {});
                     }}
                     onTimeUpdate={(e) => {
-                      if (selectedWinnerModal.id === EVENT_HIGHLIGHT_2569.id || selectedWinnerModal.id === EVENT_HIGHLIGHT_HYPE_2569.id) {
+                      if (isPromo2570) {
+                        const ch = getPromo2570ChapterByTime(e.currentTarget.currentTime);
+                        if (ch !== activePromoChapter) {
+                          setActivePromoChapter(ch);
+                        }
+                      } else if (isHighlight2569) {
                         const modalVer = selectedWinnerModal.id === EVENT_HIGHLIGHT_HYPE_2569.id ? 'hype' : 'full';
                         const ch = getHighlightChapterByTime(e.currentTarget.currentTime, modalVer);
                         if (ch !== activeHighlightChapter) {
@@ -5765,7 +5913,33 @@ export default function App() {
                 )}
               </div>
 
-              {(selectedWinnerModal.id === EVENT_HIGHLIGHT_2569.id || selectedWinnerModal.id === EVENT_HIGHLIGHT_HYPE_2569.id) && (
+              {isPromo2570 && (
+                <div className="event-highlight-chapters" style={{ marginBottom: '18px' }} role="group" aria-label="เลือกช่วงเวลาสำคัญในวิดีโอประชาสัมพันธ์ปี 2570">
+                  {getPromo2570Chapters().map((ch) => (
+                    <button
+                      key={ch.id}
+                      type="button"
+                      onClick={() => {
+                        setActivePromoChapter(ch.id);
+                        if (modalVideoRef.current) {
+                          modalVideoRef.current.currentTime = ch.time;
+                          modalVideoRef.current.play().catch(() => {});
+                        }
+                      }}
+                      className={`event-chapter-chip ${activePromoChapter === ch.id ? 'active' : ''}`}
+                      style={{ color: 'var(--ink-primary)', borderColor: 'var(--border-strong)', background: activePromoChapter === ch.id ? '#FEF3C7' : 'var(--bg-canvas)' }}
+                    >
+                      <span className="event-chapter-time" style={{ color: 'var(--kmutnb-vermilion)' }}>
+                        <Play className="w-3 h-3" style={{ fill: 'currentColor' }} />
+                        <span>{ch.timeLabel}</span>
+                      </span>
+                      <span>{ch.label}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {isHighlight2569 && (
                 <div className="event-highlight-chapters" style={{ marginBottom: '18px' }} role="group" aria-label="เลือกช่วงเวลาสำคัญในวิดีโอไฮไลท์">
                   {getHighlightChapters(selectedWinnerModal.id === EVENT_HIGHLIGHT_HYPE_2569.id ? 'hype' : 'full', royalTrophyPublished).map((ch) => (
                     <button
@@ -5794,9 +5968,11 @@ export default function App() {
 
               {selectedWinnerModal.prizeDetails && (
                 <div style={{ background: '#FFFDF5', border: '1px solid #FDE68A', borderRadius: '10px', padding: '12px 16px', marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <Trophy className="w-5 h-5 shrink-0" style={{ color: 'var(--honor-gold)' }} />
+                  <TrophyChaliceMark className="w-5 h-5 shrink-0" style={{ color: 'var(--honor-gold)' }} />
                   <span style={{ fontSize: '0.88rem', color: 'var(--ink-primary)', lineHeight: 1.55 }}>
-                    <strong style={{ color: 'var(--honor-gold)' }}>รางวัลที่ได้รับ: </strong>
+                    <strong style={{ color: 'var(--honor-gold)' }}>
+                      {isPromo2570 ? 'รางวัลรวมและเกียรติยศปี 2570: ' : 'รางวัลที่ได้รับ: '}
+                    </strong>
                     {selectedWinnerModal.prizeDetails}
                   </span>
                 </div>
@@ -5805,75 +5981,153 @@ export default function App() {
               <div style={{ background: 'var(--bg-canvas)', border: '1px solid var(--border-hairline)', borderRadius: '12px', padding: '16px', marginBottom: '16px' }}>
                 <h3 style={{ color: 'var(--ink-primary)', fontSize: '0.96rem', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '6px' }}>
                   <BookOpen className="w-4 h-4" style={{ color: 'var(--kmutnb-vermilion)' }} />
-                  <span>รายละเอียดและความโดดเด่นของนวัตกรรม (Problem &amp; Solution)</span>
+                  <span>
+                    {isPromo2570
+                      ? 'ภาพรวมโครงการและเงื่อนไขการสมัคร ปี 2570'
+                      : 'รายละเอียดและความโดดเด่นของนวัตกรรม (Problem & Solution)'}
+                  </span>
                 </h3>
                 <p style={{ fontSize: '0.9rem', lineHeight: 1.7, color: 'var(--ink-secondary)' }}>
                   {selectedWinnerModal.abstractTh}
                 </p>
               </div>
 
-              <div className="responsive-two-col-grid" style={{ gap: '12px', fontSize: '0.86rem', marginBottom: '20px' }}>
-                <div style={{ background: 'var(--bg-canvas)', padding: '12px', borderRadius: '8px', border: '1px solid var(--border-hairline)' }}>
-                  <span style={{ color: 'var(--ink-muted)', display: 'block' }}>ทีมผู้พัฒนา:</span>
-                  <strong style={{ color: 'var(--ink-primary)' }}>{selectedWinnerModal.teamName}</strong>
+              {isPromo2570 ? (
+                <div className="responsive-two-col-grid" style={{ gap: '12px', fontSize: '0.86rem', marginBottom: '20px' }}>
+                  <div style={{ background: 'var(--bg-canvas)', padding: '12px', borderRadius: '8px', border: '1px solid var(--border-hairline)' }}>
+                    <span style={{ color: 'var(--ink-muted)', display: 'block' }}>หน่วยงานผู้จัดงาน:</span>
+                    <strong style={{ color: 'var(--ink-primary)' }}>{selectedWinnerModal.organizerTh}</strong>
+                  </div>
+                  <div style={{ background: 'var(--bg-canvas)', padding: '12px', borderRadius: '8px', border: '1px solid var(--border-hairline)' }}>
+                    <span style={{ color: 'var(--ink-muted)', display: 'block' }}>กำหนดปิดรับสมัคร:</span>
+                    <strong style={{ color: 'var(--ink-primary)' }}>{selectedWinnerModal.deadlineLabelTh}</strong>
+                  </div>
                 </div>
-                <div style={{ background: 'var(--bg-canvas)', padding: '12px', borderRadius: '8px', border: '1px solid var(--border-hairline)' }}>
-                  <span style={{ color: 'var(--ink-muted)', display: 'block' }}>สถาบันการศึกษา / หน่วยงาน:</span>
-                  <strong style={{ color: 'var(--ink-primary)' }}>{selectedWinnerModal.institution || selectedWinnerModal.advisorName}</strong>
+              ) : (
+                <div className="responsive-two-col-grid" style={{ gap: '12px', fontSize: '0.86rem', marginBottom: '20px' }}>
+                  <div style={{ background: 'var(--bg-canvas)', padding: '12px', borderRadius: '8px', border: '1px solid var(--border-hairline)' }}>
+                    <span style={{ color: 'var(--ink-muted)', display: 'block' }}>ทีมผู้พัฒนา:</span>
+                    <strong style={{ color: 'var(--ink-primary)' }}>{selectedWinnerModal.teamName}</strong>
+                  </div>
+                  <div style={{ background: 'var(--bg-canvas)', padding: '12px', borderRadius: '8px', border: '1px solid var(--border-hairline)' }}>
+                    <span style={{ color: 'var(--ink-muted)', display: 'block' }}>สถาบันการศึกษา / หน่วยงาน:</span>
+                    <strong style={{ color: 'var(--ink-primary)' }}>{selectedWinnerModal.institution || selectedWinnerModal.advisorName}</strong>
+                  </div>
                 </div>
-              </div>
+              )}
 
               <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-                {modalVideoInfo.type === 'file' ? (
-                  <a
-                    href={modalVideoInfo.src}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="btn-solid-primary"
-                    style={{ flex: 1, textDecoration: 'none', justifyContent: 'center' }}
-                  >
-                    <ExternalLink className="w-4 h-4" />
-                    <span>เปิดไฟล์วิดีโอในแท็บใหม่</span>
-                  </a>
-                ) : modalVideoInfo.rawUrl && modalVideoInfo.rawUrl !== 'https://youtube.com' ? (
-                  <a
-                    href={modalVideoInfo.rawUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="btn-solid-primary"
-                    style={{ flex: 1, textDecoration: 'none', justifyContent: 'center' }}
-                  >
-                    <ExternalLink className="w-4 h-4" />
-                    <span>รับชมวิดีโอต้นฉบับ</span>
-                  </a>
-                ) : null}
-                <button
-                  type="button"
-                  onClick={() =>
-                    handleShareAwards({
-                      title: selectedWinnerModal.titleTh,
-                      text: `${selectedWinnerModal.titleTh} — ผลงานจากทีม ${selectedWinnerModal.teamName} (${selectedWinnerModal.awardNameTh || 'KMUTNB Innovation Awards'})`
-                    })
-                  }
-                  className="btn-outline-editorial"
-                >
-                  <Share2 className="w-4 h-4" />
-                  <span>แชร์ผลงาน</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    handleShareAwards({
-                      title: selectedWinnerModal.titleTh,
-                      text: `${selectedWinnerModal.titleTh} — ทีม ${selectedWinnerModal.teamName}`,
-                      channel: 'line'
-                    })
-                  }
-                  className="btn-outline-editorial"
-                >
-                  <LineLogo size={18} />
-                  <span>แชร์ทาง LINE</span>
-                </button>
+                {isPromo2570 ? (
+                  <>
+                    <button
+                      type="button"
+                      disabled={timeLeft.expired}
+                      onClick={() => {
+                        setSelectedWinnerModal(null);
+                        setShowPortalModal(true);
+                        if (user) setPortalTab('submission');
+                        else setPortalTab('register');
+                      }}
+                      className="btn-solid-primary"
+                      style={{ flex: 1, justifyContent: 'center' }}
+                    >
+                      <span>{timeLeft.expired ? 'ปิดรับสมัครแล้ว' : (user ? 'เข้าสู่หน้ายื่นผลงาน' : 'สมัครส่งผลงานฟรี')}</span>
+                      <EditorialArrowUpRight className="w-4 h-4" />
+                    </button>
+                    {modalVideoInfo.type === 'file' && (
+                      <a
+                        href={modalVideoInfo.src}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="btn-outline-editorial"
+                        style={{ textDecoration: 'none' }}
+                      >
+                        <ExternalLink className="w-4 h-4" />
+                        <span>เปิดไฟล์วิดีโอในแท็บใหม่</span>
+                      </a>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleShareAwards({
+                          title: selectedWinnerModal.titleTh,
+                          text: 'ชวนส่งผลงานเข้าประกวด KMUTNB Innovation Awards 2027 (ประจำปี 2570) เงินรางวัลรวม 255,000 บาท เปิดรับถึง 28 ก.พ. 2570'
+                        })
+                      }
+                      className="btn-outline-editorial"
+                    >
+                      <Share2 className="w-4 h-4" />
+                      <span>แชร์คลิปโปรโมต</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleShareAwards({
+                          title: selectedWinnerModal.titleTh,
+                          text: 'ชวนส่งผลงานเข้าประกวด KMUTNB Innovation Awards 2027 (ประจำปี 2570) เงินรางวัลรวม 255,000 บาท เปิดรับถึง 28 ก.พ. 2570',
+                          channel: 'line'
+                        })
+                      }
+                      className="btn-outline-editorial"
+                    >
+                      <LineLogo size={18} />
+                      <span>แชร์ทาง LINE</span>
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    {modalVideoInfo.type === 'file' ? (
+                      <a
+                        href={modalVideoInfo.src}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="btn-solid-primary"
+                        style={{ flex: 1, textDecoration: 'none', justifyContent: 'center' }}
+                      >
+                        <ExternalLink className="w-4 h-4" />
+                        <span>เปิดไฟล์วิดีโอในแท็บใหม่</span>
+                      </a>
+                    ) : modalVideoInfo.rawUrl && modalVideoInfo.rawUrl !== 'https://youtube.com' ? (
+                      <a
+                        href={modalVideoInfo.rawUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="btn-solid-primary"
+                        style={{ flex: 1, textDecoration: 'none', justifyContent: 'center' }}
+                      >
+                        <ExternalLink className="w-4 h-4" />
+                        <span>รับชมวิดีโอต้นฉบับ</span>
+                      </a>
+                    ) : null}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleShareAwards({
+                          title: selectedWinnerModal.titleTh,
+                          text: `${selectedWinnerModal.titleTh} — ผลงานจากทีม ${selectedWinnerModal.teamName} (${selectedWinnerModal.awardNameTh || 'KMUTNB Innovation Awards'})`
+                        })
+                      }
+                      className="btn-outline-editorial"
+                    >
+                      <Share2 className="w-4 h-4" />
+                      <span>แชร์ผลงาน</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleShareAwards({
+                          title: selectedWinnerModal.titleTh,
+                          text: `${selectedWinnerModal.titleTh} — ทีม ${selectedWinnerModal.teamName}`,
+                          channel: 'line'
+                        })
+                      }
+                      className="btn-outline-editorial"
+                    >
+                      <LineLogo size={18} />
+                      <span>แชร์ทาง LINE</span>
+                    </button>
+                  </>
+                )}
                 <button
                   type="button"
                   onClick={() => setSelectedWinnerModal(null)}
@@ -5978,7 +6232,7 @@ export default function App() {
               {exampleWorksList.length > 0 && (
                 <div className="domain-modal-section">
                   <h3 className="domain-modal-section-heading">
-                    <Sparkles className="w-4 h-4" style={{ color: 'var(--kmutnb-vermilion)' }} />
+                    <CompassMark className="w-4 h-4" style={{ color: 'var(--kmutnb-vermilion)' }} />
                     <span>ตัวอย่างผลงานที่ส่งได้ในหมวดนี้</span>
                   </h3>
                   <div className="domain-example-chips">
@@ -6131,8 +6385,8 @@ export default function App() {
                         openSubmissionWithDomain(targetId);
                       }}
                     >
-                      <Rocket className="w-4 h-4" />
                       <span>{timeLeft.expired ? 'ปิดรับสมัครแล้ว' : 'สมัครประกวดในหมวดนี้'}</span>
+                      <EditorialArrowUpRight className="w-4 h-4" />
                     </button>
                     <button
                       type="button"
@@ -6229,7 +6483,7 @@ export default function App() {
                 style={{ padding: '8px 14px', fontSize: '0.84rem' }}
                 onClick={() => setJudgingTab('queue')}
               >
-                <ClipboardList className="w-4 h-4" />
+                <FileText className="w-4 h-4" />
                 <span>ประเมินและคัดกรองผลงาน ({judgingSubmissions.length})</span>
               </button>
               {user?.role === 'ADMIN' && (
@@ -6700,7 +6954,7 @@ export default function App() {
                         >
                           {judgeRoyalTrophyPublished ? (
                             <>
-                              <Crown className="w-3.5 h-3.5" />
+                              <HonorCrestMark className="w-3.5 h-3.5" />
                               <span>เผยแพร่สู่สาธารณะแล้ว</span>
                             </>
                           ) : (
@@ -7332,7 +7586,7 @@ export default function App() {
                       <option value="ROUND_3">ประกาศผลรางวัลชนะเลิศรอบชิงชนะเลิศ</option>
                     </select>
                     <button type="submit" className="btn-solid-primary" style={{ padding: '8px 14px', fontSize: '0.84rem' }}>
-                      <Megaphone className="w-4 h-4" />
+                      <Send className="w-4 h-4" />
                       <span>เผยแพร่ประกาศผลประจำปี {selectedJudgeYear}</span>
                     </button>
                   </form>
@@ -7381,8 +7635,8 @@ export default function App() {
                     />
                   </div>
                   <button type="submit" className="btn-solid-primary" style={{ padding: '8px 14px', fontSize: '0.84rem' }}>
-                    <Rocket className="w-4 h-4" />
                     <span>สร้างและเปิดใช้งานปีการแข่งขัน พ.ศ. {newYearForm.year}</span>
+                    <EditorialArrowUpRight className="w-4 h-4" />
                   </button>
                 </form>
               </div>

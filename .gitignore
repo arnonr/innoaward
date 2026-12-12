@@ -36,3 +36,4 @@ server/uploads/
 output/
 scripts/promo2570/.build/
 scripts/promo2570/fonts/
+__pycache__/
