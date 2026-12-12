@@ -1,3 +1,7 @@
+import { validateVideoUrl } from './artifactUploadUtils.js';
+
+export { validateVideoUrl };
+
 export const CATEGORY_LABELS_TH = {
   // 2570 Official 5 Innovation Domains
   agri_food: 'ด้านการเกษตรและอุตสาหกรรมอาหาร',
@@ -75,7 +79,7 @@ export const DEFAULT_COMPETITION_LEVELS_2570 = [
     nameTh: 'บุคคลทั่วไป',
     nameEn: 'General Public',
     eligible:
-      'อาจารย์, นักวิจัย, ผู้ประกอบการ, วิสาหกิจเริ่มต้น (Startup) และประชาชนทั่วไป (ส่งเดี่ยวหรือทีม 3–5 คน)',
+      'อาจารย์ นักวิจัย ผู้ประกอบการ สตาร์ทอัป และประชาชนทั่วไป (ส่งเดี่ยวหรือทีม 3–5 คน)',
     trophyTitleTh: HONORARY_TROPHY_TITLE_TH_2570,
     trophyShortTh: HONORARY_TROPHY_SHORT_TH_2570,
     isRoyalTrophy: true,
@@ -91,7 +95,7 @@ export const DEFAULT_COMPETITION_LEVELS_2570 = [
     nameTh: 'อุดมศึกษา',
     nameEn: 'Higher Education',
     eligible:
-      'นิสิต นักศึกษาระดับปริญญาตรี ปริญญาโท และปริญญาเอก ทุกสถาบัน (ส่งเดี่ยวหรือทีม 3–5 คน)',
+      'นิสิตและนักศึกษาระดับปริญญาตรี ปริญญาโท และปริญญาเอก ทุกสถาบัน (ส่งเดี่ยวหรือทีม 3–5 คน)',
     trophyTitleTh: KMUTNB_TROPHY_TITLE_TH_2570,
     trophyShortTh: KMUTNB_TROPHY_SHORT_TH_2570,
     isRoyalTrophy: false,
@@ -107,7 +111,7 @@ export const DEFAULT_COMPETITION_LEVELS_2570 = [
     nameTh: 'ต่ำกว่าอุดมศึกษา (มัธยมศึกษา/อาชีวศึกษา)',
     nameEn: 'Below Higher Education (Secondary / Vocational)',
     eligible:
-      'นักเรียนระดับมัธยมศึกษา และนักเรียน/นักศึกษาสายอาชีวศึกษา (ปวช. / ปวส. หรือเทียบเท่า) ต้องมีอาจารย์ที่ปรึกษารับรองอย่างน้อย 1 ท่าน',
+      'นักเรียนระดับมัธยมศึกษาและสายอาชีวศึกษา (ปวช. ปวส. หรือเทียบเท่า) ต้องมีอาจารย์ที่ปรึกษารับรองอย่างน้อย 1 ท่าน',
     trophyTitleTh: KMUTNB_TROPHY_TITLE_TH_2570,
     trophyShortTh: KMUTNB_TROPHY_SHORT_TH_2570,
     isRoyalTrophy: false,
@@ -120,14 +124,22 @@ export const DEFAULT_COMPETITION_LEVELS_2570 = [
 
 const FALLBACK_DOSSIERS = {
   'KMUTNB-2569-0001': {
+    id: 'sub-2026-01',
     trackingCode: 'KMUTNB-2569-0001',
     submittedAt: '10 เมษายน 2569',
+    awardTier: 'grand_winner',
+    awardNameTh: 'รางวัลชนะเลิศ (ถ้วยพระราชทานฯ)',
+    awardNameEn: 'Grand Prize - Royal Trophy',
+    awardBadgeText: 'รางวัลชนะเลิศ • ถ้วยพระราชทานฯ',
+    prizeDetails:
+      'ได้รับถ้วยพระราชทานจาก สมเด็จพระกนิษฐาธิราชเจ้า กรมสมเด็จพระเทพรัตนราชสุดา ฯ สยามบรมราชกุมารี พร้อมเกียรติบัตร และเงินรางวัล 40,000 บาท',
     teamName: 'OsseBioMix',
     category: 'medical_device',
     categoryNameTh: CATEGORY_LABELS_TH.medical_device,
     educationLevel: 'higher_and_above',
     educationLevelNameTh: LEVEL_LABELS_TH.higher_and_above,
     affiliation: 'คณะวิทยาศาสตร์ประยุกต์ มหาวิทยาลัยเทคโนโลยีพระจอมเกล้าพระนครเหนือ',
+    advisorName: 'คณะวิทยาศาสตร์ประยุกต์ มจพ.',
     titleTh: 'ไทเทเนียมที่พิมพ์ 3 มิติเคลือบด้วยไฮโดรเจลกรดไฮยาลูรอนิกที่มีฤทธิ์ทางชีวภาพสำหรับการประยุกต์ใช้ทางด้านศัลยกรรมกระดูก',
     titleEn: '3D-Printed Titanium Coated with Bioactive Hyaluronic Acid Hydrogel for Orthopedic Applications',
     abstractTh: 'นวัตกรรมวัสดุการแพทย์ขั้นสูง ไทเทเนียมที่ผ่านกระบวนการพิมพ์ 3 มิติร่วมกับการเคลือบไฮโดรเจลกรดไฮยาลูรอนิกที่มีฤทธิ์ทางชีวภาพ ช่วยเร่งการยึดติดของเซลล์กระดูกและลดการอักเสบติดเชื้อสำหรับการผ่าตัดทางศัลยกรรมกระดูก',
@@ -137,8 +149,8 @@ const FALLBACK_DOSSIERS = {
     primaryCoordinator: {
       name: 'หัวหน้าโครงการ OsseBioMix',
       idCard: '1-1001-XXXXX-XX-X',
-      phone: '02-555-2000',
-      email: 'ossebiomix@sci.kmutnb.ac.th'
+      phone: '02-XXX-2000',
+      email: 'o***@sci.kmutnb.ac.th'
     },
     secondaryCoordinator: {
       name: '',
@@ -158,35 +170,43 @@ const FALLBACK_DOSSIERS = {
       imageUrl: '/osbi-poster.jpg',
       presentationUrl: '/docs/KMUTNB_Innovation_Awards_2026_Winners.pdf'
     },
+    videoDuration: '03:54',
     status: 'AWARDED',
     feedback: 'ได้รับรางวัลชนะเลิศประจำปี 2569 พร้อมถ้วยพระราชทาน สมเด็จพระกนิษฐาธิราชเจ้า กรมสมเด็จพระเทพรัตนราชสุดาฯ สยามบรมราชกุมารี'
   },
   'KMUTNB-2569-0002': {
+    id: 'sub-2026-02',
     trackingCode: 'KMUTNB-2569-0002',
     submittedAt: '12 เมษายน 2569',
+    awardTier: 'runner_up_1',
+    awardNameTh: 'รางวัลรองชนะเลิศอันดับ 1',
+    awardNameEn: '1st Runner-Up',
+    awardBadgeText: 'รองชนะเลิศอันดับ 1',
+    prizeDetails: 'ได้รับเกียรติบัตร และเงินรางวัล 30,000 บาท',
     teamName: 'เขาชื่ออะไร',
     category: 'energy_environment',
     categoryNameTh: CATEGORY_LABELS_TH.energy_environment,
     educationLevel: 'higher_and_above',
     educationLevelNameTh: LEVEL_LABELS_TH.higher_and_above,
     affiliation: 'คณะครุศาสตร์อุตสาหกรรม มหาวิทยาลัยเทคโนโลยีพระจอมเกล้าพระนครเหนือ',
+    advisorName: 'อาจารย์ที่ปรึกษา คณะครุศาสตร์อุตสาหกรรม มจพ.',
     titleTh: 'เครื่องควบคุมและบันทึกผลการเชื่อมท่อ HDPE แบบ Butt Fusion',
     titleEn: 'Automatic HDPE Pipe Butt Fusion Welding Controller and Data Logger',
     abstractTh: 'อุปกรณ์ควบคุมและบันทึกข้อมูลการเชื่อมท่อพอลิเอทิลีนความหนาแน่นสูง (HDPE) แบบหลอมชนอัตโนมัติ เพื่อเพิ่มความแม่นยำ มาตรฐานความปลอดภัย และตรวจสอบย้อนกลับของคุณภาพแนวเชื่อมในงานวิศวกรรมระบบท่อ',
     memberDetails: [
-      { orderIndex: 1, fullName: 'ผศ.ดร.วัฒนา แก้วมณี', role: 'หัวหน้าทีม', idCard: '5-1601-XXXXX-XX-X' }
+      { orderIndex: 1, fullName: 'หัวหน้าทีม เขาชื่ออะไร', role: 'หัวหน้าทีม', idCard: '5-1601-XXXXX-XX-X' }
     ],
     primaryCoordinator: {
-      name: 'ผศ.ดร.วัฒนา แก้วมณี',
+      name: 'ผู้ประสานงานโครงการ คณะครุศาสตร์อุตสาหกรรม มจพ.',
       idCard: '5-1601-XXXXX-XX-X',
-      phone: '064-XXX-9888',
-      email: 'w***@fte.kmutnb.ac.th'
+      phone: '02-XXX-2000',
+      email: 'f***@kmutnb.ac.th'
     },
     secondaryCoordinator: {
-      name: 'ผศ.ดร.วัฒนา แก้วมณี',
-      idCard: '5-1601-XXXXX-XX-X',
-      phone: '064-XXX-9888',
-      email: 'w***@gmail.com'
+      name: '',
+      idCard: '',
+      phone: '',
+      email: ''
     },
     rounds: {
       round1: { label: 'รอบคัดเลือกเอกสาร', status: 'PASSED' },
@@ -200,29 +220,37 @@ const FALLBACK_DOSSIERS = {
       imageUrl: '/hdpe-poster.jpg',
       presentationUrl: '/docs/KMUTNB_Innovation_Awards_2026_Winners.pdf'
     },
+    videoDuration: '02:46',
     status: 'AWARDED',
     feedback: 'ผ่านการพิจารณาทั้งรอบประกวดออนไลน์และรอบตัดสิน ได้รับรางวัลรองชนะเลิศอันดับ 1 ประจำปี 2569'
   },
   'KMUTNB-2569-0003': {
+    id: 'sub-2026-03',
     trackingCode: 'KMUTNB-2569-0003',
     submittedAt: '14 เมษายน 2569',
-    teamName: 'Growell',
-    category: 'medical_device',
-    categoryNameTh: CATEGORY_LABELS_TH.medical_device,
+    awardTier: 'runner_up_2',
+    awardNameTh: 'รางวัลรองชนะเลิศอันดับ 2',
+    awardNameEn: '2nd Runner-Up',
+    awardBadgeText: 'รองชนะเลิศอันดับ 2',
+    prizeDetails: 'ได้รับเกียรติบัตร และเงินรางวัล 20,000 บาท',
+    teamName: 'Lucyne Innovia Lab',
+    category: 'food_agriculture',
+    categoryNameTh: CATEGORY_LABELS_TH.food_agriculture,
     educationLevel: 'higher_and_above',
     educationLevelNameTh: LEVEL_LABELS_TH.higher_and_above,
-    affiliation: 'คณะวิศวกรรมศาสตร์ มหาวิทยาลัยเทคโนโลยีพระจอมเกล้าพระนครเหนือ',
-    titleTh: 'นวัตกรรมด้ามจับฝึกการทรงตัวพร้อมระบบเซนเซอร์และปัญญาประดิษฐ์ (Growell)',
-    titleEn: 'Growell: Smart Balance Training Handle with Sensor Array and AI Analytics',
-    abstractTh: 'นวัตกรรมอุปกรณ์ฟื้นฟูสมรรถภาพและการฝึกการทรงตัวอัจฉริยะ ผสานเซนเซอร์ตรวจจับแรงกดและระบบปัญญาประดิษฐ์เพื่อวิเคราะห์สมดุลร่างกายแบบเรียลไทม์สำหรับผู้สูงอายุและผู้ป่วยกายภาพบำบัด',
+    affiliation: 'มหาวิทยาลัยเกษตรศาสตร์',
+    advisorName: 'มหาวิทยาลัยเกษตรศาสตร์',
+    titleTh: 'Growell: สารจับใบชีวภาพเพื่อเพิ่มประสิทธิภาพการใช้สารทางเกษตร',
+    titleEn: 'Growell: Bio-Adjuvant for Agricultural Spraying Efficiency Enhancement',
+    abstractTh: 'นวัตกรรมสารเสริมประสิทธิภาพการฉีดพ่นทางการเกษตร (Bio-adjuvant) จากสารสกัดชีวภาพ ช่วยเพิ่มการกระจายตัว ยึดเกาะ และการดูดซึมสารอาหารบนใบพืช ลดการชะล้างและเป็นมิตรต่อสิ่งแวดล้อม',
     memberDetails: [
-      { orderIndex: 1, fullName: 'หัวหน้าทีม Growell', role: 'หัวหน้าทีม', idCard: '1-1002-XXXXX-XX-X' }
+      { orderIndex: 1, fullName: 'ทีม Lucyne Innovia Lab', role: 'หัวหน้าทีม', idCard: '1-1002-XXXXX-XX-X' }
     ],
     primaryCoordinator: {
-      name: 'หัวหน้าทีม Growell',
+      name: 'ผู้ประสานงานทีม Lucyne Innovia Lab',
       idCard: '1-1002-XXXXX-XX-X',
       phone: '02-XXX-2000',
-      email: 'g***@eng.kmutnb.ac.th'
+      email: 'g***@ku.ac.th'
     },
     secondaryCoordinator: { name: '', idCard: '', phone: '', email: '' },
     rounds: {
@@ -237,66 +265,37 @@ const FALLBACK_DOSSIERS = {
       imageUrl: '/growell-poster.jpg',
       presentationUrl: '/docs/KMUTNB_Innovation_Awards_2026_Winners.pdf'
     },
+    videoDuration: '03:01',
     status: 'AWARDED',
     feedback: 'ผ่านการพิจารณาทั้งรอบประกวดออนไลน์และรอบตัดสิน ได้รับรางวัลรองชนะเลิศอันดับ 2 ประจำปี 2569'
   },
   'KMUTNB-2569-0004': {
+    id: 'sub-2026-04',
     trackingCode: 'KMUTNB-2569-0004',
     submittedAt: '15 เมษายน 2569',
-    teamName: 'C.L.A.R.A',
+    awardTier: 'honorable_mention',
+    awardNameTh: 'รางวัลชมเชย',
+    awardNameEn: 'Honorable Mention',
+    awardBadgeText: 'รางวัลชมเชย',
+    prizeDetails: 'ได้รับเกียรติบัตร และเงินรางวัล 5,000 บาท',
+    teamName: 'ROAD AI',
     category: 'social_economy',
     categoryNameTh: CATEGORY_LABELS_TH.social_economy,
     educationLevel: 'below_higher',
     educationLevelNameTh: 'ระดับต่ำกว่าอุดมศึกษา',
-    affiliation: 'โรงเรียนสาธิตแห่งมหาวิทยาลัยเกษตรศาสตร์ โครงการการศึกษาพหุภาษา ศูนย์วิจัยและพัฒนาการศึกษา',
-    titleTh: 'C.L.A.R.A — ระบบปัญญาประดิษฐ์ช่วยเหลือและวิเคราะห์การเรียนรู้เชิงโต้ตอบอัจฉริยะ',
-    titleEn: 'C.L.A.R.A: Cognitive Learning & Adaptive Response Assistant',
-    abstractTh: 'แพลตฟอร์มผู้ช่วยอัจฉริยะด้านการศึกษาและการเรียนรู้เชิงโต้ตอบ พัฒนาโดยเยาวชนระดับมัธยมศึกษาเพื่อยกระดับการเข้าถึงองค์ความรู้และวิเคราะห์พัฒนาการของผู้เรียนรายบุคคลด้วยเทคโนโลยี AI',
+    affiliation: 'โรงเรียนวารีเชียงใหม่',
+    advisorName: 'โรงเรียนวารีเชียงใหม่',
+    titleTh: 'ระบบกล้องติดยานพาหนะและเว็บแอปพลิเคชัน AI สำหรับวิเคราะห์ความเสียหายและประมาณการค่าซ่อมถนนคอนกรีต',
+    titleEn: 'Vehicle-Mounted AI Vision System and Web Application for Concrete Road Damage Detection and Repair Cost Estimation',
+    abstractTh: 'ระบบตรวจจับและประเมินสภาพความเสียหายของพื้นผิวถนนคอนกรีตแบบอัตโนมัติด้วยกล้องติดยานพาหนะร่วมกับโมเดล Deep Learning พร้อมเว็บแอปพลิเคชันประมาณการงบประมาณค่าซ่อมบำรุงแบบเรียลไทม์',
     memberDetails: [
-      { orderIndex: 1, fullName: 'หัวหน้าทีม C.L.A.R.A', role: 'หัวหน้าทีม', idCard: '1-2001-XXXXX-XX-X' }
+      { orderIndex: 1, fullName: 'ทีม ROAD AI', role: 'หัวหน้าทีม', idCard: '1-5001-XXXXX-XX-X' }
     ],
     primaryCoordinator: {
-      name: 'ผู้ประสานงานทีม C.L.A.R.A',
-      idCard: '1-2001-XXXXX-XX-X',
-      phone: '038-XXX-200',
-      email: 'c***@kus.ac.th'
-    },
-    secondaryCoordinator: { name: '', idCard: '', phone: '', email: '' },
-    rounds: {
-      round1: { label: 'รอบคัดเลือกเอกสาร', status: 'PASSED' },
-      round2: { label: 'รอบการประกวดออนไลน์', status: 'PASSED' },
-      round3: { label: 'รอบตัดสิน', status: 'PASSED', result: 'รางวัลชมเชย' }
-    },
-    artifacts: {
-      proposalPdfUrl: '/docs/KMUTNB_Innovation_Awards_2027_Announcement.pdf',
-      videoUrl: '/clara.mp4',
-      posterUrl: '/clara-poster.jpg',
-      imageUrl: '/clara-poster.jpg',
-      presentationUrl: '/docs/KMUTNB_Innovation_Awards_2026_Winners.pdf'
-    },
-    status: 'AWARDED',
-    feedback: 'ผ่านการพิจารณาทั้งรอบประกวดออนไลน์และรอบตัดสิน ได้รับรางวัลชมเชย ประจำปี 2569'
-  },
-  'KMUTNB-2569-0005': {
-    trackingCode: 'KMUTNB-2569-0005',
-    submittedAt: '16 เมษายน 2569',
-    teamName: 'PIONEER V',
-    category: 'social_economy',
-    categoryNameTh: CATEGORY_LABELS_TH.social_economy,
-    educationLevel: 'below_higher',
-    educationLevelNameTh: 'ระดับต่ำกว่าอุดมศึกษา',
-    affiliation: 'โรงเรียนวิทยาศาสตร์จุฬาภรณราชวิทยาลัย ปทุมธานี',
-    titleTh: 'ระบบตรวจจับความผิดปกติของถนนแบบเรียลไทม์ด้วยเทคโนโลยีปัญญาประดิษฐ์และการสร้างแผนที่อัจฉริยะ',
-    titleEn: 'Real-Time Road Anomaly Detection and Smart Mapping System Using AI',
-    abstractTh: 'ระบบตรวจจับหลุมบ่อและความชำรุดของพื้นผิวจราจรแบบเรียลไทม์ด้วยคอมพิวเตอร์วิทัศน์ (Computer Vision) เชื่อมต่อพิกัดแผนที่อัจฉริยะเพื่อแจ้งเตือนหน่วยงานซ่อมบำรุงและเพิ่มความปลอดภัยบนท้องถนน',
-    memberDetails: [
-      { orderIndex: 1, fullName: 'หัวหน้าทีม PIONEER V', role: 'หัวหน้าทีม', idCard: '1-1301-XXXXX-XX-X' }
-    ],
-    primaryCoordinator: {
-      name: 'ผู้ประสานงานทีม PIONEER V',
-      idCard: '1-1301-XXXXX-XX-X',
-      phone: '02-XXX-8288',
-      email: 'p***@pccpt.ac.th'
+      name: 'ผู้ประสานงานทีม ROAD AI',
+      idCard: '1-5001-XXXXX-XX-X',
+      phone: '053-XXX-200',
+      email: 'r***@varee.ac.th'
     },
     secondaryCoordinator: { name: '', idCard: '', phone: '', email: '' },
     rounds: {
@@ -311,26 +310,34 @@ const FALLBACK_DOSSIERS = {
       imageUrl: '/road-ai-poster.jpg',
       presentationUrl: '/docs/KMUTNB_Innovation_Awards_2026_Winners.pdf'
     },
+    videoDuration: '02:48',
     status: 'AWARDED',
     feedback: 'ผ่านการพิจารณาทั้งรอบประกวดออนไลน์และรอบตัดสิน ได้รับรางวัลชมเชย ประจำปี 2569'
   },
-  'KMUTNB-2569-0006': {
-    trackingCode: 'KMUTNB-2569-0006',
-    submittedAt: '17 เมษายน 2569',
+  'KMUTNB-2569-0005': {
+    id: 'sub-2026-05',
+    trackingCode: 'KMUTNB-2569-0005',
+    submittedAt: '15 เมษายน 2569',
+    awardTier: 'honorable_mention',
+    awardNameTh: 'รางวัลชมเชย',
+    awardNameEn: 'Honorable Mention',
+    awardBadgeText: 'รางวัลชมเชย',
+    prizeDetails: 'ได้รับเกียรติบัตร และเงินรางวัล 5,000 บาท',
     teamName: 'GeoWeld',
     category: 'material',
     categoryNameTh: CATEGORY_LABELS_TH.material,
     educationLevel: 'higher_and_above',
     educationLevelNameTh: LEVEL_LABELS_TH.higher_and_above,
     affiliation: 'วิทยาลัยเทคโนโลยีอุตสาหกรรม มหาวิทยาลัยเทคโนโลยีพระจอมเกล้าพระนครเหนือ',
-    titleTh: 'ชุดหัวเชื่อมและอุปกรณ์จับยึดสำหรับการเชื่อมแผ่นธรณีสังเคราะห์ (Geomembrane)',
-    titleEn: 'Specialized Welding Nozzle and Clamping Fixture for Geomembrane Liners',
-    abstractTh: 'นวัตกรรมชุดหัวเชื่อมความร้อนและอุปกรณ์จับยึดแผ่นธรณีสังเคราะห์ (Geomembrane) ที่ออกแบบตามหลักวิศวกรรมวัสดุศาสตร์ ช่วยให้รอยเชื่อมสม่ำเสมอ ลดการรั่วซึมในบ่อกักเก็บน้ำและงานวิศวกรรมสิ่งแวดล้อม',
+    advisorName: 'วิทยาลัยเทคโนโลยีอุตสาหกรรม มจพ.',
+    titleTh: 'แผ่นรองหลังแนวเชื่อมจีโอโพลิเมอร์ทนความร้อนสูงจากวัสดุเหลือทิ้งอุตสาหกรรม',
+    titleEn: 'High-Temperature Resistant Geopolymer Backing Ceramic for Welding from Industrial By-products',
+    abstractTh: 'นวัตกรรมแผ่นรองหลังแนวเชื่อมทนความร้อนสูงที่พัฒนาจากเถ้าลอยและกากของเสียอุตสาหกรรมด้วยกระบวนการจีโอโพลิเมอร์ ช่วยลดต้นทุนการนำเข้าวัสดุทนไฟจากต่างประเทศ และส่งเสริมเศรษฐกิจหมุนเวียน (Circular Economy)',
     memberDetails: [
-      { orderIndex: 1, fullName: 'หัวหน้าทีม GeoWeld', role: 'หัวหน้าทีม', idCard: '1-1005-XXXXX-XX-X' }
+      { orderIndex: 1, fullName: 'ทีม GeoWeld', role: 'หัวหน้าทีม', idCard: '1-1005-XXXXX-XX-X' }
     ],
     primaryCoordinator: {
-      name: 'หัวหน้าทีม GeoWeld',
+      name: 'ผู้ประสานงานทีม GeoWeld',
       idCard: '1-1005-XXXXX-XX-X',
       phone: '02-XXX-2000',
       email: 'g***@cit.kmutnb.ac.th'
@@ -348,10 +355,82 @@ const FALLBACK_DOSSIERS = {
       imageUrl: '/geoweld-poster.jpg',
       presentationUrl: '/docs/KMUTNB_Innovation_Awards_2026_Winners.pdf'
     },
+    videoDuration: '02:56',
+    status: 'AWARDED',
+    feedback: 'ผ่านการพิจารณาทั้งรอบประกวดออนไลน์และรอบตัดสิน ได้รับรางวัลชมเชย ประจำปี 2569'
+  },
+  'KMUTNB-2569-0006': {
+    id: 'sub-2026-06',
+    trackingCode: 'KMUTNB-2569-0006',
+    submittedAt: '15 เมษายน 2569',
+    awardTier: 'honorable_mention',
+    awardNameTh: 'รางวัลชมเชย',
+    awardNameEn: 'Honorable Mention',
+    awardBadgeText: 'รางวัลชมเชย',
+    prizeDetails: 'ได้รับเกียรติบัตร และเงินรางวัล 5,000 บาท',
+    teamName: 'CLARA',
+    category: 'medical_device',
+    categoryNameTh: CATEGORY_LABELS_TH.medical_device,
+    educationLevel: 'below_higher',
+    educationLevelNameTh: 'ระดับต่ำกว่าอุดมศึกษา',
+    affiliation: 'โรงเรียนปรินส์รอยแยลส์วิทยาลัย',
+    advisorName: 'โรงเรียนปรินส์รอยแยลส์วิทยาลัย',
+    titleTh: 'ระบบการตรวจคัดกรองโรคมะเร็งตับผ่านการวิเคราะห์สารประกอบอินทรีย์ระเหยง่ายในลมหายใจด้วยระบบปัญญาประดิษฐ์',
+    titleEn: 'AI-Powered Non-Invasive Liver Cancer Screening System via Breath Volatile Organic Compounds (VOCs) Analysis',
+    abstractTh: 'เครื่องตรวจคัดกรองความเสี่ยงโรคมะเร็งตับเบื้องต้นแบบไม่เจ็บตัว (Non-invasive) โดยการตรวจจับและวิเคราะห์รูปแบบของสารประกอบอินทรีย์ระเหยง่าย (VOCs) ในลมหายใจด้วยเซนเซอร์และอัลกอริทึม AI ที่แม่นยำสูง',
+    memberDetails: [
+      { orderIndex: 1, fullName: 'ทีม CLARA', role: 'หัวหน้าทีม', idCard: '1-5002-XXXXX-XX-X' }
+    ],
+    primaryCoordinator: {
+      name: 'ผู้ประสานงานทีม CLARA',
+      idCard: '1-5002-XXXXX-XX-X',
+      phone: '053-XXX-200',
+      email: 'c***@prc.ac.th'
+    },
+    secondaryCoordinator: { name: '', idCard: '', phone: '', email: '' },
+    rounds: {
+      round1: { label: 'รอบคัดเลือกเอกสาร', status: 'PASSED' },
+      round2: { label: 'รอบการประกวดออนไลน์', status: 'PASSED' },
+      round3: { label: 'รอบตัดสิน', status: 'PASSED', result: 'รางวัลชมเชย' }
+    },
+    artifacts: {
+      proposalPdfUrl: '/docs/KMUTNB_Innovation_Awards_2027_Announcement.pdf',
+      videoUrl: '/clara.mp4',
+      posterUrl: '/clara-poster.jpg',
+      imageUrl: '/clara-poster.jpg',
+      presentationUrl: '/docs/KMUTNB_Innovation_Awards_2026_Winners.pdf'
+    },
+    videoDuration: '02:59',
     status: 'AWARDED',
     feedback: 'ผ่านการพิจารณาทั้งรอบประกวดออนไลน์และรอบตัดสิน ได้รับรางวัลชมเชย ประจำปี 2569'
   }
 };
+
+export const FALLBACK_WINNERS_2569 = Object.freeze(
+  Object.values(FALLBACK_DOSSIERS).map((d) =>
+    Object.freeze({
+      id: d.id,
+      trackingCode: d.trackingCode,
+      year: 2569,
+      awardTier: d.awardTier,
+      awardNameTh: d.awardNameTh,
+      awardNameEn: d.awardNameEn,
+      awardBadgeText: d.awardBadgeText,
+      prizeDetails: d.prizeDetails,
+      titleTh: d.titleTh,
+      titleEn: d.titleEn,
+      category: d.category,
+      educationLevel: d.educationLevel,
+      teamName: d.teamName,
+      institution: d.affiliation,
+      advisorName: d.advisorName,
+      abstractTh: d.abstractTh,
+      coverImage: d.artifacts.imageUrl,
+      videoUrl: d.artifacts.videoUrl,
+      videoDuration: d.videoDuration
+    })
+  )
+);
 
 export const MAX_PROJECTS_PER_ACCOUNT = 2;
 
@@ -393,6 +472,7 @@ export function createInitialSubmissionForm() {
     id: '',
     trackingCode: '',
     status: 'DRAFT',
+    round1Status: 'PENDING',
     titleTh: '',
     titleEn: '',
     category: 'agri_food',
@@ -440,23 +520,26 @@ export function validateSubmissionStep(form, step, isDraft = false, options = {}
 
   if (isDraft) {
     if (!String(form?.titleTh || '').trim()) {
-      return 'กรุณาระบุชื่อผลงาน (ภาษาไทย) เป็นอย่างน้อยเพื่อบันทึกแบบร่าง';
+      return 'กรุณาระบุชื่อผลงานภาษาไทยอย่างน้อย 1 รายการ เพื่อบันทึกแบบร่าง';
     }
     return '';
   }
 
   if (!step || step === 1) {
     if (!String(form?.titleTh || '').trim()) {
-      return 'กรุณาระบุชื่อผลงานสิ่งประดิษฐ์/นวัตกรรม (ภาษาไทย)';
+      return 'กรุณาระบุชื่อผลงานสิ่งประดิษฐ์หรือนวัตกรรม (ภาษาไทย)';
     }
     if (!String(form?.teamName || '').trim()) {
       return 'กรุณาระบุชื่อทีม';
     }
     if (!String(form?.affiliation || '').trim()) {
-      return 'กรุณาระบุสังกัด (คณะ / โรงเรียน / สถาบัน / หน่วยงาน)';
+      return 'กรุณาระบุสังกัด (คณะ โรงเรียน สถาบัน หรือหน่วยงาน)';
+    }
+    if (form?.educationLevel === 'below_higher' && !String(form?.advisorName || '').trim()) {
+      return 'ประเภทต่ำกว่าอุดมศึกษา (มัธยมศึกษาหรืออาชีวศึกษา) กรุณาระบุชื่ออาจารย์ที่ปรึกษาอย่างน้อย 1 ท่าน';
     }
     if (!String(form?.abstractTh || '').trim()) {
-      return 'กรุณากรอกรายละเอียดผลงาน / บทคัดย่อ';
+      return 'กรุณากรอกรายละเอียดผลงานและบทคัดย่อ';
     }
   }
 
@@ -482,16 +565,17 @@ export function validateSubmissionStep(form, step, isDraft = false, options = {}
   if (!step || step === 3) {
     const proposal = String(form?.proposalPdfUrl || form?.documentUrl || '').trim();
     if (!proposal) {
-      return 'กรุณาระบุลิงก์ไฟล์ PDF แบบฟอร์มเสนอผลงานประกวดสิ่งประดิษฐ์และนวัตกรรม';
+      return 'กรุณาอัปโหลดไฟล์ PDF แบบเสนอโครงการ';
     }
-    if (!String(form?.videoUrl || '').trim()) {
-      return 'กรุณาระบุลิงก์คลิป VDO นำเสนอผลงาน';
+    const videoCheck = validateVideoUrl(form?.videoUrl, { required: true });
+    if (!videoCheck.valid) {
+      return videoCheck.error;
     }
     if (!String(form?.coverImage || '').trim()) {
-      return 'กรุณาระบุลิงก์รูปภาพผลงาน (Image) หรือเลือกภาพตัวอย่าง';
+      return 'กรุณาอัปโหลดรูปภาพผลงานหรือชิ้นงานต้นแบบ';
     }
     if (requiresPrototype && form?.hasPrototypeConfirmed !== true) {
-      return 'กรุณายืนยันว่าผลงานมีชิ้นงานต้นแบบ (Prototype) ขั้นต่ำตามเกณฑ์การแข่งขัน (ไม่รับพิจารณาผลงานที่เป็นเพียงแนวคิด)';
+      return 'กรุณายืนยันว่าผลงานมีชิ้นงานต้นแบบ (Prototype) ขั้นต่ำตามกติกา ไม่รับพิจารณาผลงานที่เป็นเพียงแนวคิด';
     }
   }
 
@@ -616,6 +700,7 @@ export function hydrateSubmissionFormFromServer(record) {
     id: String(record.id || ''),
     trackingCode: String(record.trackingCode || ''),
     status: String(record.status || 'SUBMITTED'),
+    round1Status: String(record.round1Status || record.rounds?.round1?.status || 'PENDING'),
     titleTh: String(record.titleTh || ''),
     titleEn: String(record.titleEn || ''),
     category: categoryCode,
@@ -773,7 +858,7 @@ export function normalizeStatusDossier(raw) {
       status: merged.round1Status || (merged.status === 'AWARDED' ? 'PASSED' : 'PENDING')
     },
     round2: {
-      label: 'รอบการประกวดออนไลน์',
+      label: 'รอบนำเสนอผลงานออนไลน์',
       status: merged.round2Status || (merged.status === 'AWARDED' ? 'PASSED' : 'PENDING')
     },
     round3: {
@@ -829,7 +914,7 @@ export function normalizeStatusDossier(raw) {
     rounds,
     artifacts,
     status: merged.status || 'SUBMITTED',
-    feedback: merged.feedback || 'เอกสารข้อเสนอโครงการได้รับการบันทึกในระบบเรียบร้อยแล้ว อยู่ระหว่างการพิจารณาจากคณะกรรมการ'
+    feedback: merged.feedback || 'ระบบบันทึกข้อเสนอโครงการเรียบร้อยแล้ว อยู่ระหว่างรอคณะกรรมการพิจารณา'
   };
 }
 
@@ -848,7 +933,7 @@ export const DEFAULT_RUBRIC_CRITERIA = [
   },
   {
     id: 'impact',
-    titleTh: 'การนำไปใช้งานจริงและผลกระทบที่วัดผลได้',
+    titleTh: 'การนำไปใช้งานจริงและผลลัพธ์ที่วัดผลได้',
     titleEn: 'Practical Application & Measurable Impact',
     weight: 20
   },
@@ -889,7 +974,7 @@ export function calculateWeightedRubricScore(scores = {}, criteria = DEFAULT_RUB
 
 export function validateRubricWeights(criteria = []) {
   if (!Array.isArray(criteria) || criteria.length === 0) {
-    return 'กรุณาระบุหัวข้อเกณฑ์การให้คะแนนอย่างน้อย 1 ข้อ';
+    return 'กรุณาระบุเกณฑ์การให้คะแนนอย่างน้อย 1 ข้อ';
   }
   let sum = 0;
   for (let i = 0; i < criteria.length; i++) {
@@ -904,7 +989,7 @@ export function validateRubricWeights(criteria = []) {
     sum += w;
   }
   if (Math.round(sum * 100) / 100 !== 100) {
-    return `ผลรวมค่าน้ำหนักของทุกเกณฑ์ต้องเท่ากับ 100% พอดี (ปัจจุบันรวมได้ ${sum}%)`;
+    return `ผลรวมค่าน้ำหนักทุกเกณฑ์ต้องเท่ากับ 100% พอดี (ปัจจุบันรวมได้ ${sum}%)`;
   }
   return '';
 }

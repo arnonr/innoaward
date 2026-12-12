@@ -9,6 +9,7 @@ import {
   resolveServerUploadUrl,
   detectArtifactPreviewKind,
   extractArtifactDisplayName,
+  validateVideoUrl,
 } from './artifactUploadUtils.js';
 
 test('ARTIFACT_SLOT_CONFIG defines all 5 competition artifact slots with extensions and maxSizeBytes', () => {
@@ -90,10 +91,62 @@ test('detectArtifactPreviewKind and extractArtifactDisplayName identify file typ
   );
 });
 
-test('ArtifactUploadField.jsx uses useDropzone from react-dropzone and XMLHttpRequest upload progress', () => {
+test('ArtifactUploadField.jsx uses useDropzone from react-dropzone, XMLHttpRequest upload progress, 2-mode video input, and student-friendly Editorial copy', () => {
   const compPath = path.resolve(import.meta.dirname, './ArtifactUploadField.jsx');
   const code = fs.readFileSync(compPath, 'utf8');
   assert.match(code, /useDropzone/);
   assert.match(code, /XMLHttpRequest/);
   assert.match(code, /\/uploads\/artifact/);
+  assert.match(code, /อัปโหลดไฟล์วิดีโอ/);
+  assert.match(code, /วางลิงก์/);
+  assert.match(code, /validateVideoUrl/);
+  assert.match(code, /artifact-mode-tabs/);
+  assert.match(code, /artifact-mode-tab/);
+  assert.match(code, /btn-outline-editorial/);
+  assert.match(code, /artifact-upload-error/);
+  assert.doesNotMatch(code, /Nginx|413 Payload Too Large|รีสตาร์ทเซิร์ฟเวอร์ Backend|btn-outline-cyan|--emerald-|#FDA4AF/);
+});
+
+test('validateVideoUrl accepts empty (unless required), safe upload paths, and http/https URLs while rejecting dangerous schemes', () => {
+  assert.deepEqual(validateVideoUrl(''), { valid: true, normalized: '', error: '' });
+  assert.deepEqual(validateVideoUrl('   '), { valid: true, normalized: '', error: '' });
+
+  const reqEmpty = validateVideoUrl('', { required: true });
+  assert.equal(reqEmpty.valid, false);
+  assert.ok(reqEmpty.error.length > 0);
+
+  assert.deepEqual(validateVideoUrl('/api/uploads/files/2570/video/demo.mp4'), {
+    valid: true,
+    normalized: '/api/uploads/files/2570/video/demo.mp4',
+    error: '',
+  });
+  assert.deepEqual(validateVideoUrl('/uploads/demo.mp4'), {
+    valid: true,
+    normalized: '/uploads/demo.mp4',
+    error: '',
+  });
+  assert.deepEqual(validateVideoUrl('https://youtube.com/watch?v=abc'), {
+    valid: true,
+    normalized: 'https://youtube.com/watch?v=abc',
+    error: '',
+  });
+  assert.deepEqual(validateVideoUrl('http://example.com/demo.mp4'), {
+    valid: true,
+    normalized: 'http://example.com/demo.mp4',
+    error: '',
+  });
+
+  for (const bad of [
+    'javascript:alert(1)',
+    'data:text/html,hi',
+    'vbscript:msgbox(1)',
+    'file:///etc/passwd',
+    '//evil.com/video.mp4',
+    '/api/uploads/../secret.mp4',
+    'not-a-url',
+  ]) {
+    const res = validateVideoUrl(bad);
+    assert.equal(res.valid, false, `Expected invalid for ${bad}`);
+    assert.match(res.error, /ลิงก์วิดีโอไม่ถูกต้อง/);
+  }
 });

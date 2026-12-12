@@ -20,13 +20,15 @@ import {
   DEFAULT_COMPETITION_LEVELS_2570,
   KMUTNB_TROPHY_SHORT_TH_2570,
   CATEGORY_LABELS_TH,
-  LEVEL_LABELS_TH
+  LEVEL_LABELS_TH,
+  FALLBACK_WINNERS_2569,
+  validateVideoUrl
 } from './submissionDossierUtils.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 test('formatCitizenIdInput formats 13 Thai digits as X-XXXX-XXXXX-XX-X and preserves passport strings', () => {
-  assert.equal(formatCitizenIdInput('5160100029582'), '5-1601-00029-58-2');
+  assert.equal(formatCitizenIdInput('1100100234567'), '1-1001-00234-56-7');
   assert.equal(formatCitizenIdInput('AA1234567'), 'AA1234567');
 });
 
@@ -37,12 +39,12 @@ test('validateSubmissionStep requires Proposal PDF, Video, and Image on final su
     teamName: 'เขาชื่ออะไร',
     affiliation: 'คณะครุศาสตร์อุตสาหกรรม มจพ.',
     abstractTh: 'รายละเอียดผลงานครบถ้วน',
-    members: [{ fullName: 'ผศ.ดร.วัฒนา แก้วมณี', role: 'หัวหน้าทีม', idCard: '5-1601-00029-58-2' }],
+    members: [{ fullName: 'อ.สมมติ นวัตกรรม', role: 'หัวหน้าทีม', idCard: '5-1601-00000-00-1' }],
     primaryCoordinator: {
-      name: 'ผศ.ดร.วัฒนา แก้วมณี',
-      idCard: '5-1601-00029-58-2',
-      phone: '064-274-9888',
-      email: 'wattana.k@fte.kmutnb.ac.th'
+      name: 'อ.สมมติ นวัตกรรม',
+      idCard: '5-1601-00000-00-1',
+      phone: '02-555-2000',
+      email: 'fte-contact@kmutnb.ac.th'
     },
     proposalPdfUrl: 'https://drive.google.com/proposal.pdf',
     videoUrl: 'https://youtube.com/watch?v=123',
@@ -57,21 +59,38 @@ test('validateSubmissionStep requires Proposal PDF, Video, and Image on final su
   const payload = buildSubmissionApiPayload(form, false);
   assert.equal(payload.isDraft, false);
   assert.equal(payload.members.length, 1);
-  assert.equal(payload.primaryCoordinator.email, 'wattana.k@fte.kmutnb.ac.th');
+  assert.equal(payload.primaryCoordinator.email, 'fte-contact@kmutnb.ac.th');
 });
 
 test('normalizeStatusDossier produces complete 3-round, coordinator, member, and 5-artifact structure for KMUTNB-2569-0001..0006 fallback', () => {
-  const dossier = normalizeStatusDossier({ trackingCode: 'KMUTNB-2569-0002' });
-  assert.equal(dossier.teamName, 'เขาชื่ออะไร');
-  assert.equal(dossier.rounds.round1.status, 'PASSED');
-  assert.equal(dossier.rounds.round2.status, 'PASSED');
-  assert.equal(dossier.rounds.round3.status, 'PASSED');
-  assert.equal(dossier.rounds.round3.result, 'รางวัลรองชนะเลิศอันดับ 1');
-  assert.equal(dossier.primaryCoordinator.name, 'ผศ.ดร.วัฒนา แก้วมณี');
-  assert.equal(dossier.primaryCoordinator.idCard, '5-1601-XXXXX-XX-X');
+  const dossier2 = normalizeStatusDossier({ trackingCode: 'KMUTNB-2569-0002' });
+  assert.equal(dossier2.teamName, 'เขาชื่ออะไร');
+  assert.equal(dossier2.rounds.round1.status, 'PASSED');
+  assert.equal(dossier2.rounds.round2.status, 'PASSED');
+  assert.equal(dossier2.rounds.round3.status, 'PASSED');
+  assert.equal(dossier2.rounds.round3.result, 'รางวัลรองชนะเลิศอันดับ 1');
+  assert.equal(dossier2.primaryCoordinator.name, 'ผู้ประสานงานโครงการ คณะครุศาสตร์อุตสาหกรรม มจพ.');
+  assert.equal(dossier2.primaryCoordinator.idCard, '5-1601-XXXXX-XX-X');
+
+  const dossier3 = normalizeStatusDossier({ trackingCode: 'KMUTNB-2569-0003' });
+  assert.equal(dossier3.teamName, 'Lucyne Innovia Lab');
+  assert.equal(dossier3.category, 'food_agriculture');
+  assert.equal(dossier3.artifacts.imageUrl, '/growell-poster.jpg');
+
+  const dossier4 = normalizeStatusDossier({ trackingCode: 'KMUTNB-2569-0004' });
+  assert.equal(dossier4.teamName, 'ROAD AI');
+  assert.equal(dossier4.category, 'social_economy');
+  assert.equal(dossier4.educationLevel, 'below_higher');
+
+  const dossier5 = normalizeStatusDossier({ trackingCode: 'KMUTNB-2569-0005' });
+  assert.equal(dossier5.teamName, 'GeoWeld');
+  assert.equal(dossier5.category, 'material');
+  assert.equal(dossier5.educationLevel, 'higher_and_above');
 
   const dossier6 = normalizeStatusDossier({ trackingCode: 'KMUTNB-2569-0006' });
-  assert.equal(dossier6.teamName, 'GeoWeld');
+  assert.equal(dossier6.teamName, 'CLARA');
+  assert.equal(dossier6.category, 'medical_device');
+  assert.equal(dossier6.educationLevel, 'below_higher');
   assert.equal(dossier6.rounds.round3.result, 'รางวัลชมเชย');
 });
 
@@ -595,6 +614,90 @@ test('App.jsx isolates public active-year config from Judge/Admin selectedJudgeY
 
   // Minor #6: Year rollover copy mentions competition tiers & trophies
   assert.match(appSrc, /ประเภทการแข่งขันและถ้วยรางวัล/);
+});
+
+test('FALLBACK_WINNERS_2569 matches KMUTNB-2569-0001..0006 dossiers 1:1 without PII or plaques, and round1Status is hydrated', () => {
+  assert.equal(Array.isArray(FALLBACK_WINNERS_2569), true);
+  assert.equal(Object.isFrozen(FALLBACK_WINNERS_2569), true);
+  assert.equal(FALLBACK_WINNERS_2569.length, 6);
+
+  const expectedCodes = [
+    'KMUTNB-2569-0001',
+    'KMUTNB-2569-0002',
+    'KMUTNB-2569-0003',
+    'KMUTNB-2569-0004',
+    'KMUTNB-2569-0005',
+    'KMUTNB-2569-0006',
+  ];
+  assert.deepEqual(
+    FALLBACK_WINNERS_2569.map((w) => w.trackingCode),
+    expectedCodes
+  );
+
+  for (const w of FALLBACK_WINNERS_2569) {
+    const d = normalizeStatusDossier({ trackingCode: w.trackingCode });
+    assert.equal(w.year, 2569);
+    assert.equal(w.teamName, d.teamName);
+    assert.equal(w.titleTh, d.titleTh);
+    assert.equal(w.titleEn, d.titleEn);
+    assert.equal(w.category, d.category);
+    assert.equal(w.educationLevel, d.educationLevel);
+    assert.equal(w.institution, d.affiliation);
+    assert.equal(w.coverImage, d.artifacts.imageUrl);
+    assert.equal(w.videoUrl, d.artifacts.videoUrl);
+    assert.equal(w.abstractTh, d.abstractTh);
+    assert.ok(w.id && w.awardTier && w.awardNameTh && w.awardNameEn && w.awardBadgeText && w.prizeDetails && w.advisorName && w.videoDuration);
+    const serializedDossier = JSON.stringify(d);
+    assert.equal(serializedDossier.includes('โล่'), false);
+    assert.doesNotMatch(serializedDossier, /วัฒนา|5160100029582|5-1601-00029|064-274|wattana/);
+  }
+
+  const serializedWinners = JSON.stringify(FALLBACK_WINNERS_2569);
+  assert.equal(serializedWinners.includes('โล่'), false);
+  assert.doesNotMatch(serializedWinners, /วัฒนา|5160100029582|5-1601-00029|064-274|wattana/);
+
+  assert.equal(createInitialSubmissionForm().round1Status, 'PENDING');
+  assert.equal(hydrateSubmissionFormFromServer({ round1Status: 'PASSED' }).round1Status, 'PASSED');
+  assert.equal(hydrateSubmissionFormFromServer({ rounds: { round1: { status: 'PASSED' } } }).round1Status, 'PASSED');
+});
+
+test('validateSubmissionStep requires advisorName for below_higher final submit and validates videoUrl schemes', () => {
+  assert.equal(typeof validateVideoUrl, 'function');
+
+  const belowHigherMissingAdvisor = {
+    ...createInitialSubmissionForm(),
+    educationLevel: 'below_higher',
+    titleTh: 'นวัตกรรมโรงเรียนตัวอย่าง',
+    teamName: 'ทีมเยาวชน',
+    affiliation: 'โรงเรียนสาธิตตัวอย่าง',
+    advisorName: '',
+    abstractTh: 'รายละเอียดผลงานครบถ้วน',
+    members: [{ fullName: 'นักเรียน ตัวอย่าง', role: 'หัวหน้าทีม', idCard: '1-1001-00001-00-1' }],
+    primaryCoordinator: {
+      name: 'นักเรียน ตัวอย่าง',
+      idCard: '1-1001-00001-00-1',
+      phone: '02-555-2000',
+      email: 'student@example.ac.th',
+    },
+    proposalPdfUrl: 'https://drive.google.com/proposal.pdf',
+    videoUrl: 'https://youtube.com/watch?v=demo',
+    coverImage: '/domain-engineering.jpg',
+    hasPrototypeConfirmed: true,
+  };
+
+  assert.match(validateSubmissionStep(belowHigherMissingAdvisor, 1, false), /อาจารย์ที่ปรึกษา/);
+  assert.equal(validateSubmissionStep({ ...belowHigherMissingAdvisor, titleTh: 'ร่าง' }, 1, true), '');
+  assert.equal(
+    validateSubmissionStep({ ...belowHigherMissingAdvisor, advisorName: 'ครูสมมติ ที่ปรึกษา' }, 1, false),
+    ''
+  );
+
+  const badVideoForm = {
+    ...belowHigherMissingAdvisor,
+    advisorName: 'ครูสมมติ ที่ปรึกษา',
+    videoUrl: 'javascript:alert(1)',
+  };
+  assert.match(validateSubmissionStep(badVideoForm, 3, false), /ลิงก์วิดีโอไม่ถูกต้อง/);
 });
 
 

@@ -421,4 +421,38 @@ describe("Winners Hall of Fame & Announcements Modules", () => {
       }
     }
   });
+
+  test("GET /api/winners excludes un-published 2570 AWARDED submissions while 2570 is OPEN_FOR_SUBMISSION and excludes KMUTNB-2570-8977", async () => {
+    const resAll = await app.handle(new Request("http://localhost/api/winners"));
+    const jsonAll: any = await resAll.json();
+    expect(jsonAll.data.some((w: any) => w.trackingCode === "KMUTNB-2570-8977")).toBe(false);
+
+    const contestant = await prisma.user.findFirst({ where: { role: Role.CONTESTANT } });
+    const year2570 = await prisma.competitionYear.findUnique({ where: { year: 2570 } });
+    const cat = await prisma.category.findFirst({ where: { code: "agri_food" } });
+    const lvl = await prisma.educationLevel.findFirst({ where: { code: "general_public" } });
+
+    const leakedSub = await prisma.submission.create({
+      data: {
+        trackingCode: `KMUTNB-2570-TEST-${Date.now()}`,
+        userId: contestant!.id,
+        competitionYearId: year2570!.id,
+        categoryId: cat!.id,
+        educationLevelId: lvl!.id,
+        titleTh: "Unpublished 2570 Leak Test",
+        teamName: "LeakTest",
+        abstractTh: "Test",
+        status: "AWARDED",
+      },
+    });
+
+    try {
+      const res2570 = await app.handle(new Request("http://localhost/api/winners?year=2570"));
+      expect(res2570.status).toBe(200);
+      const json2570: any = await res2570.json();
+      expect(json2570.data.some((w: any) => w.id === leakedSub.id)).toBe(false);
+    } finally {
+      await prisma.submission.deleteMany({ where: { id: leakedSub.id } });
+    }
+  });
 });

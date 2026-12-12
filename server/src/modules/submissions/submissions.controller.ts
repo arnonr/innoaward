@@ -11,6 +11,7 @@ import {
   formatDossierResponse,
   maskSubmissionRecordForApi,
   normalizeMembersInput,
+  validateVideoUrl,
 } from './dossier-utils';
 import {
   KMUTNB_TROPHY_SHORT_TH,
@@ -220,6 +221,19 @@ export const submissionsController = new Elysia({ prefix: '/api/submissions' })
         };
       }
 
+      if (
+        !isDraft &&
+        educationLevel.code === 'below_higher' &&
+        !String(payload.advisorName || '').trim()
+      ) {
+        set.status = 400;
+        return {
+          success: false,
+          message:
+            'ประเภทต่ำกว่าอุดมศึกษา (มัธยมศึกษา/อาชีวศึกษา) กรุณาระบุชื่ออาจารย์ที่ปรึกษาอย่างน้อย 1 ท่าน',
+        };
+      }
+
       // 5. Resolve User (only ADMIN may attribute a submission to an arbitrary payload.userId)
       let targetUserId =
         currentUser?.role === Role.ADMIN ? payload.userId || currentUser.id : currentUser?.id;
@@ -254,7 +268,16 @@ export const submissionsController = new Elysia({ prefix: '/api/submissions' })
       const affiliation = payload.affiliation || payload.institution || '';
       const proposalPdfUrl =
         payload.files?.proposalPdfUrl || payload.proposalPdfUrl || payload.documentUrl || '';
-      const videoUrl = payload.files?.videoUrl || payload.videoUrl || '';
+      const rawVideoUrl = payload.files?.videoUrl || payload.videoUrl || '';
+      const videoValidation = validateVideoUrl(rawVideoUrl);
+      if (!videoValidation.valid) {
+        set.status = 400;
+        return {
+          success: false,
+          message: videoValidation.error,
+        };
+      }
+      const videoUrl = videoValidation.normalized;
       const posterUrl = payload.files?.posterUrl || payload.posterUrl || '';
       const coverImage = payload.files?.imageUrl || payload.coverImage || '';
       const presentationUrl = payload.files?.presentationUrl || payload.presentationUrl || '';
@@ -467,6 +490,19 @@ export const submissionsController = new Elysia({ prefix: '/api/submissions' })
         };
       }
 
+      let validatedVideoInput = body.videoUrl;
+      if (body.videoUrl !== undefined && body.videoUrl.trim() !== '') {
+        const videoValidation = validateVideoUrl(body.videoUrl);
+        if (!videoValidation.valid) {
+          set.status = 400;
+          return {
+            success: false,
+            message: videoValidation.error,
+          };
+        }
+        validatedVideoInput = videoValidation.normalized;
+      }
+
       const pickUrl = (val: string | undefined, prev: string | null) =>
         val && val.trim() ? val.trim() : prev || '';
 
@@ -484,7 +520,7 @@ export const submissionsController = new Elysia({ prefix: '/api/submissions' })
         data: {
           proposalPdfUrl: nextProposalPdf,
           documentUrl: nextProposalPdf,
-          videoUrl: pickUrl(body.videoUrl, found.videoUrl),
+          videoUrl: pickUrl(validatedVideoInput, found.videoUrl),
           posterUrl: pickUrl(body.posterUrl, found.posterUrl),
           coverImage: nextImage,
           image: nextImage,

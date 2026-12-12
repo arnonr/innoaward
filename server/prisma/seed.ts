@@ -14,6 +14,7 @@ import {
   CATEGORIES_2569_LEGACY,
   DEFAULT_SHARED_CRITERIA_2570,
 } from '../src/modules/config/competition-defaults';
+import { DEFAULT_RUBRIC_CONFIG } from '../src/modules/judging/rubric-utils';
 
 const prisma = new PrismaClient();
 
@@ -150,7 +151,7 @@ async function main() {
       yearAd: 2027,
       titleTh: 'โครงการประกวดสิ่งประดิษฐ์ และนวัตกรรมพระจอมเกล้าพระนครเหนือ ประจำปี 2570',
       titleEn: 'KMUTNB Innovation Awards 2027',
-      themeTh: 'นวัตกรรมขับเคลื่อนเศรษฐกิจและสังคมที่ยั่งยืน (Innovations for Sustainable Economy & Society)',
+      themeTh: 'นวัตกรรมขับเคลื่อนเศรษฐกิจและสังคมที่ยั่งยืน',
       submissionStart: new Date('2026-11-01T00:00:00+07:00'),
       submissionEnd: new Date('2027-02-28T23:59:59+07:00'),
       announcementDate: new Date('2027-05-15T09:00:00+07:00'),
@@ -158,6 +159,7 @@ async function main() {
       isCurrent: true,
       royalTrophyPublished: false,
       status: CompetitionStatus.OPEN_FOR_SUBMISSION,
+      rubricConfig: DEFAULT_RUBRIC_CONFIG as any,
       sharedCriteriaConfig: DEFAULT_SHARED_CRITERIA_2570 as any,
     },
     {
@@ -497,16 +499,16 @@ async function main() {
       titleEn: 'Automatic HDPE Pipe Butt Fusion Welding Controller and Data Logger',
       teamName: 'เขาชื่ออะไร',
       institution: 'คณะครุศาสตร์อุตสาหกรรม มหาวิทยาลัยเทคโนโลยีพระจอมเกล้าพระนครเหนือ',
-      advisorName: 'ผศ.ดร.วัฒนา แก้วมณี',
-      members: [{ fullName: 'ผศ.ดร.วัฒนา แก้วมณี', role: 'หัวหน้าทีม', idCard: '5-1601-00029-58-2' }],
-      primaryCoordName: 'ผศ.ดร.วัฒนา แก้วมณี',
-      primaryCoordIdCard: '5-1601-00029-58-2',
-      primaryCoordPhone: '064-274-9888',
-      primaryCoordEmail: 'wattana.k@fte.kmutnb.ac.th',
-      secondaryCoordName: 'ผศ.ดร.วัฒนา แก้วมณี',
-      secondaryCoordIdCard: '5-1601-00029-58-2',
-      secondaryCoordPhone: '064-274-9888',
-      secondaryCoordEmail: 'wattana.kaewmanee@gmail.com',
+      advisorName: 'อาจารย์ที่ปรึกษา คณะครุศาสตร์อุตสาหกรรม มจพ.',
+      members: [{ fullName: 'หัวหน้าทีม เขาชื่ออะไร', role: 'หัวหน้าทีม', idCard: '5-1601-00000-00-0' }],
+      primaryCoordName: 'ผู้ประสานงานโครงการ คณะครุศาสตร์อุตสาหกรรม มจพ.',
+      primaryCoordIdCard: '5-1601-00000-00-0',
+      primaryCoordPhone: '02-555-2000',
+      primaryCoordEmail: 'fte-contact@kmutnb.ac.th',
+      secondaryCoordName: '',
+      secondaryCoordIdCard: '',
+      secondaryCoordPhone: '',
+      secondaryCoordEmail: '',
       abstractTh: 'อุปกรณ์ควบคุมและบันทึกข้อมูลการเชื่อมท่อพอลิเอทิลีนความหนาแน่นสูง (HDPE) แบบหลอมชนอัตโนมัติ เพื่อเพิ่มความแม่นยำ มาตรฐานความปลอดภัย และตรวจสอบย้อนกลับของคุณภาพแนวเชื่อมในงานวิศวกรรมระบบท่อ',
       abstractEn: 'An automated control and logging system for HDPE butt fusion pipe welding to enhance engineering accuracy, safety, and traceability.',
       coverImage: '/hdpe-poster.jpg',
@@ -608,21 +610,33 @@ async function main() {
     },
   ];
 
-  // Remove obsolete tracking codes (2568 migrated to 2569, plus removed 2566/2567 sample entries)
+  // Remove obsolete tracking codes (2568 migrated to 2569, removed 2566/2567/2570 test entries)
   await prisma.submission.deleteMany({
     where: {
-      trackingCode: {
-        in: [
-          'KMUTNB-2568-0001',
-          'KMUTNB-2568-0002',
-          'KMUTNB-2568-0003',
-          'KMUTNB-2568-0004',
-          'KMUTNB-2568-0005',
-          'KMUTNB-2568-0006',
-          'KMUTNB-2567-0001',
-          'KMUTNB-2566-0001',
-        ],
-      },
+      OR: [
+        {
+          trackingCode: {
+            in: [
+              'KMUTNB-2568-0001',
+              'KMUTNB-2568-0002',
+              'KMUTNB-2568-0003',
+              'KMUTNB-2568-0004',
+              'KMUTNB-2568-0005',
+              'KMUTNB-2568-0006',
+              'KMUTNB-2567-0001',
+              'KMUTNB-2566-0001',
+              'KMUTNB-2570-8977',
+            ],
+          },
+        },
+        {
+          competitionYear: {
+            year: 2570,
+            status: { not: CompetitionStatus.COMPLETED },
+          },
+          status: SubmissionStatus.AWARDED,
+        },
+      ],
     },
   });
 

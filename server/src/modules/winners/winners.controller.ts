@@ -1,6 +1,6 @@
 import { Elysia, t } from 'elysia';
 import { prisma } from '../../lib/prisma';
-import { SubmissionStatus } from '@prisma/client';
+import { CompetitionStatus, SubmissionStatus } from '@prisma/client';
 import {
   maskRoyalTrophyText,
   resolvePublicTrophyFields,
@@ -17,12 +17,18 @@ export const winnersController = new Elysia({ prefix: '/api/winners' })
         status: SubmissionStatus.AWARDED,
       };
 
+      const competitionYearWhere: any = {
+        OR: [{ status: CompetitionStatus.COMPLETED }, { year: { lte: 2569 } }],
+      };
+
       if (year && year !== 'all') {
         const yearInt = parseInt(year, 10);
         if (!isNaN(yearInt)) {
-          whereClause.competitionYear = { year: yearInt };
+          competitionYearWhere.year = yearInt;
         }
       }
+
+      whereClause.competitionYear = competitionYearWhere;
 
       if (category && category !== 'all') {
         whereClause.category = {

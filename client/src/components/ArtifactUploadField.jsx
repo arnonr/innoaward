@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect } from 'react';
 import { useDropzone } from 'react-dropzone';
 import {
   FileText,
@@ -8,6 +8,8 @@ import {
   Trash2,
   Plus,
   Layers,
+  Link2,
+  Upload,
 } from 'lucide-react';
 import {
   ARTIFACT_SLOT_CONFIG,
@@ -15,28 +17,51 @@ import {
   formatFileSize,
   detectArtifactPreviewKind,
   extractArtifactDisplayName,
+  validateVideoUrl,
 } from './artifactUploadUtils';
+
+const isExternalHttpUrl = (val) => /^https?:\/\//i.test(String(val || '').trim());
 
 export default function ArtifactUploadField({
   slot = 'proposal',
   id,
   label,
   badgeText,
-  badgeColor = 'var(--emerald-300)',
+  badgeColor = 'var(--kmutnb-vermilion)',
   value = '',
   onChange,
   apiBase = 'http://localhost:3001/api',
   authToken = '',
-  year = '2569',
+  year = '2570',
   disabled = false,
   resolveUrl,
+  allowExternalLink,
   children,
 }) {
   const config = ARTIFACT_SLOT_CONFIG[slot] || ARTIFACT_SLOT_CONFIG.proposal;
+  const supportsLinkMode = allowExternalLink !== undefined ? Boolean(allowExternalLink) : slot === 'video';
+
+  const [inputMode, setInputMode] = useState(() =>
+    supportsLinkMode && isExternalHttpUrl(value) ? 'link' : 'upload'
+  );
+  const [linkDraft, setLinkDraft] = useState(() =>
+    isExternalHttpUrl(value) ? String(value).trim() : ''
+  );
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState(0);
   const [uploadError, setUploadError] = useState('');
   const [uploadedMeta, setUploadedMeta] = useState(null);
+
+  useEffect(() => {
+    const trimmed = String(value || '').trim();
+    if (!supportsLinkMode) return;
+    if (isExternalHttpUrl(trimmed)) {
+      setInputMode('link');
+      setLinkDraft((prev) => (prev === trimmed ? prev : trimmed));
+    } else if (trimmed.startsWith('/api/uploads/') || trimmed.startsWith('/uploads/')) {
+      setInputMode('upload');
+    }
+  }, [supportsLinkMode, value]);
 
   const uploadFileToServer = useCallback(
     async (file) => {
@@ -51,7 +76,7 @@ export default function ArtifactUploadField({
       setProgress(1);
 
       const endpoint = `${String(apiBase).replace(/\/+$/, '')}/uploads/artifact`;
-      const CHUNK_SIZE_BYTES = 2 * 1024 * 1024; // 2 MB per chunk to avoid 502/413/OOM on large videos
+      const CHUNK_SIZE_BYTES = 2 * 1024 * 1024;
 
       const sendFormDataWithXhr = (formData, onChunkProgress) =>
         new Promise((resolve) => {
@@ -102,14 +127,14 @@ export default function ArtifactUploadField({
         setUploading(false);
         setProgress(0);
         if (networkError) {
-          setUploadError('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์อัปโหลดไฟล์ได้ กรุณาลองใหม่อีกครั้ง');
+          setUploadError('เชื่อมต่อระบบอัปโหลดไม่ได้ กรุณาลองใหม่อีกครั้ง');
         } else if (status === 413) {
           setUploadError(
-            'ไฟล์มีขนาดใหญ่เกินกว่าที่เซิร์ฟเวอร์กำหนด (413 Payload Too Large — กรุณาตรวจสอบค่า client_max_body_size ของ Nginx)'
+            'ไฟล์มีขนาดใหญ่เกินกว่าที่ระบบรับได้ในครั้งเดียว กรุณาลดขนาดไฟล์หรือเปลี่ยนไปใช้วิธีวางลิงก์ YouTube / Google Drive แทน'
           );
         } else if (status === 502 || status === 504) {
           setUploadError(
-            `เซิร์ฟเวอร์ตอบกลับขัดข้องระหว่างอัปโหลดไฟล์ขนาดใหญ่ (รหัสสถานะ ${status}) กรุณารีสตาร์ทเซิร์ฟเวอร์ Backend และลองใหม่อีกครั้ง`
+            'ระบบอัปโหลดขัดข้องชั่วคราวระหว่างส่งไฟล์ขนาดใหญ่ กรุณาลองใหม่อีกครั้ง หรือวางลิงก์ YouTube / Google Drive แทน'
           );
         } else {
           setUploadError(
@@ -118,7 +143,6 @@ export default function ArtifactUploadField({
         }
       };
 
-      // Use chunked upload for files > 2 MB (e.g. 2-3 min videos, large PDFs/presentations)
       if (file.size > CHUNK_SIZE_BYTES) {
         const totalChunks = Math.ceil(file.size / CHUNK_SIZE_BYTES);
         const uploadId = `${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
@@ -133,7 +157,7 @@ export default function ArtifactUploadField({
 
           const formData = new FormData();
           formData.append('slot', slot);
-          formData.append('year', String(year || '2569'));
+          formData.append('year', String(year || '2570'));
           formData.append('uploadId', uploadId);
           formData.append('chunkIndex', String(chunkIndex));
           formData.append('totalChunks', String(totalChunks));
@@ -174,10 +198,9 @@ export default function ArtifactUploadField({
         return;
       }
 
-      // Single-shot upload for files <= 2 MB
       const formData = new FormData();
       formData.append('slot', slot);
-      formData.append('year', String(year || '2569'));
+      formData.append('year', String(year || '2570'));
       formData.append('file', file);
 
       const { status, parsed, networkError } = await sendFormDataWithXhr(
@@ -227,6 +250,23 @@ export default function ArtifactUploadField({
     noClick: Boolean(value),
   });
 
+  const handleLinkInputChange = (e) => {
+    const nextRaw = e.target.value;
+    setLinkDraft(nextRaw);
+    const check = validateVideoUrl(nextRaw);
+    if (!check.valid) {
+      setUploadError(check.error);
+      if (onChange && value) {
+        onChange('');
+      }
+      return;
+    }
+    setUploadError('');
+    if (onChange) {
+      onChange(check.normalized);
+    }
+  };
+
   const resolvedUrl = value ? (resolveUrl ? resolveUrl(value) : value) : '';
   const previewKind = detectArtifactPreviewKind(value);
   const displayName =
@@ -238,165 +278,239 @@ export default function ArtifactUploadField({
         <label htmlFor={id} className="form-label">
           {label}{' '}
           {badgeText && (
-            <span style={{ color: badgeColor, fontSize: '0.76rem', fontWeight: 600 }}>
+            <span style={{ color: badgeColor, fontSize: '0.78rem', fontWeight: 600 }}>
               {badgeText}
             </span>
           )}
         </label>
       )}
 
-      <div
-        {...getRootProps()}
-        className={`artifact-dropzone ${isDragActive ? 'drag-active' : ''} ${
-          value ? 'has-file' : ''
-        } ${disabled ? 'is-disabled' : ''}`}
-      >
-        <input {...getInputProps({ id })} />
+      {supportsLinkMode && (
+        <div className="artifact-mode-tabs" role="group" aria-label="รูปแบบการส่งวิดีโอ">
+          <button
+            type="button"
+            disabled={disabled || uploading}
+            aria-pressed={inputMode === 'upload'}
+            onClick={() => {
+              setInputMode('upload');
+              setUploadError('');
+            }}
+            className={`artifact-mode-tab ${inputMode === 'upload' ? 'active' : ''}`}
+          >
+            <Upload className="w-4 h-4" />
+            <span>อัปโหลดไฟล์วิดีโอ (.mp4 / .mov)</span>
+          </button>
+          <button
+            type="button"
+            disabled={disabled || uploading}
+            aria-pressed={inputMode === 'link'}
+            onClick={() => {
+              setInputMode('link');
+              setUploadError('');
+              if (isExternalHttpUrl(value)) {
+                setLinkDraft(String(value).trim());
+              }
+            }}
+            className={`artifact-mode-tab ${inputMode === 'link' ? 'active' : ''}`}
+          >
+            <Link2 className="w-4 h-4" />
+            <span>วางลิงก์วิดีโอ (YouTube / Google Drive)</span>
+          </button>
+        </div>
+      )}
 
-        {!value && !uploading && (
-          <div className="artifact-dropzone-empty">
-            <div className="artifact-dropzone-icon-badge">
-              {slot === 'video' ? (
-                <Film className="w-5 h-5" />
-              ) : slot === 'presentation' ? (
-                <Layers className="w-5 h-5" />
-              ) : (
-                <FileText className="w-5 h-5" />
-              )}
-            </div>
-            <div className="artifact-dropzone-copy">
-              <div className="artifact-dropzone-title">
-                {isDragActive ? 'ปล่อยไฟล์เพื่ออัปโหลดขึ้นเซิร์ฟเวอร์ทันที...' : config.hintTh}
-              </div>
-              <div className="artifact-dropzone-meta">
-                รองรับไฟล์: <strong>{config.extensionsLabel}</strong> • ขนาดสูงสุด{' '}
-                <strong>{config.maxSizeLabel}</strong>
-              </div>
-            </div>
-            <button
-              type="button"
+      {supportsLinkMode && inputMode === 'link' ? (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+            <input
+              id={id}
+              type="url"
+              className="form-input"
               disabled={disabled}
-              onClick={(e) => {
-                e.stopPropagation();
-                open();
-              }}
-              className="btn-outline-cyan"
-              style={{ padding: '7px 14px', fontSize: '0.8rem', minHeight: '38px', flexShrink: 0 }}
-            >
-              <Plus className="w-4 h-4" />
-              <span>เลือกไฟล์จากเครื่อง</span>
-            </button>
-          </div>
-        )}
-
-        {uploading && (
-          <div className="artifact-upload-progress-box" role="status" aria-live="polite">
-            <div className="artifact-upload-progress-header">
-              <span>กำลังอัปโหลด {config.labelTh} เข้าสู่เซิร์ฟเวอร์...</span>
-              <strong>{progress}%</strong>
-            </div>
-            <div className="artifact-upload-progress-track">
-              <div
-                className="artifact-upload-progress-fill"
-                style={{ width: `${progress}%` }}
-              />
-            </div>
-          </div>
-        )}
-
-        {value && !uploading && (
-          <div className="artifact-uploaded-card" onClick={(e) => e.stopPropagation()}>
-            <div className="artifact-uploaded-main">
-              {previewKind === 'image' && (
-                <img
-                  src={resolvedUrl}
-                  alt={displayName}
-                  className="artifact-uploaded-thumb"
-                />
-              )}
-
-              {previewKind === 'video' && (
-                <video
-                  src={resolvedUrl}
-                  controls
-                  preload="metadata"
-                  className="artifact-uploaded-video"
-                />
-              )}
-
-              {previewKind !== 'image' && previewKind !== 'video' && (
-                <div className="artifact-uploaded-doc-badge">
-                  <FileText className="w-5 h-5" />
-                </div>
-              )}
-
-              <div className="artifact-uploaded-info">
-                <div className="artifact-uploaded-filename">
-                  <CheckCircle2
-                    className="w-4 h-4"
-                    style={{ color: 'var(--emerald-400)', flexShrink: 0 }}
-                  />
-                  <span>{displayName}</span>
-                </div>
-                <div className="artifact-uploaded-submeta">
-                  {uploadedMeta?.size ? `${formatFileSize(uploadedMeta.size)} • ` : ''}
-                  <span>อัปโหลดเข้าเซิร์ฟเวอร์เรียบร้อยแล้ว</span>
-                </div>
-              </div>
-            </div>
-
-            <div className="artifact-uploaded-actions">
+              value={linkDraft}
+              onChange={handleLinkInputChange}
+              placeholder="วางลิงก์ https://www.youtube.com/watch?v=... หรือ https://drive.google.com/..."
+              style={{ flex: '1 1 260px' }}
+            />
+            {isExternalHttpUrl(value) && (
               <a
-                href={resolvedUrl}
+                href={value}
                 target="_blank"
                 rel="noreferrer"
-                className="btn-outline-cyan"
-                style={{ padding: '6px 12px', fontSize: '0.76rem', minHeight: '34px', textDecoration: 'none' }}
+                className="btn-outline-editorial"
+                style={{ minHeight: '44px', textDecoration: 'none', flexShrink: 0 }}
               >
-                <ExternalLink className="w-3.5 h-3.5" />
-                <span>เปิดดูไฟล์</span>
+                <ExternalLink className="w-4 h-4" />
+                <span>เปิดดูลิงก์</span>
               </a>
+            )}
+            {(linkDraft || value) && (
               <button
                 type="button"
                 disabled={disabled}
-                onClick={open}
-                className="btn-outline-cyan"
-                style={{ padding: '6px 12px', fontSize: '0.76rem', minHeight: '34px' }}
-              >
-                <span>เปลี่ยนไฟล์</span>
-              </button>
-              <button
-                type="button"
-                disabled={disabled}
-                aria-label={`ลบไฟล์ ${config.labelTh}`}
+                aria-label="ล้างลิงก์วิดีโอ"
                 onClick={() => {
-                  setUploadedMeta(null);
+                  setLinkDraft('');
                   setUploadError('');
                   if (onChange) onChange('');
                 }}
                 className="member-remove-btn"
-                style={{ minWidth: '36px', minHeight: '34px' }}
+                style={{ minWidth: '44px', minHeight: '44px', flexShrink: 0 }}
               >
                 <Trash2 className="w-4 h-4" />
               </button>
-            </div>
+            )}
           </div>
-        )}
-      </div>
+          {isExternalHttpUrl(value) && !uploadError && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.84rem', lineHeight: 1.65, color: '#15803D', fontWeight: 600 }}>
+              <CheckCircle2 className="w-4 h-4" style={{ flexShrink: 0 }} />
+              <span>แนบลิงก์วิดีโอเรียบร้อยแล้ว โปรดตั้งค่าสิทธิ์การเข้าถึงเป็นสาธารณะหรือผู้ที่มีลิงก์</span>
+            </div>
+          )}
+        </div>
+      ) : (
+        <div
+          {...getRootProps()}
+          className={`artifact-dropzone ${isDragActive ? 'drag-active' : ''} ${
+            value ? 'has-file' : ''
+          } ${disabled ? 'is-disabled' : ''}`}
+        >
+          <input {...getInputProps({ id })} />
+
+          {!value && !uploading && (
+            <div className="artifact-dropzone-empty">
+              <div className="artifact-dropzone-icon-badge">
+                {slot === 'video' ? (
+                  <Film className="w-5 h-5" />
+                ) : slot === 'presentation' ? (
+                  <Layers className="w-5 h-5" />
+                ) : (
+                  <FileText className="w-5 h-5" />
+                )}
+              </div>
+              <div className="artifact-dropzone-copy" style={{ lineHeight: 1.65 }}>
+                <div className="artifact-dropzone-title" style={{ lineHeight: 1.65 }}>
+                  {isDragActive ? 'ปล่อยไฟล์เพื่ออัปโหลดได้ทันที' : config.hintTh}
+                </div>
+                <div className="artifact-dropzone-meta" style={{ lineHeight: 1.65 }}>
+                  รองรับไฟล์ <strong>{config.extensionsLabel}</strong> ขนาดไม่เกิน{' '}
+                  <strong>{config.maxSizeLabel}</strong>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  open();
+                }}
+                className="btn-outline-editorial"
+                style={{ padding: '10px 16px', fontSize: '0.84rem', minHeight: '44px', flexShrink: 0 }}
+              >
+                <Plus className="w-4 h-4" />
+                <span>เลือกไฟล์จากเครื่อง</span>
+              </button>
+            </div>
+          )}
+
+          {uploading && (
+            <div className="artifact-upload-progress-box" role="status" aria-live="polite">
+              <div className="artifact-upload-progress-header">
+                <span>กำลังอัปโหลด{config.labelTh}...</span>
+                <strong>{progress}%</strong>
+              </div>
+              <div className="artifact-upload-progress-track">
+                <div
+                  className="artifact-upload-progress-fill"
+                  style={{ width: `${progress}%` }}
+                />
+              </div>
+            </div>
+          )}
+
+          {value && !uploading && (
+            <div className="artifact-uploaded-card" onClick={(e) => e.stopPropagation()}>
+              <div className="artifact-uploaded-main">
+                {previewKind === 'image' && (
+                  <img
+                    src={resolvedUrl}
+                    alt={displayName}
+                    className="artifact-uploaded-thumb"
+                  />
+                )}
+
+                {previewKind === 'video' && (
+                  <video
+                    src={resolvedUrl}
+                    controls
+                    preload="metadata"
+                    className="artifact-uploaded-video"
+                  />
+                )}
+
+                {previewKind !== 'image' && previewKind !== 'video' && (
+                  <div className="artifact-uploaded-doc-badge">
+                    <FileText className="w-5 h-5" />
+                  </div>
+                )}
+
+                <div className="artifact-uploaded-info">
+                  <div className="artifact-uploaded-filename">
+                    <CheckCircle2
+                      className="w-4 h-4"
+                      style={{ color: '#15803D', flexShrink: 0 }}
+                    />
+                    <span>{displayName}</span>
+                  </div>
+                  <div className="artifact-uploaded-submeta" style={{ lineHeight: 1.65 }}>
+                    {uploadedMeta?.size ? `${formatFileSize(uploadedMeta.size)} • ` : ''}
+                    <span>อัปโหลดไฟล์เรียบร้อยแล้ว</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="artifact-uploaded-actions">
+                <a
+                  href={resolvedUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="btn-outline-editorial"
+                  style={{ padding: '8px 12px', fontSize: '0.8rem', minHeight: '44px', textDecoration: 'none' }}
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>เปิดดูไฟล์</span>
+                </a>
+                <button
+                  type="button"
+                  disabled={disabled}
+                  onClick={open}
+                  className="btn-outline-editorial"
+                  style={{ padding: '8px 12px', fontSize: '0.8rem', minHeight: '44px' }}
+                >
+                  <span>เปลี่ยนไฟล์</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={disabled}
+                  aria-label={`ลบไฟล์ ${config.labelTh}`}
+                  onClick={() => {
+                    setUploadedMeta(null);
+                    setUploadError('');
+                    if (onChange) onChange('');
+                  }}
+                  className="member-remove-btn"
+                  style={{ minWidth: '44px', minHeight: '44px' }}
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {uploadError && (
-        <div
-          role="alert"
-          style={{
-            marginTop: '8px',
-            padding: '8px 12px',
-            borderRadius: '8px',
-            background: 'rgba(225, 29, 72, 0.16)',
-            border: '1px solid rgba(251, 113, 133, 0.45)',
-            color: '#FDA4AF',
-            fontSize: '0.79rem',
-          }}
-        >
+        <div role="alert" className="artifact-upload-error">
           {uploadError}
         </div>
       )}

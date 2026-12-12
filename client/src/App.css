@@ -1,110 +1,25 @@
 /* ==========================================================================
-   KMUTNB Innovation Awards 2570 — 3-Tier Grid, Trophy Variants & Prototype UI
+   KMUTNB Innovation Awards 2027 — Editorial Component Extensions
    ========================================================================== */
-
-#eligibility .levels-grid,
-.levels-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 22px;
-  align-items: stretch;
-}
-
-#eligibility .levels-grid.levels-count-2,
-.levels-grid.levels-count-2 {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-@media (max-width: 1080px) {
-  #eligibility .levels-grid,
-  .levels-grid,
-  #eligibility .levels-grid.levels-count-2,
-  .levels-grid.levels-count-2 {
-    grid-template-columns: 1fr;
-  }
-}
-
-/* KMUTNB Trophy Tier Styling (Higher Education & Below Higher Education) */
-.level-card.cyan-tier {
-  border-color: rgba(56, 189, 248, 0.44);
-  background: linear-gradient(
-    165deg,
-    rgba(14, 116, 144, 0.16) 0%,
-    rgba(15, 32, 56, 0.88) 55%,
-    rgba(9, 20, 38, 0.94) 100%
-  );
-}
-
-.level-card.cyan-tier:hover {
-  border-color: rgba(56, 189, 248, 0.72);
-  box-shadow: 0 14px 32px rgba(6, 182, 212, 0.16);
-}
-
-.level-icon.cyan {
-  background: rgba(6, 182, 212, 0.18);
-  color: #67e8f9;
-  border: 1px solid rgba(56, 189, 248, 0.45);
-}
-
-.checklist-icon.cyan {
-  color: #38bdf8;
-}
-
-.level-card-footer {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  margin-top: auto;
-  padding-top: 8px;
-}
 
 .tier-prototype-callout {
   padding: 9px 12px;
   border-radius: 10px;
-  background: rgba(16, 185, 129, 0.12);
-  border: 1px solid rgba(52, 211, 153, 0.42);
-  color: #d1fae5;
-  font-size: 0.8rem;
+  background: var(--status-success-bg);
+  border: 1px solid var(--status-success-border);
+  color: var(--status-success-ink);
+  font-size: 0.82rem;
   font-weight: 600;
   line-height: 1.45;
-  letter-spacing: normal;
   display: flex;
   align-items: center;
   gap: 8px;
 }
 
-.level-card.gold-tier .tier-prototype-callout {
-  background: rgba(245, 158, 11, 0.13);
-  border-color: rgba(251, 191, 36, 0.45);
-  color: #fef3c7;
-}
-
-/* KMUTNB Trophy Champion Card in #prizes */
-.prize-card.cyan-champion {
-  border: 1px solid rgba(56, 189, 248, 0.58);
-  background: linear-gradient(
-    155deg,
-    rgba(14, 116, 144, 0.26) 0%,
-    rgba(15, 32, 56, 0.92) 100%
-  );
-  box-shadow: 0 10px 28px rgba(6, 182, 212, 0.14);
-}
-
-.prize-card.cyan-champion .prize-medal-icon {
-  width: 48px;
-  height: 48px;
-  margin: 0 auto 10px;
-  border-radius: 12px;
-  border: 1px solid rgba(56, 189, 248, 0.45);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #67e8f9;
-  background: rgba(6, 182, 212, 0.18);
-}
-
-.prize-card.cyan-champion .prize-cash-amount {
-  color: #67e8f9;
+.is-honor-tier .tier-prototype-callout {
+  background: var(--status-warn-bg);
+  border-color: var(--status-warn-border);
+  color: var(--status-warn-ink);
 }
 
 /* Step 3 Mandatory Prototype Confirmation Checkbox Card */
@@ -112,20 +27,14 @@
   margin-top: 16px;
   margin-bottom: 16px;
   border-radius: 12px;
-  border: 1px solid rgba(56, 189, 248, 0.42);
-  background: rgba(15, 32, 56, 0.88);
-  transition: border-color 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-canvas);
+  transition: border-color 0.2s ease, background-color 0.2s ease;
 }
 
 .prototype-confirm-card.is-checked {
-  border-color: rgba(52, 211, 153, 0.68);
-  background: rgba(6, 78, 59, 0.28);
-  box-shadow: 0 0 0 1px rgba(52, 211, 153, 0.2);
-}
-
-.prototype-confirm-card:focus-within {
-  outline: 2px solid #38bdf8;
-  outline-offset: 2px;
+  border-color: var(--status-success-border);
+  background: var(--status-success-bg);
 }
 
 .prototype-confirm-label {
@@ -135,10 +44,9 @@
   min-height: 52px;
   padding: 14px 16px;
   cursor: pointer;
-  color: #f8fafc;
-  font-size: 0.88rem;
-  line-height: 1.65;
-  letter-spacing: normal;
+  color: var(--ink-primary);
+  font-size: 0.9rem;
+  line-height: 1.6;
 }
 
 .prototype-confirm-checkbox {
@@ -147,91 +55,222 @@
   min-width: 22px;
   min-height: 22px;
   margin-top: 2px;
-  accent-color: #10b981;
+  accent-color: var(--kmutnb-vermilion);
   cursor: pointer;
 }
 
 .prototype-confirm-meta {
   display: block;
   margin-top: 4px;
-  font-size: 0.78rem;
-  color: #cbd5e1;
-  letter-spacing: normal;
+  font-size: 0.8rem;
+  color: var(--ink-secondary);
 }
 
-/* ==========================================================================
-   Shared Criteria, Per-Category Guides, Submission Helper & Stacked Modals
-   ========================================================================== */
-
-.modal-overlay.modal-overlay-stacked {
-  z-index: 1200;
-}
-
+/* Shared Criteria, Per-Category Guides & Step 1 Category Helper */
 .shared-rule-badge {
   display: inline-flex;
   align-items: center;
-  padding: 2px 8px;
+  padding: 2px 9px;
   border-radius: 999px;
-  font-size: 0.72rem;
-  font-weight: 600;
-  background: rgba(6, 182, 212, 0.18);
-  border: 1px solid rgba(56, 189, 248, 0.4);
-  color: #67e8f9;
-  letter-spacing: normal;
+  font-size: 0.74rem;
+  font-weight: 700;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-strong);
+  color: var(--kmutnb-vermilion);
 }
 
 .domain-example-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 10px;
 }
 
 .domain-example-chip {
   display: inline-flex;
   align-items: center;
-  padding: 5px 11px;
+  padding: 7px 14px;
   border-radius: 999px;
-  font-size: 0.8rem;
-  line-height: 1.4;
-  background: rgba(15, 32, 56, 0.85);
-  border: 1px solid rgba(56, 189, 248, 0.32);
-  color: #e2e8f0;
-  letter-spacing: normal;
+  font-size: 0.84rem;
+  line-height: 1.5;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  color: var(--ink-primary);
 }
 
 .domain-overlap-callout {
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: rgba(16, 185, 129, 0.12);
-  border: 1px solid rgba(52, 211, 153, 0.38);
-  color: #d1fae5;
-  font-size: 0.82rem;
-  line-height: 1.55;
-  letter-spacing: normal;
+  padding: 14px 16px;
+  margin-bottom: 16px;
+  border-radius: 12px;
+  background: var(--status-success-bg);
+  border: 1px solid var(--status-success-border);
+  color: var(--status-success-ink);
+  font-size: 0.88rem;
+  line-height: 1.7;
+}
+
+.domain-overlap-title {
+  display: block;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--status-success-ink);
+  margin-bottom: 4px;
+}
+
+.domain-modal-section {
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-hairline);
+  border-radius: 12px;
+  padding: 18px 20px;
+  margin-bottom: 16px;
+}
+
+.domain-modal-section-heading {
+  color: var(--ink-primary);
+  font-size: 0.98rem;
+  font-weight: 700;
+  margin: 0 0 12px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.domain-subtopic-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.domain-subtopic-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 14px 0;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.domain-subtopic-row:first-child {
+  border-top: none;
+  padding-top: 2px;
+}
+
+.domain-subtopic-row:last-child {
+  padding-bottom: 2px;
+}
+
+.domain-subtopic-num {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--bg-subtle);
+  color: var(--kmutnb-vermilion);
+  font-family: var(--font-display);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.8rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 2px;
+}
+
+.domain-subtopic-body {
+  min-width: 0;
+  flex: 1;
+}
+
+.domain-subtopic-body h4 {
+  font-size: 0.94rem;
+  font-weight: 700;
+  color: var(--ink-primary);
+  margin: 0 0 4px 0;
+  line-height: 1.45;
+}
+
+.domain-subtopic-body p {
+  font-size: 0.88rem;
+  color: var(--ink-secondary);
+  line-height: 1.7;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.criteria-spec-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.criteria-spec-row {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 6px;
+  padding: 13px 0;
+  border-top: 1px solid var(--border-hairline);
+}
+
+@media (min-width: 640px) {
+  .criteria-spec-row {
+    grid-template-columns: 185px minmax(0, 1fr);
+    gap: 8px 18px;
+    align-items: start;
+  }
+}
+
+.criteria-spec-row:first-child {
+  border-top: none;
+  padding-top: 4px;
+}
+
+.criteria-spec-row:last-child {
+  padding-bottom: 2px;
+}
+
+.criteria-spec-term {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--ink-primary);
+  line-height: 1.45;
+}
+
+.criteria-spec-desc {
+  font-size: 0.88rem;
+  color: var(--ink-secondary);
+  line-height: 1.7;
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .domain-shared-criteria-box {
-  background: rgba(14, 116, 144, 0.16);
-  border: 1px solid rgba(56, 189, 248, 0.36);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-hairline);
   border-radius: 12px;
-  padding: 16px;
-  margin-bottom: 14px;
+  padding: 18px 20px;
+  margin-bottom: 16px;
 }
 
 .domain-extra-criteria-box {
-  background: rgba(245, 158, 11, 0.1);
-  border: 1px solid rgba(251, 191, 36, 0.42);
+  background: var(--status-warn-bg);
+  border: 1px solid var(--status-warn-border);
   border-radius: 12px;
-  padding: 16px;
-  margin-bottom: 14px;
+  padding: 18px 20px;
+  margin-bottom: 16px;
 }
 
 .submission-category-helper {
   margin-top: 8px;
   padding: 12px 14px;
   border-radius: 10px;
-  background: rgba(15, 32, 56, 0.78);
-  border: 1px solid rgba(56, 189, 248, 0.32);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-hairline);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -239,35 +278,34 @@
 
 .submission-category-helper-summary {
   margin: 0;
-  font-size: 0.8rem;
-  line-height: 1.55;
-  color: var(--text-secondary);
-  letter-spacing: normal;
+  font-size: 0.86rem;
+  line-height: 1.65;
+  color: var(--ink-secondary);
 }
 
 .submission-category-helper-examples {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
 
 .submission-category-helper-label {
-  font-size: 0.75rem;
-  font-weight: 600;
-  color: var(--emerald-300);
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--kmutnb-vermilion);
 }
 
 .submission-category-helper-chip {
   display: inline-flex;
   align-items: center;
-  padding: 2px 8px;
+  padding: 4px 10px;
   border-radius: 999px;
-  font-size: 0.73rem;
-  background: rgba(24, 52, 88, 0.85);
-  border: 1px solid rgba(56, 189, 248, 0.25);
-  color: #cbd5e1;
-  letter-spacing: normal;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  color: var(--ink-secondary);
 }
 
 .submission-category-helper-btn {
@@ -275,30 +313,37 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 0;
+  min-height: 44px;
+  padding: 6px 4px;
   background: none;
   border: none;
-  color: var(--cyan-300);
-  font-size: 0.8rem;
-  font-weight: 600;
+  color: var(--kmutnb-vermilion);
+  font-size: 0.84rem;
+  font-weight: 700;
   cursor: pointer;
-  letter-spacing: normal;
 }
 
 .submission-category-helper-btn:hover {
-  color: var(--emerald-300);
   text-decoration: underline;
+  text-underline-offset: 4px;
 }
 
 /* Admin Structured List Editors (2A & 2B) */
+.admin-panel-section {
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-hairline);
+  border-radius: 12px;
+  padding: 16px;
+}
+
 .admin-list-editor {
   display: flex;
   flex-direction: column;
   gap: 8px;
   padding: 12px;
   border-radius: 10px;
-  background: rgba(9, 20, 38, 0.55);
-  border: 1px solid rgba(148, 163, 184, 0.2);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
 }
 
 .admin-list-editor-header {
@@ -307,9 +352,9 @@
   justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
-  font-size: 0.82rem;
-  font-weight: 600;
-  color: var(--text-primary);
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--ink-primary);
 }
 
 .admin-list-row {
@@ -334,30 +379,23 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 38px;
-  height: 38px;
+  width: 44px;
+  height: 44px;
   border-radius: 8px;
-  background: rgba(225, 29, 72, 0.14);
-  border: 1px solid rgba(251, 113, 133, 0.35);
-  color: #fda4af;
+  background: var(--status-error-bg);
+  border: 1px solid var(--status-error-border);
+  color: var(--status-error-ink);
   cursor: pointer;
 }
 
 .admin-list-remove-btn:hover {
-  background: rgba(225, 29, 72, 0.28);
-}
-
-@media (max-width: 768px) {
-  .admin-list-row-rule,
-  .admin-list-row-pair {
-    grid-template-columns: 1fr;
-  }
+  background: #FEE2E2;
 }
 
 /* Admin Section 0: Royal Trophy Visibility Toggle Card */
 .royal-toggle-card {
-  background: linear-gradient(135deg, rgba(245, 158, 11, 0.1) 0%, rgba(24, 52, 88, 0.55) 100%);
-  border: 1px solid rgba(251, 191, 36, 0.42);
+  background: var(--status-warn-bg);
+  border: 1px solid var(--status-warn-border);
   border-radius: 12px;
   padding: 16px;
   display: flex;
@@ -388,19 +426,18 @@
   border-radius: 999px;
   font-size: 0.78rem;
   font-weight: 700;
-  letter-spacing: normal;
 }
 
 .royal-toggle-status-pill.is-hidden {
-  background: rgba(56, 189, 248, 0.16);
-  border: 1px solid rgba(56, 189, 248, 0.45);
-  color: #67e8f9;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  color: var(--ink-primary);
 }
 
 .royal-toggle-status-pill.is-published {
-  background: rgba(245, 158, 11, 0.22);
-  border: 1px solid rgba(251, 191, 36, 0.6);
-  color: #fde68a;
+  background: #FEF3C7;
+  border: 1px solid #F59E0B;
+  color: #78350F;
 }
 
 .royal-toggle-checkbox-label {
@@ -409,7 +446,14 @@
   gap: 10px;
   padding: 10px 12px;
   border-radius: 10px;
-  background: rgba(9, 20, 38, 0.55);
-  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
   cursor: pointer;
+}
+
+@media (max-width: 768px) {
+  .admin-list-row-rule,
+  .admin-list-row-pair {
+    grid-template-columns: 1fr;
+  }
 }

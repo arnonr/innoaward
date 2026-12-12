@@ -13,6 +13,7 @@ describe("Submissions & Tracking Module (/api/submissions)", () => {
   const freshEmail = `contestant-${ts}@kmutnb.ac.th`;
   const otherEmail = `other-${ts}@kmutnb.ac.th`;
   const gateEmail = `gate-tester-${ts}@kmutnb.ac.th`;
+  const guardEmail = `guard-tester-${ts}@kmutnb.ac.th`;
 
   let contestantToken = "";
   let createdTrackingCode = "";
@@ -34,7 +35,7 @@ describe("Submissions & Tracking Module (/api/submissions)", () => {
     }
     await prisma.user.deleteMany({
       where: {
-        email: { in: [freshEmail, otherEmail, gateEmail] },
+        email: { in: [freshEmail, otherEmail, gateEmail, guardEmail] },
       },
     });
   });
@@ -179,23 +180,23 @@ describe("Submissions & Tracking Module (/api/submissions)", () => {
           educationLevel: "higher_education",
           teamName: "เขาชื่ออะไร",
           affiliation: "คณะครุศาสตร์อุตสาหกรรม มหาวิทยาลัยเทคโนโลยีพระจอมเกล้าพระนครเหนือ",
-          advisorName: "ผศ.ดร.วัฒนา แก้วมณี",
+          advisorName: "อ.สมมติ ทดสอบระบบ",
           abstractTh: "ระบบควบคุมและบันทึกข้อมูลการเชื่อมท่อ HDPE แบบ Butt Fusion",
           members: [
-            { fullName: "ผศ.ดร.วัฒนา แก้วมณี", role: "หัวหน้าทีม", idCard: "5-1601-00029-58-2" },
+            { fullName: "อ.สมมติ ทดสอบระบบ", role: "หัวหน้าทีม", idCard: "5-1601-00000-00-1" },
             { fullName: "นาย นวัตกร วิจัยดี", role: "สมาชิก", idCard: "1100100234567" },
           ],
           primaryCoordinator: {
-            name: "ผศ.ดร.วัฒนา แก้วมณี",
-            idCard: "5-1601-00029-58-2",
-            phone: "064-274-9888",
-            email: "wattana.k@fte.kmutnb.ac.th",
+            name: "อ.สมมติ ทดสอบระบบ",
+            idCard: "5-1601-00000-00-1",
+            phone: "089-000-1234",
+            email: "mock-lead@example.ac.th",
           },
           secondaryCoordinator: {
-            name: "ผศ.ดร.วัฒนา แก้วมณี",
+            name: "อ.สมมติ ทดสอบระบบ",
             idCard: "AA9876543",
-            phone: "064-274-9888",
-            email: "wattana.kaewmanee@gmail.com",
+            phone: "089-000-1234",
+            email: "mock-backup@example.ac.th",
           },
           files: {
             proposalPdfUrl: "https://drive.google.com/proposal.pdf",
@@ -225,7 +226,7 @@ describe("Submissions & Tracking Module (/api/submissions)", () => {
     expect(json.data.round2Status).toBe("PENDING");
     expect(json.data.round3Status).toBe("PENDING");
     expect(json.data.round3Result).toBe("");
-    expect(json.data.members[0].idCard).toBe("5-1601-00029-58-2");
+    expect(json.data.members[0].idCard).toBe("5-1601-00000-00-1");
     expect(json.data.competitionYearLevel?.isRoyalTrophy).toBe(false);
     expect(json.data.isRoyalTrophy).toBe(false);
     expect(json.data.trophyShortTh).toBe("ถ้วยรางวัล มจพ.");
@@ -272,23 +273,23 @@ describe("Submissions & Tracking Module (/api/submissions)", () => {
           educationLevel: "higher_education",
           teamName: "เขาชื่ออะไร",
           affiliation: "คณะครุศาสตร์อุตสาหกรรม มหาวิทยาลัยเทคโนโลยีพระจอมเกล้าพระนครเหนือ",
-          advisorName: "ผศ.ดร.วัฒนา แก้วมณี",
+          advisorName: "อ.สมมติ ทดสอบระบบ",
           abstractTh: "ระบบควบคุมและบันทึกข้อมูลการเชื่อมท่อ HDPE แบบ Butt Fusion",
           members: [
-            { fullName: "ผศ.ดร.วัฒนา แก้วมณี", role: "หัวหน้าทีม", idCard: "5-1601-00029-58-2" },
+            { fullName: "อ.สมมติ ทดสอบระบบ", role: "หัวหน้าทีม", idCard: "5-1601-00000-00-1" },
             { fullName: "นาย นวัตกร วิจัยดี", role: "สมาชิก", idCard: "1100100234567" },
           ],
           primaryCoordinator: {
-            name: "ผศ.ดร.วัฒนา แก้วมณี",
-            idCard: "5-1601-00029-58-2",
-            phone: "064-274-9888",
-            email: "wattana.k@fte.kmutnb.ac.th",
+            name: "อ.สมมติ ทดสอบระบบ",
+            idCard: "5-1601-00000-00-1",
+            phone: "089-000-1234",
+            email: "mock-lead@example.ac.th",
           },
           secondaryCoordinator: {
-            name: "ผศ.ดร.วัฒนา แก้วมณี",
+            name: "อ.สมมติ ทดสอบระบบ",
             idCard: "AA9876543",
-            phone: "064-274-9888",
-            email: "wattana.kaewmanee@gmail.com",
+            phone: "089-000-1234",
+            email: "mock-backup@example.ac.th",
           },
           files: {
             proposalPdfUrl: "https://drive.google.com/proposal.pdf",
@@ -312,8 +313,8 @@ describe("Submissions & Tracking Module (/api/submissions)", () => {
     expect(publicRes.status).toBe(200);
     const pubJson: any = await publicRes.json();
     expect(pubJson.data.primaryCoordinator.idCard).toBe("5-1601-XXXXX-XX-X");
-    expect(pubJson.data.primaryCoordinator.phone).toBe("064-XXX-9888");
-    expect(pubJson.data.primaryCoordinator.email).toBe("w***@fte.kmutnb.ac.th");
+    expect(pubJson.data.primaryCoordinator.phone).toBe("089-XXX-1234");
+    expect(pubJson.data.primaryCoordinator.email).toBe("m***@example.ac.th");
     expect(pubJson.data.memberDetails[0].idCard).toBe("5-1601-XXXXX-XX-X");
     expect(pubJson.data.memberDetails[1].idCard).toBe("1-1001-XXXXX-XX-X");
     expect(pubJson.data.secondaryCoordinator.idCard).toBe("AAXXXXX43");
@@ -326,9 +327,9 @@ describe("Submissions & Tracking Module (/api/submissions)", () => {
       })
     );
     const ownerJson: any = await ownerRes.json();
-    expect(ownerJson.data.primaryCoordinator.idCard).toBe("5-1601-00029-58-2");
-    expect(ownerJson.data.primaryCoordinator.phone).toBe("064-274-9888");
-    expect(ownerJson.data.primaryCoordinator.email).toBe("wattana.k@fte.kmutnb.ac.th");
+    expect(ownerJson.data.primaryCoordinator.idCard).toBe("5-1601-00000-00-1");
+    expect(ownerJson.data.primaryCoordinator.phone).toBe("089-000-1234");
+    expect(ownerJson.data.primaryCoordinator.email).toBe("mock-lead@example.ac.th");
     expect(pubJson.data.userId).toBe("");
 
     // GET /api/submissions/:id also masks PII for unauthenticated requests
@@ -658,5 +659,199 @@ describe("Submissions & Tracking Module (/api/submissions)", () => {
         });
       }
     }
+  });
+
+  test("POST /api/submissions and PATCH artifacts validate videoUrl schemes and require advisorName for below_higher final submissions", async () => {
+    const regRes = await app.handle(
+      new Request("http://localhost/api/auth/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: guardEmail,
+          password: "Contestant2026!",
+          fullName: "ผู้ทดสอบ ความปลอดภัยลิงก์",
+          educationLevel: "below_higher",
+        }),
+      })
+    );
+    expect(regRes.status).toBe(200);
+    const guardToken = ((await regRes.json()) as any).token;
+
+    // 1. Unsafe videoUrl schemes and malformed URLs rejected with 400
+    for (const badVideoUrl of [
+      "javascript:alert(1)",
+      "data:text/html,<script>",
+      "vbscript:msgbox(1)",
+      "file:///etc/passwd",
+      "not a valid url",
+    ]) {
+      const badRes = await app.handle(
+        new Request("http://localhost/api/submissions", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${guardToken}`,
+          },
+          body: JSON.stringify({
+            year: 2570,
+            titleTh: "ทดสอบลิงก์อันตราย",
+            category: "agri_food",
+            educationLevel: "general_public",
+            teamName: "SafeUrlTest",
+            abstractTh: "บทคัดย่อ",
+            videoUrl: badVideoUrl,
+            hasPrototypeConfirmed: true,
+            isDraft: false,
+          }),
+        })
+      );
+      expect(badRes.status).toBe(400);
+      const badJson: any = await badRes.json();
+      expect(badJson.success).toBe(false);
+    }
+
+    // 2. below_higher final submission without advisorName returns 400 mentioning อาจารย์ที่ปรึกษา
+    const missingAdvisorRes = await app.handle(
+      new Request("http://localhost/api/submissions", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${guardToken}`,
+        },
+        body: JSON.stringify({
+          year: 2570,
+          titleTh: "ผลงานระดับมัธยมไม่มีที่ปรึกษา",
+          category: "agri_food",
+          educationLevel: "below_higher",
+          teamName: "SchoolNoAdvisor",
+          advisorName: "   ",
+          abstractTh: "บทคัดย่อ",
+          videoUrl: "https://youtu.be/dQw4w9WgXcQ",
+          hasPrototypeConfirmed: true,
+          isDraft: false,
+        }),
+      })
+    );
+    expect(missingAdvisorRes.status).toBe(400);
+    const missingAdvisorJson: any = await missingAdvisorRes.json();
+    expect(missingAdvisorJson.success).toBe(false);
+    expect(missingAdvisorJson.message).toContain("อาจารย์ที่ปรึกษา");
+
+    // 3. below_higher draft without advisorName succeeds (200)
+    const draftNoAdvisorRes = await app.handle(
+      new Request("http://localhost/api/submissions", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${guardToken}`,
+        },
+        body: JSON.stringify({
+          year: 2570,
+          titleTh: "ฉบับร่างมัธยมไม่มีที่ปรึกษา",
+          category: "agri_food",
+          educationLevel: "below_higher",
+          teamName: "SchoolDraft",
+          advisorName: "",
+          abstractTh: "บทคัดย่อ",
+          videoUrl: "",
+          hasPrototypeConfirmed: false,
+          isDraft: true,
+        }),
+      })
+    );
+    expect(draftNoAdvisorRes.status).toBe(200);
+    const draftNoAdvisorJson: any = await draftNoAdvisorRes.json();
+    if (draftNoAdvisorJson.data?.id) {
+      cleanupSubmissionIds.push(draftNoAdvisorJson.data.id);
+    }
+
+    // 4. Valid advisorName and safe videoUrl variants (/api/uploads/..., /uploads/..., https://..., http://...) succeed
+    const createdGuardRes = await app.handle(
+      new Request("http://localhost/api/submissions", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${guardToken}`,
+        },
+        body: JSON.stringify({
+          year: 2570,
+          titleTh: "ผลงานระดับมัธยมพร้อมอาจารย์ที่ปรึกษา",
+          category: "agri_food",
+          educationLevel: "below_higher",
+          teamName: "SchoolValid",
+          advisorName: "ครูตัวอย่าง ที่ปรึกษา",
+          abstractTh: "บทคัดย่อ",
+          videoUrl: "/api/uploads/files/2570/video/demo.mp4",
+          hasPrototypeConfirmed: true,
+          isDraft: false,
+        }),
+      })
+    );
+    expect(createdGuardRes.status).toBe(200);
+    const createdGuardJson: any = await createdGuardRes.json();
+    const guardId = createdGuardJson.data?.id;
+    const guardCode = createdGuardJson.data?.trackingCode;
+    if (guardId) cleanupSubmissionIds.push(guardId);
+
+    for (const allowedVideoUrl of [
+      "/uploads/demo.mp4",
+      "https://youtu.be/dQw4w9WgXcQ",
+      "http://example.com/demo.mp4",
+    ]) {
+      const okUpdateRes = await app.handle(
+        new Request("http://localhost/api/submissions", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${guardToken}`,
+          },
+          body: JSON.stringify({
+            id: guardId,
+            year: 2570,
+            titleTh: "ผลงานระดับมัธยมพร้อมอาจารย์ที่ปรึกษา",
+            category: "agri_food",
+            educationLevel: "below_higher",
+            teamName: "SchoolValid",
+            advisorName: "ครูตัวอย่าง ที่ปรึกษา",
+            abstractTh: "บทคัดย่อ",
+            videoUrl: allowedVideoUrl,
+            hasPrototypeConfirmed: true,
+            isDraft: false,
+          }),
+        })
+      );
+      expect(okUpdateRes.status).toBe(200);
+    }
+
+    // 5. PATCH /api/submissions/tracking/:trackingCode/artifacts rejects unsafe videoUrl and accepts safe drive URL
+    const badPatchRes = await app.handle(
+      new Request(`http://localhost/api/submissions/tracking/${guardCode}/artifacts`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${guardToken}`,
+        },
+        body: JSON.stringify({ videoUrl: "javascript:alert(1)" }),
+      })
+    );
+    expect(badPatchRes.status).toBe(400);
+    const badPatchJson: any = await badPatchRes.json();
+    expect(badPatchJson.success).toBe(false);
+
+    const goodPatchRes = await app.handle(
+      new Request(`http://localhost/api/submissions/tracking/${guardCode}/artifacts`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${guardToken}`,
+        },
+        body: JSON.stringify({ videoUrl: "https://drive.google.com/file/d/abc123/view" }),
+      })
+    );
+    expect(goodPatchRes.status).toBe(200);
+    const goodPatchJson: any = await goodPatchRes.json();
+    expect(goodPatchJson.data.artifacts.videoUrl).toBe(
+      "https://drive.google.com/file/d/abc123/view"
+    );
   });
 });

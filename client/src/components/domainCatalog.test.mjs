@@ -29,7 +29,7 @@ test('DOMAIN_CATALOG defines all 5 2570 innovation domains in official 1..5 orde
   );
   assert.deepEqual(
     DOMAIN_CATALOG.map((d) => d.color),
-    ['#16A34A', '#E11D48', '#06B6D4', '#059669', '#D97706']
+    ['#16A34A', '#E11D48', '#1D4ED8', '#059669', '#D97706']
   );
   assert.deepEqual(
     DOMAIN_CATALOG.map((d) => d.bgImage),
@@ -295,6 +295,7 @@ test('mergeDynamicDomains falls back to DOMAIN_CATALOG, merges API overrides, su
   const space = merged.find((d) => d.id === 'space_tech');
   assert.equal(space?.indexLabel, 'DOMAIN 06');
   assert.equal(space?.iconKey, 'Box');
+  assert.equal(space?.color, '#C2410C');
   assert.equal(space?.bgImage, '/domain-engineering.jpg');
   assert.deepEqual(space?.relatedCategoryIds, ['space_tech']);
   assert.deepEqual(space?.subTopics, []);

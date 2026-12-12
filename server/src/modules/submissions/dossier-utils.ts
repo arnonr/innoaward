@@ -10,6 +10,46 @@ export interface NormalizedMember {
   idCard: string;
 }
 
+const INVALID_VIDEO_URL_MESSAGE =
+  'ลิงก์วิดีโอไม่ถูกต้อง กรุณาใช้ลิงก์ https:// (เช่น YouTube, Google Drive) หรืออัปโหลดไฟล์วิดีโอผ่านระบบ';
+
+export function validateVideoUrl(rawUrl: string | null | undefined): {
+  valid: boolean;
+  normalized: string;
+  error?: string;
+} {
+  const trimmed = typeof rawUrl === 'string' ? rawUrl.trim() : '';
+  if (!trimmed) {
+    return { valid: true, normalized: '' };
+  }
+
+  if (
+    /[\u0000-\u001F\u007F\s]/.test(trimmed) ||
+    trimmed.startsWith('//') ||
+    /^(?:javascript|data|vbscript|file):/i.test(trimmed)
+  ) {
+    return { valid: false, normalized: trimmed, error: INVALID_VIDEO_URL_MESSAGE };
+  }
+
+  if (trimmed.startsWith('/api/uploads/') || trimmed.startsWith('/uploads/')) {
+    if (trimmed.includes('..')) {
+      return { valid: false, normalized: trimmed, error: INVALID_VIDEO_URL_MESSAGE };
+    }
+    return { valid: true, normalized: trimmed };
+  }
+
+  try {
+    const parsed = new URL(trimmed);
+    if ((parsed.protocol === 'https:' || parsed.protocol === 'http:') && Boolean(parsed.hostname)) {
+      return { valid: true, normalized: trimmed };
+    }
+  } catch {
+    // Fall through to invalid result
+  }
+
+  return { valid: false, normalized: trimmed, error: INVALID_VIDEO_URL_MESSAGE };
+}
+
 export function maskIdCard(raw: string | null | undefined): string {
   const cleaned = (raw || '').trim();
   if (!cleaned) return '';
