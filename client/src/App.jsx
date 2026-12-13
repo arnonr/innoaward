@@ -7,7 +7,7 @@ import {
   BookOpen, Layers, Calendar, MapPin, Phone, Mail, Globe,
   Leaf, Users, Activity, Cpu, Building2, ArrowLeft, ArrowRight,
   User, CheckSquare, Menu,
-  Play, Pause, Copy, Maximize2, Film, Plus, Trash2, Share2
+  Play, Pause, Copy, Maximize2, Film, Plus, Trash2, Share2, Volume2, VolumeX
 } from 'lucide-react';
 import {
   HonorCrestMark,
@@ -2121,6 +2121,7 @@ export default function App() {
       typeof window.matchMedia === 'function' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches
   );
+  const [heroAudioMuted, setHeroAudioMuted] = useState(false);
   const heroVideoRef = useRef(null);
   const highlightInlineVideoRef = useRef(null);
   const modalVideoRef = useRef(null);
@@ -2131,10 +2132,20 @@ export default function App() {
 
     let isVisibleInViewport = true;
     const syncPlayback = () => {
-      if (heroPreviewPaused || document.hidden || !isVisibleInViewport) {
+      if (heroPreviewPaused || document.hidden || !isVisibleInViewport || Boolean(selectedWinnerModal)) {
         videoEl.pause();
       } else {
-        videoEl.play().catch(() => {});
+        videoEl.muted = heroAudioMuted;
+        const playPromise = videoEl.play();
+        if (playPromise && typeof playPromise.catch === 'function') {
+          playPromise.catch(() => {
+            if (!heroAudioMuted) {
+              videoEl.muted = true;
+              setHeroAudioMuted(true);
+              videoEl.play().catch(() => {});
+            }
+          });
+        }
       }
     };
 
@@ -2161,7 +2172,20 @@ export default function App() {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       if (observer) observer.disconnect();
     };
-  }, [heroPreviewPaused, currentView]);
+  }, [heroPreviewPaused, heroAudioMuted, currentView, selectedWinnerModal]);
+
+  const handleToggleHeroAudio = () => {
+    const videoEl = heroVideoRef.current;
+    const nextMuted = !heroAudioMuted;
+    setHeroAudioMuted(nextMuted);
+    if (videoEl) {
+      videoEl.muted = nextMuted;
+      if (!nextMuted) {
+        setHeroPreviewPaused(false);
+        videoEl.play().catch(() => {});
+      }
+    }
+  };
 
   const activeHighlightItem = useMemo(
     () => getPublicHighlightItem(highlightVersion, royalTrophyPublished),
@@ -3024,38 +3048,64 @@ export default function App() {
                 {/* Right Column: Live Stage Cinema Loop + Quick Links */}
                 <div className="hero-stage-side">
                   <div className="hero-cinema-stage">
-                    <video
-                      ref={heroVideoRef}
-                      src={getAssetUrl('/hero-promo-2570-preview.mp4')}
-                      poster={getAssetUrl('/promo-2570-poster.jpg')}
-                      muted
-                      loop
-                      playsInline
-                      autoPlay={!heroPreviewPaused}
-                      preload="auto"
-                      className="hero-cinema-video"
-                      onClick={() => openWinnerModal(getPublicPromo2570Item(royalTrophyPublished))}
-                    />
-                    <div className="hero-cinema-stage-scrim" aria-hidden="true" />
+                    <div className="hero-cinema-viewport">
+                      <video
+                        ref={heroVideoRef}
+                        src={getAssetUrl('/promo-2570.mp4')}
+                        poster={getAssetUrl('/promo-2570-poster.jpg')}
+                        muted={heroAudioMuted}
+                        loop
+                        playsInline
+                        autoPlay={!heroPreviewPaused}
+                        preload="auto"
+                        className="hero-cinema-video"
+                        onClick={() => {
+                          if (heroAudioMuted) handleToggleHeroAudio();
+                          else setHeroPreviewPaused(prev => !prev);
+                        }}
+                      />
+                      <div className="hero-cinema-stage-scrim" aria-hidden="true" />
 
-                    <div className="hero-cinema-stage-top">
-                      <span className="hero-cinema-live-tag">
-                        <span className="hud-dot" aria-hidden="true" />
-                        <span>วิดีโอประชาสัมพันธ์ ปี 2570</span>
-                      </span>
-                      <button
-                        type="button"
-                        className="hero-cinema-pause-btn"
-                        aria-label={heroPreviewPaused ? 'เล่นภาพตัวอย่างต่อ' : 'หยุดภาพตัวอย่างชั่วคราว'}
-                        aria-pressed={heroPreviewPaused}
-                        onClick={() => setHeroPreviewPaused(prev => !prev)}
-                      >
-                        {heroPreviewPaused ? (
-                          <Play className="w-4 h-4" style={{ fill: 'currentColor', marginLeft: '1px' }} />
-                        ) : (
-                          <Pause className="w-4 h-4" />
-                        )}
-                      </button>
+                      <div className="hero-cinema-stage-top">
+                        <span className="hero-cinema-live-tag">
+                          <span className="hud-dot" aria-hidden="true" />
+                          <span>วิดีโอประชาสัมพันธ์ ปี 2570</span>
+                        </span>
+                        <div className="hero-cinema-controls">
+                          <button
+                            type="button"
+                            className={`hero-cinema-audio-btn ${heroAudioMuted ? 'is-muted' : ''}`}
+                            aria-label={heroAudioMuted ? 'เปิดเสียงวิดีโอประชาสัมพันธ์' : 'ปิดเสียงวิดีโอประชาสัมพันธ์'}
+                            aria-pressed={!heroAudioMuted}
+                            onClick={handleToggleHeroAudio}
+                          >
+                            {heroAudioMuted ? (
+                              <>
+                                <VolumeX className="w-4 h-4" />
+                                <span>เปิดเสียง</span>
+                              </>
+                            ) : (
+                              <>
+                                <Volume2 className="w-4 h-4" />
+                                <span>ปิดเสียง</span>
+                              </>
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            className="hero-cinema-pause-btn"
+                            aria-label={heroPreviewPaused ? 'เล่นวิดีโอต่อ' : 'หยุดวิดีโอชั่วคราว'}
+                            aria-pressed={heroPreviewPaused}
+                            onClick={() => setHeroPreviewPaused(prev => !prev)}
+                          >
+                            {heroPreviewPaused ? (
+                              <Play className="w-4 h-4" style={{ fill: 'currentColor', marginLeft: '1px' }} />
+                            ) : (
+                              <Pause className="w-4 h-4" />
+                            )}
+                          </button>
+                        </div>
+                      </div>
                     </div>
 
                     <div className="hero-cinema-stage-bar">
@@ -3068,8 +3118,8 @@ export default function App() {
                         className="hero-cinema-watch-btn"
                         onClick={() => openWinnerModal(getPublicPromo2570Item(royalTrophyPublished))}
                       >
-                        <Play className="w-4 h-4" style={{ fill: 'currentColor' }} />
-                        <span>ชมคลิปโปรโม 00:42</span>
+                        <Maximize2 className="w-4 h-4" />
+                        <span>ชมเต็มจอ 00:42</span>
                       </button>
                     </div>
                   </div>

@@ -853,7 +853,8 @@ svg.lucide-check-circle-2 {
 }
 
 .hero-cinema-stage {
-  aspect-ratio: 16 / 10;
+  display: flex;
+  flex-direction: column;
   width: 100%;
   border-radius: 16px;
   overflow: hidden;
@@ -863,37 +864,85 @@ svg.lucide-check-circle-2 {
   background: #080E1A;
 }
 
+.hero-cinema-viewport {
+  aspect-ratio: 16 / 9;
+  width: 100%;
+  position: relative;
+  background: #080E1A;
+  overflow: hidden;
+}
+
 .hero-cinema-video {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
   display: block;
   cursor: pointer;
 }
 
 .hero-cinema-stage-scrim {
   position: absolute;
-  inset: 0;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 84px;
   pointer-events: none;
   background: linear-gradient(
     180deg,
-    rgba(11, 17, 32, 0.56) 0%,
-    rgba(11, 17, 32, 0) 30%,
-    rgba(11, 17, 32, 0.14) 55%,
-    rgba(11, 17, 32, 0.90) 100%
+    rgba(11, 17, 32, 0.68) 0%,
+    rgba(11, 17, 32, 0) 100%
   );
 }
 
 .hero-cinema-stage-top {
   position: absolute;
-  top: 14px;
-  left: 14px;
-  right: 14px;
+  top: 12px;
+  left: 12px;
+  right: 12px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
   pointer-events: none;
+}
+
+.hero-cinema-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: auto;
+}
+
+.hero-cinema-audio-btn {
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: rgba(11, 17, 32, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  color: #FFFFFF;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-th-display);
+  font-size: 0.82rem;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 0.18s ease, background-color 0.18s ease;
+}
+
+.hero-cinema-audio-btn:hover {
+  border-color: var(--honor-gold-bright);
+  background: rgba(11, 17, 32, 0.94);
+}
+
+.hero-cinema-audio-btn.is-muted {
+  background: var(--kmutnb-vermilion);
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+.hero-cinema-audio-btn.is-muted:hover {
+  background: var(--kmutnb-vermilion-hover);
 }
 
 .hero-cinema-live-tag {
@@ -934,12 +983,11 @@ svg.lucide-check-circle-2 {
 }
 
 .hero-cinema-stage-bar {
-  position: absolute;
-  left: 16px;
-  right: 16px;
-  bottom: 14px;
+  padding: 12px 16px;
+  background: var(--bg-stage);
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
 }
@@ -3769,10 +3817,6 @@ textarea.form-input {
 }
 
 @media (max-width: 640px) {
-  .hero-cinema-stage {
-    aspect-ratio: 16 / 11;
-  }
-
   .hero-cinema-stage-top {
     top: 10px;
     left: 10px;
@@ -3784,10 +3828,13 @@ textarea.form-input {
     padding: 5px 10px;
   }
 
+  .hero-cinema-audio-btn {
+    padding: 0 11px;
+    font-size: 0.76rem;
+  }
+
   .hero-cinema-stage-bar {
-    left: 10px;
-    right: 10px;
-    bottom: 10px;
+    padding: 10px 12px;
     align-items: center;
     gap: 8px;
   }
