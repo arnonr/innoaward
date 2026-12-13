@@ -5,7 +5,7 @@ import {
   FileText, Download, UserCheck, ShieldCheck, ChevronRight,
   ExternalLink, X, LogIn, UserPlus, Send, Save,
   BookOpen, Layers, Calendar, MapPin, Phone, Mail, Globe,
-  Leaf, Users, Activity, Cpu, Building2, ArrowRight,
+  Leaf, Users, Activity, Cpu, Building2, ArrowLeft, ArrowRight,
   User, CheckSquare, Menu,
   Play, Pause, Copy, Maximize2, Film, Plus, Trash2, Share2
 } from 'lucide-react';
@@ -1600,10 +1600,7 @@ export default function App() {
 
     const dialogs = document.querySelectorAll('[role="dialog"]');
     const modal = dialogs[dialogs.length - 1];
-    const focusable = modal
-      ? Array.from(modal.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'))
-      : [];
-    focusable[0]?.focus();
+    modal?.focus({ preventScroll: true });
 
     const handleModalKeyDown = (event) => {
       if (event.key === 'Escape') {
@@ -1628,9 +1625,21 @@ export default function App() {
         return;
       }
 
-      if (event.key !== 'Tab' || focusable.length < 2) return;
+      if (event.key !== 'Tab' || !modal) return;
+      const focusable = Array.from(
+        modal.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')
+      ).filter((el) => !el.disabled && el.offsetParent !== null);
+      if (focusable.length < 1) return;
       const first = focusable[0];
       const last = focusable[focusable.length - 1];
+      if (document.activeElement === modal) {
+        if (event.shiftKey) {
+          event.preventDefault();
+          last.focus();
+        }
+        return;
+      }
+      if (focusable.length < 2) return;
       if (event.shiftKey && document.activeElement === first) {
         event.preventDefault();
         last.focus();
@@ -1642,7 +1651,7 @@ export default function App() {
 
     document.addEventListener('keydown', handleModalKeyDown);
     return () => document.removeEventListener('keydown', handleModalKeyDown);
-  }, [mobileNavOpen, showPortalModal, portalTab, subSuccess, showStatusModal, selectedWinnerModal, detailDomainModal, showJudgingModal]);
+  }, [mobileNavOpen, showPortalModal, showStatusModal, selectedWinnerModal, detailDomainModal, showJudgingModal]);
 
   useEffect(() => {
     if (currentView !== 'guidelines') return undefined;
@@ -2752,7 +2761,7 @@ export default function App() {
 
           {/* Mobile Navigation Drawer */}
           {mobileNavOpen && (
-            <div className="mobile-nav-drawer" role="dialog" aria-modal="true" aria-label="เมนูการนำทางบนมือถือ">
+            <div className="mobile-nav-drawer" role="dialog" aria-modal="true" tabIndex={-1} aria-label="เมนูการนำทางบนมือถือ">
               <div className="mobile-nav-links">
                 <button
                   type="button"
@@ -3017,7 +3026,7 @@ export default function App() {
                   <div className="hero-cinema-stage">
                     <video
                       ref={heroVideoRef}
-                      src={getAssetUrl('/hero-stage-preview.mp4')}
+                      src={getAssetUrl('/hero-promo-2570-preview.mp4')}
                       poster={getAssetUrl('/promo-2570-poster.jpg')}
                       muted
                       loop
@@ -3990,7 +3999,7 @@ export default function App() {
                       type="button"
                       aria-label="ล้างคำค้นหาประกาศ"
                       onClick={() => setAnnSearch('')}
-                      style={{ background: 'none', border: 'none', color: 'var(--ink-muted)', cursor: 'pointer' }}
+                      className="search-clear-btn"
                     >
                       <X className="w-4 h-4" />
                     </button>
@@ -4147,7 +4156,7 @@ export default function App() {
                         type="button"
                         aria-label="ล้างคำค้นหาผลงาน"
                         onClick={() => setWinnerSearch('')}
-                        style={{ background: 'none', border: 'none', color: 'var(--ink-muted)', cursor: 'pointer', display: 'flex', alignItems: 'center' }}
+                        className="search-clear-btn"
                       >
                         <X className="w-4 h-4" />
                       </button>
@@ -4158,7 +4167,7 @@ export default function App() {
                     value={selectedYear}
                     onChange={e => setSelectedYear(e.target.value)}
                     aria-label="เลือกปีการประกวด"
-                    className="filter-select"
+                    className="filter-select filter-select-year"
                   >
                     <option value="all">ทุกปีการประกวด</option>
                     {winnerYears.map(yr => (
@@ -4172,7 +4181,7 @@ export default function App() {
                     value={selectedDomain}
                     onChange={e => setSelectedDomain(e.target.value)}
                     aria-label="เลือกหมวดหมู่นวัตกรรม"
-                    className="filter-select"
+                    className="filter-select filter-select-domain"
                   >
                     <option value="all">ทุกหมวดหมู่นวัตกรรม</option>
                     {activeDomains.map(d => {
@@ -4189,7 +4198,7 @@ export default function App() {
                     value={selectedLevel}
                     onChange={e => setSelectedLevel(e.target.value)}
                     aria-label="เลือกประเภทการแข่งขัน"
-                    className="filter-select"
+                    className="filter-select filter-select-level"
                   >
                     <option value="all">ทุกประเภทการแข่งขัน</option>
                     {dynamicLevels.map(lvl => {
@@ -4434,17 +4443,21 @@ export default function App() {
             className="modal-box"
             role="dialog"
             aria-modal="true"
+            tabIndex={-1}
             aria-labelledby="portal-modal-title"
             style={{ maxWidth: portalTab === 'submission' ? '860px' : '640px', width: '95vw' }}
             onClick={e => e.stopPropagation()}
           >
-            <button aria-label="ปิดหน้าต่างสมัครและส่งผลงาน" className="modal-close-btn" onClick={closePortalWithGuard}>
-              <X className="w-5 h-5" />
-            </button>
-
-            <h2 id="portal-modal-title" style={{ fontSize: '1.35rem', marginBottom: '4px', paddingRight: '44px' }}>
-              บัญชีผู้สมัครและยื่นผลงานประกวด
-            </h2>
+            <div className="modal-header-bar">
+              <div className="modal-header-main">
+                <h2 id="portal-modal-title" style={{ fontSize: '1.35rem', margin: 0 }}>
+                  บัญชีผู้สมัครและยื่นผลงานประกวด
+                </h2>
+              </div>
+              <button aria-label="ปิดหน้าต่างสมัครและส่งผลงาน" className="modal-close-btn" onClick={closePortalWithGuard}>
+                <X className="w-5 h-5" />
+              </button>
+            </div>
             <p className="modal-reassurance-line">
               กรอกครบ 3 ขั้นตอนหรือบันทึกแบบร่างไว้แก้ไขต่อได้จนถึงวันปิดรับสมัคร — สมัครฟรีไม่มีค่าใช้จ่าย
             </p>
@@ -4494,25 +4507,27 @@ export default function App() {
                     onChange={e => setRegForm({...regForm, fullName: e.target.value})}
                   />
                 </div>
-                <div className="form-group">
-                  <label htmlFor="reg-email" className="form-label">อีเมล (สำหรับรับผลการคัดเลือก) *</label>
-                  <input
-                    id="reg-email" type="email" required
-                    className="form-input"
-                    placeholder="name@example.com"
-                    value={regForm.email}
-                    onChange={e => setRegForm({...regForm, email: e.target.value})}
-                  />
-                </div>
-                <div className="form-group">
-                  <label htmlFor="reg-phone" className="form-label">เบอร์โทรศัพท์ติดต่อ *</label>
-                  <input
-                    id="reg-phone" type="tel" required
-                    className="form-input"
-                    placeholder="02-555-2000"
-                    value={regForm.phone}
-                    onChange={e => setRegForm({...regForm, phone: e.target.value})}
-                  />
+                <div className="form-grid-weighted form-row-gap">
+                  <div className="form-group">
+                    <label htmlFor="reg-email" className="form-label">อีเมล (สำหรับรับผลการคัดเลือก) *</label>
+                    <input
+                      id="reg-email" type="email" required
+                      className="form-input"
+                      placeholder="name@example.com"
+                      value={regForm.email}
+                      onChange={e => setRegForm({...regForm, email: e.target.value})}
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label htmlFor="reg-phone" className="form-label">เบอร์โทรศัพท์ติดต่อ *</label>
+                    <input
+                      id="reg-phone" type="tel" required
+                      className="form-input"
+                      placeholder="02-555-2000"
+                      value={regForm.phone}
+                      onChange={e => setRegForm({...regForm, phone: e.target.value})}
+                    />
+                  </div>
                 </div>
                 <div className="form-group">
                   <label htmlFor="reg-institution" className="form-label">สถาบัน / โรงเรียน / บริษัท *</label>
@@ -4603,7 +4618,7 @@ export default function App() {
                             style={{ padding: '6px 12px', fontSize: '0.8rem', minHeight: '44px' }}
                           >
                             <Plus className="w-3.5 h-3.5" />
-                            <span>+ สร้างโครงการใหม่</span>
+                            <span>สร้างโครงการใหม่</span>
                           </button>
                         )}
                         <button
@@ -4820,97 +4835,95 @@ export default function App() {
                             onChange={e => setSubForm({...subForm, titleEn: e.target.value})}
                           />
                         </div>
-                        <div className="responsive-two-col-grid" style={{ gap: '16px' }}>
-                          <div className="form-group">
-                            <label htmlFor="submission-category" className="form-label">หมวดหมู่ *</label>
-                            <select
-                              id="submission-category" className="form-input"
-                              value={subForm.category}
-                              onChange={e => setSubForm({...subForm, category: e.target.value})}
-                            >
-                              {activeDomains.map(cat => {
-                                const catCode = cat.code || cat.id;
-                                return (
-                                  <option key={catCode} value={catCode}>
-                                    {formatCategoryOptionLabel(cat)}
-                                  </option>
-                                );
-                              })}
-                            </select>
-                            {(() => {
-                              const activeCategory = activeDomains.find(
-                                d => d.id === subForm.category || d.code === subForm.category
-                              );
-                              if (!activeCategory) return null;
-                              const previewExamples = Array.isArray(activeCategory.exampleWorks)
-                                ? activeCategory.exampleWorks.slice(0, 3)
-                                : [];
+                        <div className="form-group">
+                          <label htmlFor="submission-category" className="form-label">หมวดหมู่ *</label>
+                          <select
+                            id="submission-category" className="form-input"
+                            value={subForm.category}
+                            onChange={e => setSubForm({...subForm, category: e.target.value})}
+                          >
+                            {activeDomains.map(cat => {
+                              const catCode = cat.code || cat.id;
                               return (
-                                <div className="submission-category-helper">
-                                  <p className="submission-category-helper-summary">
-                                    {activeCategory.summaryTh || activeCategory.desc}
-                                  </p>
-                                  {previewExamples.length > 0 && (
-                                    <div className="submission-category-helper-examples">
-                                      <span className="submission-category-helper-label">ตัวอย่าง:</span>
-                                      {previewExamples.map((ex, idx) => (
-                                        <span key={idx} className="submission-category-helper-chip">
-                                          {ex}
-                                        </span>
-                                      ))}
-                                    </div>
-                                  )}
-                                  <button
-                                    type="button"
-                                    className="submission-category-helper-btn"
-                                    onClick={() => {
-                                      setDomainModalFromSubmission(true);
-                                      setDetailDomainModal(activeCategory);
-                                    }}
-                                  >
-                                    <span>ดูรายละเอียดและเกณฑ์หมวดนี้</span>
-                                    <ArrowRight className="w-3.5 h-3.5" />
-                                  </button>
-                                </div>
+                                <option key={catCode} value={catCode}>
+                                  {formatCategoryOptionLabel(cat)}
+                                </option>
                               );
-                            })()}
-                          </div>
-                          <div className="form-group">
-                            <label htmlFor="submission-level" className="form-label">ประเภทการแข่งขัน *</label>
-                            <select
-                              id="submission-level" className="form-input"
-                              value={subForm.educationLevel}
-                              onChange={e => setSubForm({...subForm, educationLevel: e.target.value})}
-                            >
-                              {dynamicLevels.map(lvl => {
-                                const lvlCode = lvl.code || lvl.id;
-                                const trophyShort = lvl.trophyShortTh || (lvl.isRoyalTrophy ? activeTopTrophyShort : 'ถ้วยรางวัล มจพ.');
-                                return (
-                                  <option key={lvlCode} value={lvlCode}>
-                                    {lvl.nameTh} — ชิง{trophyShort}
-                                  </option>
-                                );
-                              })}
-                              {subForm.educationLevel === 'higher_and_above' &&
-                                !dynamicLevels.some(l => (l.code || l.id) === 'higher_and_above') && (
-                                  <option value="higher_and_above">ระดับอุดมศึกษาและบุคคลทั่วไป (ข้อมูลเดิมปี 2569)</option>
+                            })}
+                          </select>
+                          {(() => {
+                            const activeCategory = activeDomains.find(
+                              d => d.id === subForm.category || d.code === subForm.category
+                            );
+                            if (!activeCategory) return null;
+                            const previewExamples = Array.isArray(activeCategory.exampleWorks)
+                              ? activeCategory.exampleWorks.slice(0, 3)
+                              : [];
+                            return (
+                              <div className="submission-category-helper">
+                                <p className="submission-category-helper-summary">
+                                  {activeCategory.summaryTh || activeCategory.desc}
+                                </p>
+                                {previewExamples.length > 0 && (
+                                  <div className="submission-category-helper-examples">
+                                    <span className="submission-category-helper-label">ตัวอย่าง:</span>
+                                    {previewExamples.map((ex, idx) => (
+                                      <span key={idx} className="submission-category-helper-chip">
+                                        {ex}
+                                      </span>
+                                    ))}
+                                  </div>
                                 )}
-                            </select>
-                            {(() => {
-                              const activeTier = dynamicLevels.find(l => (l.code || l.id) === subForm.educationLevel);
-                              if (!activeTier) return null;
-                              return (
-                                <div style={{ marginTop: '6px', fontSize: '0.8rem', color: 'var(--ink-secondary)', lineHeight: 1.55 }}>
-                                  {activeTier.eligible}
-                                  {activeTier.requiresPrototype !== false && (
-                                    <> • <strong style={{ color: 'var(--kmutnb-vermilion)' }}>ต้องมีชิ้นงานต้นแบบ (Prototype) เป็น{'\u00A0'}ขั้นต่ำ</strong></>
-                                  )}
-                                </div>
-                              );
-                            })()}
-                          </div>
+                                <button
+                                  type="button"
+                                  className="submission-category-helper-btn"
+                                  onClick={() => {
+                                    setDomainModalFromSubmission(true);
+                                    setDetailDomainModal(activeCategory);
+                                  }}
+                                >
+                                  <span>ดูรายละเอียดและเกณฑ์หมวดนี้</span>
+                                  <ArrowRight className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            );
+                          })()}
                         </div>
-                        <div className="responsive-two-col-grid" style={{ gap: '16px' }}>
+                        <div className="form-group">
+                          <label htmlFor="submission-level" className="form-label">ประเภทการแข่งขัน *</label>
+                          <select
+                            id="submission-level" className="form-input"
+                            value={subForm.educationLevel}
+                            onChange={e => setSubForm({...subForm, educationLevel: e.target.value})}
+                          >
+                            {dynamicLevels.map(lvl => {
+                              const lvlCode = lvl.code || lvl.id;
+                              const trophyShort = lvl.trophyShortTh || (lvl.isRoyalTrophy ? activeTopTrophyShort : 'ถ้วยรางวัล มจพ.');
+                              return (
+                                <option key={lvlCode} value={lvlCode}>
+                                  {lvl.nameTh} — ชิง{trophyShort}
+                                </option>
+                              );
+                            })}
+                            {subForm.educationLevel === 'higher_and_above' &&
+                              !dynamicLevels.some(l => (l.code || l.id) === 'higher_and_above') && (
+                                <option value="higher_and_above">ระดับอุดมศึกษาและบุคคลทั่วไป (ข้อมูลเดิมปี 2569)</option>
+                              )}
+                          </select>
+                          {(() => {
+                            const activeTier = dynamicLevels.find(l => (l.code || l.id) === subForm.educationLevel);
+                            if (!activeTier) return null;
+                            return (
+                              <div className="submission-tier-helper">
+                                {activeTier.eligible}
+                                {activeTier.requiresPrototype !== false && (
+                                  <> • <strong style={{ color: 'var(--kmutnb-vermilion)' }}>ต้องมีชิ้นงานต้นแบบ (Prototype) เป็น{'\u00A0'}ขั้นต่ำ</strong></>
+                                )}
+                              </div>
+                            );
+                          })()}
+                        </div>
+                        <div className="form-grid-2 form-row-gap">
                           <div className="form-group">
                             <label htmlFor="submission-team" className="form-label">ชื่อทีม *</label>
                             <input
@@ -4949,7 +4962,7 @@ export default function App() {
                         <div className="form-group">
                           <label htmlFor="submission-abstract" className="form-label">รายละเอียดผลงาน *</label>
                           <textarea
-                            id="submission-abstract" rows={3}
+                            id="submission-abstract" rows={4}
                             className="form-input"
                             placeholder="อธิบายหลักการทำงาน ความคิดสร้างสรรค์ และประโยชน์ของผลงาน..."
                             value={subForm.abstractTh}
@@ -5003,73 +5016,93 @@ export default function App() {
                             </button>
                           </div>
 
-                          <div className="member-column-headers" aria-hidden="true">
-                            <span>ลำดับ</span>
-                            <span>ชื่อ-นามสกุล (คำนำหน้า + ชื่อ-สกุล) *</span>
-                            <span>เลขบัตรประชาชน / พาสปอร์ต</span>
-                            <span>บทบาทในทีม</span>
-                          </div>
-
-                          {(Array.isArray(subForm.members) ? subForm.members : [{ fullName: '', role: 'หัวหน้าทีม', idCard: '' }]).map((member, idx) => {
-                            const mObj = typeof member === 'string' ? { fullName: member, role: idx === 0 ? 'หัวหน้าทีม' : 'สมาชิก', idCard: '' } : member;
+                          {(() => {
+                            const membersList = Array.isArray(subForm.members) && subForm.members.length > 0
+                              ? subForm.members
+                              : [{ fullName: '', role: 'หัวหน้าทีม', idCard: '' }];
+                            const isSingleMember = membersList.length <= 1;
                             return (
-                              <div key={idx} className="member-input-row">
-                                <span className="member-index-badge">{idx + 1}.</span>
-                                <input
-                                  type="text"
-                                  aria-label={`ชื่อสมาชิกคนที่ ${idx + 1}`}
-                                  className="form-input"
-                                  placeholder={idx === 0 ? 'เช่น ผศ.ดร.สมชาย วิชาการ (หัวหน้าทีม)' : 'เช่น นางสาวมานี นวัตกรรม'}
-                                  value={mObj.fullName}
-                                  onChange={e => {
-                                    const next = [...(Array.isArray(subForm.members) ? subForm.members : [])];
-                                    next[idx] = { ...mObj, fullName: e.target.value };
-                                    setSubForm({ ...subForm, members: next });
-                                  }}
-                                />
-                                <input
-                                  type="text"
-                                  aria-label={`เลขบัตรประชาชนหรือพาสปอร์ตสมาชิกคนที่ ${idx + 1}`}
-                                  className="form-input"
-                                  style={{ fontFamily: 'var(--font-mono)' }}
-                                  placeholder="เช่น 1-1001-00000-00-1"
-                                  value={mObj.idCard}
-                                  onChange={e => {
-                                    const next = [...(Array.isArray(subForm.members) ? subForm.members : [])];
-                                    next[idx] = { ...mObj, idCard: formatCitizenIdInput(e.target.value) };
-                                    setSubForm({ ...subForm, members: next });
-                                  }}
-                                />
-                                <select
-                                  aria-label={`บทบาทสมาชิกคนที่ ${idx + 1}`}
-                                  className="form-input"
-                                  value={mObj.role || (idx === 0 ? 'หัวหน้าทีม' : 'สมาชิก')}
-                                  onChange={e => {
-                                    const next = [...(Array.isArray(subForm.members) ? subForm.members : [])];
-                                    next[idx] = { ...mObj, role: e.target.value };
-                                    setSubForm({ ...subForm, members: next });
-                                  }}
-                                >
-                                  <option value="หัวหน้าทีม">หัวหน้าทีม</option>
-                                  <option value="สมาชิก">สมาชิก</option>
-                                  <option value="ที่ปรึกษา">ที่ปรึกษา</option>
-                                </select>
-                                {(Array.isArray(subForm.members) && subForm.members.length > 1) && (
-                                  <button
-                                    type="button"
-                                    aria-label={`ลบสมาชิกคนที่ ${idx + 1}`}
-                                    onClick={() => {
-                                      const next = subForm.members.filter((_, i) => i !== idx);
-                                      setSubForm({ ...subForm, members: next });
-                                    }}
-                                    className="member-remove-btn"
-                                  >
-                                    <Trash2 className="w-4 h-4" />
-                                  </button>
-                                )}
-                              </div>
+                              <>
+                                <div className={`member-column-headers${isSingleMember ? ' is-single-member' : ''}`} aria-hidden="true">
+                                  <span>ลำดับ</span>
+                                  <span>ชื่อ-นามสกุล *</span>
+                                  <span>เลขบัตรประชาชน / พาสปอร์ต</span>
+                                  <span>บทบาทในทีม</span>
+                                  {!isSingleMember && <span />}
+                                </div>
+
+                                {membersList.map((member, idx) => {
+                                  const mObj = typeof member === 'string' ? { fullName: member, role: idx === 0 ? 'หัวหน้าทีม' : 'สมาชิก', idCard: '' } : member;
+                                  return (
+                                    <div key={idx} className={`member-input-row${isSingleMember ? ' is-single-member' : ''}`}>
+                                      <span className="member-index-badge">{idx + 1}.</span>
+                                      <div className="member-field-cell">
+                                        <span className="member-mobile-label">ชื่อ-นามสกุล *</span>
+                                        <input
+                                          type="text"
+                                          aria-label={`ชื่อสมาชิกคนที่ ${idx + 1}`}
+                                          className="form-input"
+                                          placeholder={idx === 0 ? 'เช่น ผศ.ดร.สมชาย วิชาการ' : 'เช่น นางสาวมานี นวัตกรรม'}
+                                          value={mObj.fullName}
+                                          onChange={e => {
+                                            const next = [...(Array.isArray(subForm.members) ? subForm.members : [])];
+                                            next[idx] = { ...mObj, fullName: e.target.value };
+                                            setSubForm({ ...subForm, members: next });
+                                          }}
+                                        />
+                                      </div>
+                                      <div className="member-field-cell">
+                                        <span className="member-mobile-label">เลขบัตรประชาชน / พาสปอร์ต</span>
+                                        <input
+                                          type="text"
+                                          aria-label={`เลขบัตรประชาชนหรือพาสปอร์ตสมาชิกคนที่ ${idx + 1}`}
+                                          className="form-input"
+                                          style={{ fontFamily: 'var(--font-mono)' }}
+                                          placeholder="1-1001-00000-00-1"
+                                          value={mObj.idCard}
+                                          onChange={e => {
+                                            const next = [...(Array.isArray(subForm.members) ? subForm.members : [])];
+                                            next[idx] = { ...mObj, idCard: formatCitizenIdInput(e.target.value) };
+                                            setSubForm({ ...subForm, members: next });
+                                          }}
+                                        />
+                                      </div>
+                                      <div className="member-field-cell">
+                                        <span className="member-mobile-label">บทบาทในทีม</span>
+                                        <select
+                                          aria-label={`บทบาทสมาชิกคนที่ ${idx + 1}`}
+                                          className="form-input"
+                                          value={mObj.role || (idx === 0 ? 'หัวหน้าทีม' : 'สมาชิก')}
+                                          onChange={e => {
+                                            const next = [...(Array.isArray(subForm.members) ? subForm.members : [])];
+                                            next[idx] = { ...mObj, role: e.target.value };
+                                            setSubForm({ ...subForm, members: next });
+                                          }}
+                                        >
+                                          <option value="หัวหน้าทีม">หัวหน้าทีม</option>
+                                          <option value="สมาชิก">สมาชิก</option>
+                                          <option value="ที่ปรึกษา">ที่ปรึกษา</option>
+                                        </select>
+                                      </div>
+                                      {!isSingleMember && (
+                                        <button
+                                          type="button"
+                                          aria-label={`ลบสมาชิกคนที่ ${idx + 1}`}
+                                          onClick={() => {
+                                            const next = subForm.members.filter((_, i) => i !== idx);
+                                            setSubForm({ ...subForm, members: next });
+                                          }}
+                                          className="member-remove-btn"
+                                        >
+                                          <Trash2 className="w-4 h-4" />
+                                        </button>
+                                      )}
+                                    </div>
+                                  );
+                                })}
+                              </>
                             );
-                          })}
+                          })()}
                           <p className="pdpa-notice-text">
                             ข้อมูลเลขบัตรประชาชน/พาสปอร์ต ใช้เพื่อการยืนยันตัวตนในการมอบรางวัลและออกเกียรติบัตรตาม พ.ร.บ. คุ้มครองข้อมูลส่วนบุคคล (PDPA) เท่านั้น และจะถูกปกปิดในหน้าสถานะสาธารณะ
                           </p>
@@ -5105,8 +5138,8 @@ export default function App() {
                               ใช้ข้อมูลเดียวกับหัวหน้าทีม
                             </button>
                           </div>
-                          <div className="responsive-two-col-grid" style={{ gap: '14px', marginBottom: '14px' }}>
-                            <div className="form-group" style={{ marginBottom: 0 }}>
+                          <div className="form-grid-weighted form-row-gap">
+                            <div className="form-group">
                               <label htmlFor="primary-coord-name" className="form-label">ชื่อ-นามสกุล *</label>
                               <input
                                 id="primary-coord-name"
@@ -5120,7 +5153,7 @@ export default function App() {
                                 })}
                               />
                             </div>
-                            <div className="form-group" style={{ marginBottom: 0 }}>
+                            <div className="form-group">
                               <label htmlFor="primary-coord-id" className="form-label">เลขบัตรประชาชน / พาสปอร์ต</label>
                               <input
                                 id="primary-coord-id"
@@ -5136,22 +5169,8 @@ export default function App() {
                               />
                             </div>
                           </div>
-                          <div className="responsive-two-col-grid" style={{ gap: '14px' }}>
-                            <div className="form-group" style={{ marginBottom: 0 }}>
-                              <label htmlFor="primary-coord-phone" className="form-label">โทรศัพท์ *</label>
-                              <input
-                                id="primary-coord-phone"
-                                type="tel"
-                                className="form-input"
-                                placeholder="02-555-2000"
-                                value={subForm.primaryCoordinator?.phone || ''}
-                                onChange={e => setSubForm({
-                                  ...subForm,
-                                  primaryCoordinator: { ...(subForm.primaryCoordinator || {}), phone: e.target.value }
-                                })}
-                              />
-                            </div>
-                            <div className="form-group" style={{ marginBottom: 0 }}>
+                          <div className="form-grid-weighted">
+                            <div className="form-group">
                               <label htmlFor="primary-coord-email" className="form-label">อีเมล *</label>
                               <input
                                 id="primary-coord-email"
@@ -5162,6 +5181,20 @@ export default function App() {
                                 onChange={e => setSubForm({
                                   ...subForm,
                                   primaryCoordinator: { ...(subForm.primaryCoordinator || {}), email: e.target.value }
+                                })}
+                              />
+                            </div>
+                            <div className="form-group">
+                              <label htmlFor="primary-coord-phone" className="form-label">โทรศัพท์ *</label>
+                              <input
+                                id="primary-coord-phone"
+                                type="tel"
+                                className="form-input"
+                                placeholder="02-555-2000"
+                                value={subForm.primaryCoordinator?.phone || ''}
+                                onChange={e => setSubForm({
+                                  ...subForm,
+                                  primaryCoordinator: { ...(subForm.primaryCoordinator || {}), phone: e.target.value }
                                 })}
                               />
                             </div>
@@ -5183,7 +5216,7 @@ export default function App() {
                                   style={{ width: '100%' }}
                                 >
                                   <Plus className="w-4 h-4" />
-                                  <span>+ เพิ่มผู้ประสานงานสำรอง (ถ้ามี)</span>
+                                  <span>เพิ่มผู้ประสานงานสำรอง (ถ้ามี)</span>
                                 </button>
                               </div>
                             );
@@ -5208,8 +5241,8 @@ export default function App() {
                                   </button>
                                 )}
                               </div>
-                              <div className="responsive-two-col-grid" style={{ gap: '14px', marginBottom: '14px' }}>
-                                <div className="form-group" style={{ marginBottom: 0 }}>
+                              <div className="form-grid-weighted form-row-gap">
+                                <div className="form-group">
                                   <label htmlFor="secondary-coord-name" className="form-label">ชื่อ-นามสกุล</label>
                                   <input
                                     id="secondary-coord-name"
@@ -5223,7 +5256,7 @@ export default function App() {
                                     })}
                                   />
                                 </div>
-                                <div className="form-group" style={{ marginBottom: 0 }}>
+                                <div className="form-group">
                                   <label htmlFor="secondary-coord-id" className="form-label">เลขบัตรประชาชน / พาสปอร์ต</label>
                                   <input
                                     id="secondary-coord-id"
@@ -5239,22 +5272,8 @@ export default function App() {
                                   />
                                 </div>
                               </div>
-                              <div className="responsive-two-col-grid" style={{ gap: '14px' }}>
-                                <div className="form-group" style={{ marginBottom: 0 }}>
-                                  <label htmlFor="secondary-coord-phone" className="form-label">โทรศัพท์</label>
-                                  <input
-                                    id="secondary-coord-phone"
-                                    type="tel"
-                                    className="form-input"
-                                    placeholder="02-555-2001"
-                                    value={sec.phone || ''}
-                                    onChange={e => setSubForm({
-                                      ...subForm,
-                                      secondaryCoordinator: { ...sec, phone: e.target.value }
-                                    })}
-                                  />
-                                </div>
-                                <div className="form-group" style={{ marginBottom: 0 }}>
+                              <div className="form-grid-weighted">
+                                <div className="form-group">
                                   <label htmlFor="secondary-coord-email" className="form-label">อีเมล</label>
                                   <input
                                     id="secondary-coord-email"
@@ -5268,13 +5287,28 @@ export default function App() {
                                     })}
                                   />
                                 </div>
+                                <div className="form-group">
+                                  <label htmlFor="secondary-coord-phone" className="form-label">โทรศัพท์</label>
+                                  <input
+                                    id="secondary-coord-phone"
+                                    type="tel"
+                                    className="form-input"
+                                    placeholder="02-555-2001"
+                                    value={sec.phone || ''}
+                                    onChange={e => setSubForm({
+                                      ...subForm,
+                                      secondaryCoordinator: { ...sec, phone: e.target.value }
+                                    })}
+                                  />
+                                </div>
                               </div>
                             </div>
                           );
                         })()}
 
-                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px', marginTop: '18px' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px', marginTop: '18px', flexWrap: 'wrap' }}>
                           <button type="button" onClick={() => setSubmissionStep(1)} className="btn-outline-editorial">
+                            <ArrowLeft className="w-4 h-4" />
                             <span>ย้อนกลับ</span>
                           </button>
                           <button
@@ -5423,7 +5457,8 @@ export default function App() {
                             className="btn-outline-editorial"
                             style={{ minHeight: '44px', padding: '6px 14px', fontSize: '0.82rem' }}
                           >
-                            ← ย้อนกลับไปแก้ไขข้อมูลสมาชิกและผู้ประสานงาน
+                            <ArrowLeft className="w-4 h-4" />
+                            <span>ย้อนกลับไปแก้ไขข้อมูลสมาชิกและผู้ประสานงาน</span>
                           </button>
                         </div>
                       </div>
@@ -5435,7 +5470,7 @@ export default function App() {
                         disabled={submissionLoading || (deadlinePassed && user?.role !== 'ADMIN')}
                         onClick={() => handleSubmission(true)}
                         className="btn-outline-editorial"
-                        style={{ flex: 1 }}
+                        style={{ flex: '1 1 200px' }}
                       >
                         <Save className="w-4 h-4" />
                         <span>{submissionLoading ? 'กำลังบันทึก...' : 'บันทึกแบบร่าง'}</span>
@@ -5445,7 +5480,7 @@ export default function App() {
                         disabled={submissionLoading || timeLeft.expired || (deadlinePassed && user?.role !== 'ADMIN')}
                         onClick={() => handleSubmission(false)}
                         className="btn-solid-primary"
-                        style={{ flex: 1 }}
+                        style={{ flex: '1 1 200px' }}
                       >
                         <Send className="w-4 h-4" />
                         <span>{submissionLoading ? 'กำลังส่ง...' : 'ส่งผลงานฉบับสมบูรณ์'}</span>
@@ -5462,20 +5497,23 @@ export default function App() {
       {/* --- MODAL 2: STATUS CHECK & OFFICIAL SUBMISSION DOSSIER --- */}
       {showStatusModal && (
         <div className="modal-overlay" onClick={() => setShowStatusModal(false)}>
-          <div className="modal-box" role="dialog" aria-modal="true" aria-labelledby="status-modal-title" style={{ maxWidth: '820px' }} onClick={e => e.stopPropagation()}>
-            <button aria-label="ปิดหน้าต่างตรวจสอบสถานะ" className="modal-close-btn" onClick={() => setShowStatusModal(false)}>
-              <X className="w-5 h-5" />
-            </button>
+          <div className="modal-box" role="dialog" aria-modal="true" tabIndex={-1} aria-labelledby="status-modal-title" style={{ maxWidth: '820px' }} onClick={e => e.stopPropagation()}>
+            <div className="modal-header-bar">
+              <div className="modal-header-main">
+                <h2 id="status-modal-title" style={{ fontSize: '1.35rem', margin: '0 0 6px 0', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <Search className="w-5 h-5" style={{ color: 'var(--kmutnb-vermilion)' }} />
+                  <span>ตรวจสอบสถานะและรายละเอียดผลงาน</span>
+                </h2>
+                <p style={{ fontSize: '0.88rem', color: 'var(--ink-secondary)', margin: 0 }}>
+                  กรอกรหัสผลงานเพื่อดูรายละเอียดใบสมัคร สถานะการเข้ารอบ และไฟล์ประกอบผลงาน
+                </p>
+              </div>
+              <button aria-label="ปิดหน้าต่างตรวจสอบสถานะ" className="modal-close-btn" onClick={() => setShowStatusModal(false)}>
+                <X className="w-5 h-5" />
+              </button>
+            </div>
 
-            <h2 id="status-modal-title" style={{ fontSize: '1.35rem', marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '8px', paddingRight: '44px' }}>
-              <Search className="w-5 h-5" style={{ color: 'var(--kmutnb-vermilion)' }} />
-              <span>ตรวจสอบสถานะและรายละเอียดผลงาน</span>
-            </h2>
-            <p style={{ fontSize: '0.88rem', color: 'var(--ink-secondary)', marginBottom: '14px' }}>
-              กรอกรหัสผลงานเพื่อดูรายละเอียดใบสมัคร สถานะการเข้ารอบ และไฟล์ประกอบผลงาน
-            </p>
-
-            <form onSubmit={handleStatusCheck} style={{ display: 'flex', gap: '10px', marginBottom: '12px' }}>
+            <form onSubmit={handleStatusCheck} className="status-search-form">
               <label htmlFor="status-search" className="sr-only">รหัสติดตามผลงาน</label>
               <input
                 id="status-search" type="text" required
@@ -5485,7 +5523,7 @@ export default function App() {
                 value={trackingSearch}
                 onChange={e => setTrackingSearch(e.target.value)}
               />
-              <button type="submit" className="btn-solid-primary" style={{ flexShrink: 0 }}>
+              <button type="submit" className="btn-solid-primary">
                 <span>ค้นหา</span>
               </button>
             </form>
@@ -5550,12 +5588,12 @@ export default function App() {
                     <strong className="dossier-value">{statusResult.teamName}</strong>
                   </div>
                   <div className="dossier-field">
-                    <span className="dossier-label">หมวดหมู่</span>
-                    <strong className="dossier-value">{statusResult.categoryNameTh}</strong>
-                  </div>
-                  <div className="dossier-field">
                     <span className="dossier-label">ประเภทการแข่งขัน</span>
                     <strong className="dossier-value">{statusResult.educationLevelNameTh}</strong>
+                  </div>
+                  <div className="dossier-field" style={{ gridColumn: '1 / -1' }}>
+                    <span className="dossier-label">หมวดหมู่</span>
+                    <strong className="dossier-value">{statusResult.categoryNameTh}</strong>
                   </div>
                   <div className="dossier-field" style={{ gridColumn: '1 / -1' }}>
                     <span className="dossier-label">สังกัด</span>
@@ -5697,7 +5735,14 @@ export default function App() {
                           className="btn-outline-editorial"
                           style={{ padding: '5px 12px', fontSize: '0.78rem', minHeight: '44px' }}
                         >
-                          {showLateArtifactEditor ? 'ซ่อนฟอร์มอัปเดตไฟล์' : '+ แนบ/อัปเดต Poster & Presentation เพิ่มเติม'}
+                          {showLateArtifactEditor ? (
+                            <span>ซ่อนฟอร์มอัปเดตไฟล์</span>
+                          ) : (
+                            <>
+                              <Plus className="w-3.5 h-3.5" />
+                              <span>แนบ/อัปเดต Poster &amp; Presentation เพิ่มเติม</span>
+                            </>
+                          )}
                         </button>
                       </div>
                     ) : (
@@ -5817,36 +5862,37 @@ export default function App() {
           selectedWinnerModal.id === EVENT_HIGHLIGHT_HYPE_2569.id;
         return (
           <div className="modal-overlay" onClick={() => setSelectedWinnerModal(null)}>
-            <div className="modal-box winner-video-modal-box" role="dialog" aria-modal="true" aria-labelledby="winner-modal-title" style={{ maxWidth: '860px' }} onClick={e => e.stopPropagation()}>
-              <button aria-label={isPromo2570 ? 'ปิดหน้าต่างวิดีโอประชาสัมพันธ์' : 'ปิดหน้าต่างรายละเอียดผลงาน'} className="modal-close-btn" onClick={() => setSelectedWinnerModal(null)}>
-                <X className="w-5 h-5" />
-              </button>
-
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '14px', flexWrap: 'wrap', paddingRight: '52px' }}>
-                {isPromo2570 ? (
-                  <>
-                    <span className="badge-winner">วิดีโอประชาสัมพันธ์ • 2570</span>
-                    <span className="badge-category">ปีการประกวด 2570</span>
-                    <span className="badge-category">{selectedWinnerModal.category}</span>
-                  </>
-                ) : (
-                  <>
-                    {renderAwardBadge(selectedWinnerModal)}
-                    <span className="badge-category">
-                      ปีการประกวด {selectedWinnerModal.year || '2569'}
-                    </span>
-                    <span className="badge-category">
-                      {selectedWinnerModal.categoryNameTh || getCategoryNameTh(selectedWinnerModal)}
-                    </span>
-                    <span className="badge-category">
-                      {selectedWinnerModal.educationLevelNameTh || getLevelNameTh(selectedWinnerModal, selectedWinnerModal.year)}
-                    </span>
-                  </>
-                )}
-                <span className="winner-video-badge">
-                  <Film className="w-3.5 h-3.5" />
-                  <span>VIDEO • {modalVideoInfo.duration}</span>
-                </span>
+            <div className="modal-box winner-video-modal-box" role="dialog" aria-modal="true" tabIndex={-1} aria-labelledby="winner-modal-title" style={{ maxWidth: '860px' }} onClick={e => e.stopPropagation()}>
+              <div className="modal-header-bar">
+                <div className="modal-header-main" style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  {isPromo2570 ? (
+                    <>
+                      <span className="badge-winner">วิดีโอประชาสัมพันธ์ • 2570</span>
+                      <span className="badge-category">ปีการประกวด 2570</span>
+                      <span className="badge-category">{selectedWinnerModal.category}</span>
+                    </>
+                  ) : (
+                    <>
+                      {renderAwardBadge(selectedWinnerModal)}
+                      <span className="badge-category">
+                        ปีการประกวด {selectedWinnerModal.year || '2569'}
+                      </span>
+                      <span className="badge-category">
+                        {selectedWinnerModal.categoryNameTh || getCategoryNameTh(selectedWinnerModal)}
+                      </span>
+                      <span className="badge-category">
+                        {selectedWinnerModal.educationLevelNameTh || getLevelNameTh(selectedWinnerModal, selectedWinnerModal.year)}
+                      </span>
+                    </>
+                  )}
+                  <span className="winner-video-badge">
+                    <Film className="w-3.5 h-3.5" />
+                    <span>VIDEO • {modalVideoInfo.duration}</span>
+                  </span>
+                </div>
+                <button aria-label={isPromo2570 ? 'ปิดหน้าต่างวิดีโอประชาสัมพันธ์' : 'ปิดหน้าต่างรายละเอียดผลงาน'} className="modal-close-btn" onClick={() => setSelectedWinnerModal(null)}>
+                  <X className="w-5 h-5" />
+                </button>
               </div>
 
               {/* 16:9 Cinema Video Player Stage */}
@@ -6166,20 +6212,31 @@ export default function App() {
               className="modal-box"
               role="dialog"
               aria-modal="true"
+              tabIndex={-1}
               aria-labelledby="domain-modal-title"
               style={{ maxWidth: '720px' }}
               onClick={e => e.stopPropagation()}
             >
-              <button
-                aria-label="ปิดหน้าต่างรายละเอียดประเภทการแข่งขัน"
-                className="modal-close-btn"
-                onClick={() => {
-                  setDetailDomainModal(null);
-                  setDomainModalFromSubmission(false);
-                }}
-              >
-                <X className="w-5 h-5" />
-              </button>
+              <div className="modal-header-bar">
+                <div className="modal-header-main">
+                  <h2 id="domain-modal-title" style={{ fontSize: '1.38rem', margin: '0 0 4px 0', color: 'var(--ink-primary)' }}>
+                    {detailDomainModal.titleTh}
+                  </h2>
+                  <div style={{ fontFamily: 'var(--font-display)', fontSize: '0.86rem', color: 'var(--kmutnb-vermilion)', fontWeight: 600 }}>
+                    {detailDomainModal.titleEn}
+                  </div>
+                </div>
+                <button
+                  aria-label="ปิดหน้าต่างรายละเอียดประเภทการแข่งขัน"
+                  className="modal-close-btn"
+                  onClick={() => {
+                    setDetailDomainModal(null);
+                    setDomainModalFromSubmission(false);
+                  }}
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
 
               <div style={{ width: '100%', height: '200px', borderRadius: '14px', overflow: 'hidden', marginBottom: '18px', border: '1px solid var(--border-hairline)', position: 'relative' }}>
                 <img
@@ -6192,15 +6249,9 @@ export default function App() {
                   <span style={{ padding: '4px 10px', borderRadius: '999px', background: 'rgba(14, 21, 37, 0.85)', color: 'var(--honor-gold-bright)', fontSize: '0.78rem', fontWeight: 700, border: '1px solid rgba(226, 180, 75, 0.45)' }}>
                     {(detailDomainModal.indexLabel || '').replace(/^DOMAIN\s*0*(\d+)/i, 'หมวดที่ $1') || 'หมวดนวัตกรรม'}
                   </span>
-                  <span style={{ fontFamily: 'var(--font-display)', fontSize: '0.88rem', color: '#FFFFFF', fontWeight: 700 }}>
-                    {detailDomainModal.titleEn}
-                  </span>
                 </div>
               </div>
 
-              <h2 id="domain-modal-title" style={{ fontSize: '1.4rem', marginBottom: '8px', color: 'var(--ink-primary)' }}>
-                {detailDomainModal.titleTh}
-              </h2>
               <p style={{ fontSize: '0.94rem', lineHeight: 1.75, color: 'var(--ink-secondary)', marginBottom: '20px' }}>
                 {detailDomainModal.overview || detailDomainModal.summaryTh || detailDomainModal.desc}
               </p>
@@ -6416,37 +6467,30 @@ export default function App() {
             className="modal-box"
             role="dialog"
             aria-modal="true"
+            tabIndex={-1}
             aria-labelledby="judging-modal-title"
             style={{ maxWidth: '1080px', width: '95vw', maxHeight: '90vh', overflowY: 'auto' }}
             onClick={e => e.stopPropagation()}
           >
-            <button
-              aria-label="ปิดหน้าต่างระบบประเมินและจัดการการแข่งขัน"
-              className="modal-close-btn"
-              onClick={() => setShowJudgingModal(false)}
-            >
-              <X className="w-5 h-5" />
-            </button>
-
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '16px', flexWrap: 'wrap', marginBottom: '18px', paddingRight: '44px' }}>
-              <div>
+            <div className="modal-header-bar">
+              <div className="modal-header-main">
                 <h2 id="judging-modal-title" style={{ fontSize: '1.35rem', color: 'var(--ink-primary)', margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <ShieldCheck className="w-5 h-5" style={{ color: 'var(--kmutnb-vermilion)' }} />
                   <span>ระบบประเมินคะแนนแบบรูบริกถ่วงน้ำหนัก และบริหารจัดการการประกวดรายปี</span>
                 </h2>
-                <p style={{ fontSize: '0.84rem', color: 'var(--ink-secondary)', marginTop: '4px' }}>
+                <p style={{ fontSize: '0.84rem', color: 'var(--ink-secondary)', marginTop: '4px', marginBottom: 0 }}>
                   {user?.role === 'ADMIN' ? 'ผู้ดูแลระบบและกรรมการกลาง (Admin & Judge Workspace)' : 'กรรมการผู้ทรงคุณวุฒิประจำสาขา (Category Judge Workspace)'}
                 </p>
               </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+              <div className="modal-header-actions">
                 <label htmlFor="judge-year-select" style={{ fontSize: '0.84rem', color: 'var(--ink-secondary)', fontWeight: 600 }}>
                   ปีการแข่งขัน (พ.ศ.):
                 </label>
                 <select
                   id="judge-year-select"
                   className="form-input"
-                  style={{ width: 'auto', minWidth: '150px', padding: '7px 12px' }}
+                  style={{ width: 'auto', minWidth: '215px' }}
                   value={selectedJudgeYear}
                   onChange={e => {
                     const nextYear = Number(e.target.value);
@@ -6461,6 +6505,13 @@ export default function App() {
                     </option>
                   ))}
                 </select>
+                <button
+                  aria-label="ปิดหน้าต่างระบบประเมินและจัดการการแข่งขัน"
+                  className="modal-close-btn"
+                  onClick={() => setShowJudgingModal(false)}
+                >
+                  <X className="w-5 h-5" />
+                </button>
               </div>
             </div>
 
@@ -6535,10 +6586,11 @@ export default function App() {
                 </div>
 
                 {/* Category & Education Level Filters */}
-                <div className="responsive-two-col-grid" style={{ gap: '12px', marginBottom: '16px' }}>
-                  <div>
-                    <label className="form-label" style={{ fontSize: '0.8rem' }}>กรองตามกลุ่มนวัตกรรม</label>
+                <div className="form-grid-filter" style={{ marginBottom: '16px' }}>
+                  <div className="form-group">
+                    <label htmlFor="judge-cat-filter" className="form-label" style={{ fontSize: '0.8rem' }}>กรองตามกลุ่มนวัตกรรม</label>
                     <select
+                      id="judge-cat-filter"
                       className="form-input"
                       value={judgeCategoryFilter}
                       onChange={e => setJudgeCategoryFilter(e.target.value)}
@@ -6548,15 +6600,16 @@ export default function App() {
                         const catCode = cat.code || cat.id;
                         return (
                           <option key={catCode} value={catCode}>
-                            {cat.nameTh} ({catCode})
+                            {cat.nameTh}
                           </option>
                         );
                       })}
                     </select>
                   </div>
-                  <div>
-                    <label className="form-label" style={{ fontSize: '0.8rem' }}>กรองตามประเภทการแข่งขัน</label>
+                  <div className="form-group">
+                    <label htmlFor="judge-level-filter" className="form-label" style={{ fontSize: '0.8rem' }}>กรองตามประเภทการแข่งขัน</label>
                     <select
+                      id="judge-level-filter"
                       className="form-input"
                       value={judgeLevelFilter}
                       onChange={e => setJudgeLevelFilter(e.target.value)}
@@ -6591,8 +6644,9 @@ export default function App() {
                       </div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
                         <select
+                          aria-label="เลือกรอบการประเมิน"
                           className="form-input"
-                          style={{ width: 'auto', padding: '6px 10px', fontSize: '0.82rem' }}
+                          style={{ width: 'auto', minWidth: '220px', fontSize: '0.84rem' }}
                           value={evalRound}
                           onChange={e => openEvaluationDrawer(activeEvalSubmission, e.target.value)}
                         >
@@ -6716,7 +6770,7 @@ export default function App() {
                               </div>
                               <div style={{ fontWeight: 700, color: 'var(--ink-primary)', fontSize: '0.98rem' }}>{sub.titleTh}</div>
                               <div style={{ fontSize: '0.82rem', color: 'var(--ink-secondary)', marginTop: '3px' }}>
-                                ทีม {sub.teamName} • {sub.affiliation}
+                                ทีม {sub.teamName}{sub.affiliation ? ` • ${sub.affiliation}` : ''}
                               </div>
                               <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', marginTop: '8px', fontSize: '0.8rem' }}>
                                 {sub.artifacts?.proposalPdfUrl && (
@@ -6831,37 +6885,53 @@ export default function App() {
                   <h3 style={{ margin: '0 0 12px 0', color: 'var(--ink-primary)', fontSize: '0.98rem' }}>
                     เพิ่มกรรมการและผูกเข้ากับกลุ่มนวัตกรรม (ไม่ต้องจัดการเป็นรายชิ้นงาน)
                   </h3>
-                  <div className="responsive-two-col-grid" style={{ gap: '10px', marginBottom: '10px' }}>
-                    <input
-                      type="text"
-                      required
-                      className="form-input"
-                      placeholder="ชื่อ-นามสกุลกรรมการ *"
-                      value={newJudgeForm.fullName}
-                      onChange={e => setNewJudgeForm(prev => ({ ...prev, fullName: e.target.value }))}
-                    />
-                    <input
-                      type="email"
-                      required
-                      className="form-input"
-                      placeholder="อีเมลสำหรับเข้าสู่ระบบกรรมการ *"
-                      value={newJudgeForm.email}
-                      onChange={e => setNewJudgeForm(prev => ({ ...prev, email: e.target.value }))}
-                    />
-                    <input
-                      type="password"
-                      className="form-input"
-                      placeholder="รหัสผ่านเริ่มต้น (อย่างน้อย 8 ตัวอักษร)"
-                      value={newJudgeForm.password}
-                      onChange={e => setNewJudgeForm(prev => ({ ...prev, password: e.target.value }))}
-                    />
-                    <input
-                      type="text"
-                      className="form-input"
-                      placeholder="สังกัด / คณะ / หน่วยงาน"
-                      value={newJudgeForm.institution}
-                      onChange={e => setNewJudgeForm(prev => ({ ...prev, institution: e.target.value }))}
-                    />
+                  <div className="form-grid-2 form-row-gap">
+                    <div className="form-group">
+                      <label htmlFor="judge-name" className="form-label">ชื่อ-นามสกุลกรรมการ *</label>
+                      <input
+                        id="judge-name"
+                        type="text"
+                        required
+                        className="form-input"
+                        placeholder="เช่น ผศ.ดร.สมชาย วิชาการ"
+                        value={newJudgeForm.fullName}
+                        onChange={e => setNewJudgeForm(prev => ({ ...prev, fullName: e.target.value }))}
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label htmlFor="judge-email" className="form-label">อีเมลสำหรับเข้าสู่ระบบกรรมการ *</label>
+                      <input
+                        id="judge-email"
+                        type="email"
+                        required
+                        className="form-input"
+                        placeholder="judge@kmutnb.ac.th"
+                        value={newJudgeForm.email}
+                        onChange={e => setNewJudgeForm(prev => ({ ...prev, email: e.target.value }))}
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label htmlFor="judge-password" className="form-label">รหัสผ่านเริ่มต้น (อย่างน้อย 8 ตัวอักษร)</label>
+                      <input
+                        id="judge-password"
+                        type="password"
+                        className="form-input"
+                        placeholder="อย่างน้อย 8 ตัวอักษร"
+                        value={newJudgeForm.password}
+                        onChange={e => setNewJudgeForm(prev => ({ ...prev, password: e.target.value }))}
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label htmlFor="judge-institution" className="form-label">สังกัด / คณะ / หน่วยงาน</label>
+                      <input
+                        id="judge-institution"
+                        type="text"
+                        className="form-input"
+                        placeholder="เช่น คณะวิศวกรรมศาสตร์ มจพ."
+                        value={newJudgeForm.institution}
+                        onChange={e => setNewJudgeForm(prev => ({ ...prev, institution: e.target.value }))}
+                      />
+                    </div>
                   </div>
                   <div style={{ marginBottom: '12px' }}>
                     <div style={{ fontSize: '0.82rem', color: 'var(--ink-secondary)', marginBottom: '6px' }}>
@@ -6874,10 +6944,11 @@ export default function App() {
                         return (
                           <label
                             key={catCode}
-                            style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '6px 10px', borderRadius: '8px', background: checked ? '#FFF7ED' : 'var(--bg-surface)', border: checked ? '1px solid var(--kmutnb-vermilion)' : '1px solid var(--border-hairline)', fontSize: '0.8rem', cursor: 'pointer' }}
+                            className={`admin-checkbox-pill ${checked ? 'is-checked' : ''}`}
                           >
                             <input
                               type="checkbox"
+                              style={{ width: '16px', height: '16px', accentColor: 'var(--kmutnb-vermilion)', cursor: 'pointer' }}
                               checked={checked}
                               onChange={() => {
                                 setNewJudgeForm(prev => ({
@@ -6998,14 +7069,41 @@ export default function App() {
 
                 {/* 1. Rubric Weights Editor */}
                 <form onSubmit={handleSaveRubricWeights} className="admin-panel-section">
-                  <h3 style={{ margin: '0 0 10px 0', color: 'var(--ink-primary)', fontSize: '0.98rem' }}>
-                    1. ตั้งค่าเกณฑ์คะแนนรูบริก (ระดับ 5-4-3-2-1) และค่าน้ำหนักแต่ละข้อ (รวม 100%) ประจำปี {selectedJudgeYear}
-                  </h3>
+                  {(() => {
+                    const totalRubricWeight = rubricCriteria.reduce((sum, c) => sum + (Number(c.weight) || 0), 0);
+                    const weightValid = Math.round(totalRubricWeight * 100) / 100 === 100;
+                    return (
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginBottom: '10px' }}>
+                        <h3 style={{ margin: 0, color: 'var(--ink-primary)', fontSize: '0.98rem' }}>
+                          1. ตั้งค่าเกณฑ์คะแนนรูบริก (ระดับ 5-4-3-2-1) และค่าน้ำหนักแต่ละข้อ (รวม 100%) ประจำปี {selectedJudgeYear}
+                        </h3>
+                        <span
+                          style={{
+                            padding: '4px 10px',
+                            borderRadius: '999px',
+                            fontSize: '0.78rem',
+                            fontWeight: 700,
+                            fontVariantNumeric: 'tabular-nums',
+                            background: weightValid ? 'var(--status-success-bg)' : 'var(--status-error-bg)',
+                            border: `1px solid ${weightValid ? 'var(--status-success-border)' : 'var(--status-error-border)'}`,
+                            color: weightValid ? 'var(--status-success-ink)' : 'var(--status-error-ink)'
+                          }}
+                        >
+                          รวมปัจจุบัน: {totalRubricWeight}%
+                        </span>
+                      </div>
+                    );
+                  })()}
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '12px' }}>
+                    <div className="admin-rubric-header" aria-hidden="true">
+                      <span>ชื่อเกณฑ์การประเมิน</span>
+                      <span style={{ textAlign: 'right' }}>น้ำหนัก (%)</span>
+                    </div>
                     {rubricCriteria.map((crit, idx) => (
-                      <div key={crit.id || idx} style={{ display: 'grid', gridTemplateColumns: '2fr 90px', gap: '10px', alignItems: 'center' }}>
+                      <div key={crit.id || idx} className="admin-rubric-row">
                         <input
                           type="text"
+                          aria-label={`ชื่อเกณฑ์การประเมินข้อที่ ${idx + 1}`}
                           className="form-input"
                           value={crit.titleTh}
                           onChange={e => {
@@ -7017,7 +7115,9 @@ export default function App() {
                           type="number"
                           min="1"
                           max="100"
+                          aria-label={`ค่าน้ำหนักเกณฑ์ข้อที่ ${idx + 1} (เปอร์เซ็นต์)`}
                           className="form-input"
+                          style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}
                           value={crit.weight}
                           onChange={e => {
                             const val = Number(e.target.value);
@@ -7092,41 +7192,59 @@ export default function App() {
                         }
                       >
                         <Plus className="w-3.5 h-3.5" />
-                        <span>+ เพิ่มข้อเกณฑ์กลาง</span>
+                        <span>เพิ่มข้อเกณฑ์กลาง</span>
                       </button>
                     </div>
                     {sharedCriteriaForm.admissionRules.map((rule, idx) => (
-                      <div key={rule.key || idx} className="admin-list-row admin-list-row-rule">
-                        <input
-                          type="text"
-                          className="form-input"
-                          placeholder="ป้ายกำกับ (เช่น บังคับ)"
-                          value={rule.badgeTh || ''}
-                          onChange={e => {
-                            const val = e.target.value;
-                            setSharedCriteriaForm(prev => ({
-                              ...prev,
-                              admissionRules: prev.admissionRules.map((r, i) => (i === idx ? { ...r, badgeTh: val } : r))
-                            }));
-                          }}
-                        />
-                        <input
-                          type="text"
+                      <div key={rule.key || idx} className="admin-rule-card">
+                        <div className="admin-rule-card-top">
+                          <input
+                            type="text"
+                            aria-label={`ป้ายกำกับข้อเกณฑ์ที่ ${idx + 1}`}
+                            className="form-input"
+                            placeholder="ป้ายกำกับ (เช่น บังคับ)"
+                            value={rule.badgeTh || ''}
+                            onChange={e => {
+                              const val = e.target.value;
+                              setSharedCriteriaForm(prev => ({
+                                ...prev,
+                                admissionRules: prev.admissionRules.map((r, i) => (i === idx ? { ...r, badgeTh: val } : r))
+                              }));
+                            }}
+                          />
+                          <input
+                            type="text"
+                            required
+                            aria-label={`หัวข้อเกณฑ์ที่ ${idx + 1}`}
+                            className="form-input"
+                            placeholder="หัวข้อเกณฑ์ *"
+                            value={rule.titleTh}
+                            onChange={e => {
+                              const val = e.target.value;
+                              setSharedCriteriaForm(prev => ({
+                                ...prev,
+                                admissionRules: prev.admissionRules.map((r, i) => (i === idx ? { ...r, titleTh: val } : r))
+                              }));
+                            }}
+                          />
+                          <button
+                            type="button"
+                            aria-label="ลบข้อเกณฑ์กลาง"
+                            className="admin-list-remove-btn"
+                            onClick={() =>
+                              setSharedCriteriaForm(prev => ({
+                                ...prev,
+                                admissionRules: prev.admissionRules.filter((_, i) => i !== idx)
+                              }))
+                            }
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                        <textarea
+                          rows={2}
                           required
-                          className="form-input"
-                          placeholder="หัวข้อเกณฑ์ *"
-                          value={rule.titleTh}
-                          onChange={e => {
-                            const val = e.target.value;
-                            setSharedCriteriaForm(prev => ({
-                              ...prev,
-                              admissionRules: prev.admissionRules.map((r, i) => (i === idx ? { ...r, titleTh: val } : r))
-                            }));
-                          }}
-                        />
-                        <input
-                          type="text"
-                          required
+                          aria-label={`รายละเอียดเกณฑ์ที่ ${idx + 1}`}
                           className="form-input"
                           placeholder="รายละเอียดเกณฑ์ *"
                           value={rule.detailTh}
@@ -7138,19 +7256,6 @@ export default function App() {
                             }));
                           }}
                         />
-                        <button
-                          type="button"
-                          aria-label="ลบข้อเกณฑ์กลาง"
-                          className="admin-list-remove-btn"
-                          onClick={() =>
-                            setSharedCriteriaForm(prev => ({
-                              ...prev,
-                              admissionRules: prev.admissionRules.filter((_, i) => i !== idx)
-                            }))
-                          }
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
                       </div>
                     ))}
                   </div>
@@ -7219,47 +7324,70 @@ export default function App() {
                     })}
                   </div>
 
-                  <div className="responsive-two-col-grid" style={{ gap: '10px', marginBottom: '10px' }}>
+                  <div className="form-grid-code-name form-row-gap">
+                    <div className="form-group">
+                      <label htmlFor="cat-code" className="form-label">รหัสกลุ่มนวัตกรรม *</label>
+                      <input
+                        id="cat-code"
+                        type="text"
+                        required
+                        className="form-input"
+                        style={{ fontFamily: 'var(--font-mono)' }}
+                        placeholder="เช่น ai_robotics"
+                        value={newCategoryForm.code}
+                        onChange={e => setNewCategoryForm(prev => ({ ...prev, code: e.target.value }))}
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label htmlFor="cat-name-th" className="form-label">ชื่อกลุ่มนวัตกรรม (ภาษาไทย) *</label>
+                      <input
+                        id="cat-name-th"
+                        type="text"
+                        required
+                        className="form-input"
+                        placeholder="ระบุชื่อหมวดหมู่ภาษาไทย"
+                        value={newCategoryForm.nameTh}
+                        onChange={e => setNewCategoryForm(prev => ({ ...prev, nameTh: e.target.value }))}
+                      />
+                    </div>
+                  </div>
+                  <div className="form-group">
+                    <label htmlFor="cat-name-en" className="form-label">ชื่อกลุ่มนวัตกรรม (English)</label>
                     <input
-                      type="text"
-                      required
-                      className="form-input"
-                      placeholder="รหัสกลุ่มนวัตกรรม เช่น ai_robotics *"
-                      value={newCategoryForm.code}
-                      onChange={e => setNewCategoryForm(prev => ({ ...prev, code: e.target.value }))}
-                    />
-                    <input
-                      type="text"
-                      required
-                      className="form-input"
-                      placeholder="ชื่อกลุ่มนวัตกรรม (ภาษาไทย) *"
-                      value={newCategoryForm.nameTh}
-                      onChange={e => setNewCategoryForm(prev => ({ ...prev, nameTh: e.target.value }))}
-                    />
-                    <input
+                      id="cat-name-en"
                       type="text"
                       className="form-input"
-                      placeholder="ชื่อกลุ่มนวัตกรรม (English)"
+                      placeholder="e.g. Engineering, AI & Smart Devices"
                       value={newCategoryForm.nameEn}
                       onChange={e => setNewCategoryForm(prev => ({ ...prev, nameEn: e.target.value }))}
                     />
+                  </div>
+                  <div className="form-group">
+                    <label htmlFor="cat-summary" className="form-label">คำอธิบายสั้นสำหรับหน้าการ์ดและ Step 1</label>
                     <input
+                      id="cat-summary"
                       type="text"
                       className="form-input"
-                      placeholder="คำอธิบายสั้นสำหรับหน้าการ์ดและ Step 1 (summaryTh)"
+                      placeholder="สรุปสั้น ๆ ให้ผู้สมัครเข้าใจขอบเขตหมวดนี้"
                       value={newCategoryForm.summaryTh}
                       onChange={e => setNewCategoryForm(prev => ({ ...prev, summaryTh: e.target.value }))}
                     />
                   </div>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '12px' }}>
+                  <div className="form-group">
+                    <label htmlFor="cat-desc" className="form-label">คำนิยามขอบเขตทางการ (Overview ใน Popup)</label>
                     <textarea
+                      id="cat-desc"
                       rows={2}
                       className="form-input"
                       placeholder="คำนิยามขอบเขตทางการ (descriptionTh / overview ใน Popup)"
                       value={newCategoryForm.description}
                       onChange={e => setNewCategoryForm(prev => ({ ...prev, description: e.target.value }))}
                     />
+                  </div>
+                  <div className="form-group">
+                    <label htmlFor="cat-overlap" className="form-label">คำแนะนำกรณีผลงานคาบเกี่ยวหลายหมวด</label>
                     <textarea
+                      id="cat-overlap"
                       rows={2}
                       className="form-input"
                       placeholder="คำแนะนำกรณีผลงานคาบเกี่ยวหลายหมวด (overlapHintTh)"
@@ -7284,13 +7412,21 @@ export default function App() {
                         }
                       >
                         <Plus className="w-3.5 h-3.5" />
-                        <span>+ เพิ่มหัวข้อย่อย</span>
+                        <span>เพิ่มหัวข้อย่อย</span>
                       </button>
                     </div>
+                    {newCategoryForm.subTopics.length > 0 && (
+                      <div className="admin-list-col-headers" aria-hidden="true">
+                        <span>หัวข้อ</span>
+                        <span>รายละเอียด</span>
+                        <span />
+                      </div>
+                    )}
                     {newCategoryForm.subTopics.map((topic, idx) => (
                       <div key={idx} className="admin-list-row admin-list-row-pair">
                         <input
                           type="text"
+                          aria-label={`หัวข้อกลุ่มย่อยที่ ${idx + 1}`}
                           className="form-input"
                           placeholder="หัวข้อกลุ่มย่อย"
                           value={topic.title}
@@ -7304,6 +7440,7 @@ export default function App() {
                         />
                         <input
                           type="text"
+                          aria-label={`รายละเอียดขอบเขตที่ ${idx + 1}`}
                           className="form-input"
                           placeholder="รายละเอียดขอบเขต"
                           value={topic.detail}
@@ -7348,13 +7485,14 @@ export default function App() {
                         }
                       >
                         <Plus className="w-3.5 h-3.5" />
-                        <span>+ เพิ่มตัวอย่างผลงาน</span>
+                        <span>เพิ่มตัวอย่างผลงาน</span>
                       </button>
                     </div>
                     {newCategoryForm.exampleWorks.map((work, idx) => (
                       <div key={idx} className="admin-list-row admin-list-row-single">
                         <input
                           type="text"
+                          aria-label={`ตัวอย่างผลงานที่ ${idx + 1}`}
                           className="form-input"
                           placeholder="เช่น ระบบโรงเรือนอัจฉริยะควบคุมน้ำ-ปุ๋ยอัตโนมัติ"
                           value={work}
@@ -7404,13 +7542,21 @@ export default function App() {
                         }
                       >
                         <Plus className="w-3.5 h-3.5" />
-                        <span>+ เพิ่มเกณฑ์เพิ่มเติมเฉพาะหมวด</span>
+                        <span>เพิ่มเกณฑ์เพิ่มเติมเฉพาะหมวด</span>
                       </button>
                     </div>
+                    {newCategoryForm.extraCriteria.length > 0 && (
+                      <div className="admin-list-col-headers" aria-hidden="true">
+                        <span>หัวข้อเกณฑ์เพิ่มเติม</span>
+                        <span>รายละเอียดเกณฑ์เพิ่มเติม</span>
+                        <span />
+                      </div>
+                    )}
                     {newCategoryForm.extraCriteria.map((crit, idx) => (
                       <div key={idx} className="admin-list-row admin-list-row-pair">
                         <input
                           type="text"
+                          aria-label={`หัวข้อเกณฑ์เพิ่มเติมข้อที่ ${idx + 1}`}
                           className="form-input"
                           placeholder="หัวข้อเกณฑ์เพิ่มเติม"
                           value={crit.title}
@@ -7424,6 +7570,7 @@ export default function App() {
                         />
                         <input
                           type="text"
+                          aria-label={`รายละเอียดเกณฑ์เพิ่มเติมข้อที่ ${idx + 1}`}
                           className="form-input"
                           placeholder="รายละเอียดเกณฑ์เพิ่มเติม"
                           value={crit.detail}
@@ -7502,43 +7649,64 @@ export default function App() {
                       );
                     })}
                   </div>
-                  <div className="responsive-two-col-grid" style={{ gap: '10px', marginBottom: '10px' }}>
-                    <input
-                      type="text"
-                      required
-                      className="form-input"
-                      placeholder="รหัสประเภท เช่น general_public *"
-                      value={newLevelForm.code}
-                      onChange={e => setNewLevelForm(prev => ({ ...prev, code: e.target.value }))}
-                    />
-                    <input
-                      type="text"
-                      required
-                      className="form-input"
-                      placeholder="ชื่อประเภทการแข่งขัน (ภาษาไทย) *"
-                      value={newLevelForm.nameTh}
-                      onChange={e => setNewLevelForm(prev => ({ ...prev, nameTh: e.target.value }))}
-                    />
-                    <input
-                      type="number"
-                      min="0"
-                      className="form-input"
-                      placeholder="เงินรางวัลรวมของประเภทนี้ (บาท)"
-                      value={newLevelForm.totalPrizeAmount}
-                      onChange={e => setNewLevelForm(prev => ({ ...prev, totalPrizeAmount: e.target.value }))}
-                    />
-                    <input
-                      type="text"
-                      className="form-input"
-                      placeholder="คุณสมบัติผู้สมัคร (เช่น นิสิต นักศึกษา ป.ตรี-โท-เอก)"
-                      value={newLevelForm.eligibleTh}
-                      onChange={e => setNewLevelForm(prev => ({ ...prev, eligibleTh: e.target.value }))}
-                    />
+                  <div className="form-grid-code-name form-row-gap">
+                    <div className="form-group">
+                      <label htmlFor="lvl-code" className="form-label">รหัสประเภท *</label>
+                      <input
+                        id="lvl-code"
+                        type="text"
+                        required
+                        className="form-input"
+                        style={{ fontFamily: 'var(--font-mono)' }}
+                        placeholder="เช่น general_public"
+                        value={newLevelForm.code}
+                        onChange={e => setNewLevelForm(prev => ({ ...prev, code: e.target.value }))}
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label htmlFor="lvl-name-th" className="form-label">ชื่อประเภทการแข่งขัน (ภาษาไทย) *</label>
+                      <input
+                        id="lvl-name-th"
+                        type="text"
+                        required
+                        className="form-input"
+                        placeholder="เช่น บุคคลทั่วไป"
+                        value={newLevelForm.nameTh}
+                        onChange={e => setNewLevelForm(prev => ({ ...prev, nameTh: e.target.value }))}
+                      />
+                    </div>
+                  </div>
+                  <div className="form-grid-code-name form-row-gap">
+                    <div className="form-group">
+                      <label htmlFor="lvl-prize" className="form-label">เงินรางวัลรวมของประเภทนี้ (บาท)</label>
+                      <input
+                        id="lvl-prize"
+                        type="number"
+                        min="0"
+                        className="form-input"
+                        style={{ fontVariantNumeric: 'tabular-nums' }}
+                        placeholder="75000"
+                        value={newLevelForm.totalPrizeAmount}
+                        onChange={e => setNewLevelForm(prev => ({ ...prev, totalPrizeAmount: e.target.value }))}
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label htmlFor="lvl-eligible" className="form-label">คุณสมบัติผู้สมัคร</label>
+                      <input
+                        id="lvl-eligible"
+                        type="text"
+                        className="form-input"
+                        placeholder="เช่น นิสิต นักศึกษา ป.ตรี-โท-เอก"
+                        value={newLevelForm.eligibleTh}
+                        onChange={e => setNewLevelForm(prev => ({ ...prev, eligibleTh: e.target.value }))}
+                      />
+                    </div>
                   </div>
                   <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', alignItems: 'center', marginBottom: '12px', fontSize: '0.84rem', color: 'var(--ink-secondary)' }}>
                     <label style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', minHeight: '44px', cursor: 'pointer' }}>
                       <input
                         type="checkbox"
+                        style={{ width: '16px', height: '16px', accentColor: 'var(--kmutnb-vermilion)', cursor: 'pointer' }}
                         checked={Boolean(newLevelForm.isRoyalTrophy)}
                         onChange={e =>
                           setNewLevelForm(prev => ({
@@ -7557,6 +7725,7 @@ export default function App() {
                     <label style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', minHeight: '44px', cursor: 'pointer' }}>
                       <input
                         type="checkbox"
+                        style={{ width: '16px', height: '16px', accentColor: 'var(--kmutnb-vermilion)', cursor: 'pointer' }}
                         checked={Boolean(newLevelForm.requiresPrototype)}
                         onChange={e => setNewLevelForm(prev => ({ ...prev, requiresPrototype: e.target.checked }))}
                       />
@@ -7570,21 +7739,24 @@ export default function App() {
                 </form>
 
                 {/* 3. Publish Official Round Announcements & Deadline */}
-                <div className="responsive-two-col-grid" style={{ gap: '14px' }}>
+                <div className="form-grid-2">
                   <form onSubmit={handlePublishRoundResults} className="admin-panel-section">
                     <h3 style={{ margin: '0 0 10px 0', color: 'var(--ink-primary)', fontSize: '0.96rem' }}>
                       3. ประกาศผลการตัดสินขึ้นหน้าเว็บไซต์ (One-Click Publish)
                     </h3>
-                    <select
-                      className="form-input"
-                      style={{ marginBottom: '10px' }}
-                      value={publishRoundForm.round}
-                      onChange={e => setPublishRoundForm(prev => ({ ...prev, round: e.target.value }))}
-                    >
-                      <option value="ROUND_1">ประกาศผลรอบที่ 1 (ผู้ผ่านคัดเลือกเอกสาร)</option>
-                      <option value="ROUND_2">ประกาศผลรอบที่ 2 (ผู้ผ่านเข้าสู่รอบชิงชนะเลิศ)</option>
-                      <option value="ROUND_3">ประกาศผลรางวัลชนะเลิศรอบชิงชนะเลิศ</option>
-                    </select>
+                    <div className="form-group">
+                      <label htmlFor="publish-round-select" className="form-label">เลือกรอบการประกาศผล</label>
+                      <select
+                        id="publish-round-select"
+                        className="form-input"
+                        value={publishRoundForm.round}
+                        onChange={e => setPublishRoundForm(prev => ({ ...prev, round: e.target.value }))}
+                      >
+                        <option value="ROUND_1">ประกาศผลรอบที่ 1 (ผู้ผ่านคัดเลือกเอกสาร)</option>
+                        <option value="ROUND_2">ประกาศผลรอบที่ 2 (ผู้ผ่านเข้าสู่รอบชิงชนะเลิศ)</option>
+                        <option value="ROUND_3">ประกาศผลรางวัลชนะเลิศรอบชิงชนะเลิศ</option>
+                      </select>
+                    </div>
                     <button type="submit" className="btn-solid-primary" style={{ padding: '8px 14px', fontSize: '0.84rem' }}>
                       <Send className="w-4 h-4" />
                       <span>เผยแพร่ประกาศผลประจำปี {selectedJudgeYear}</span>
@@ -7595,13 +7767,17 @@ export default function App() {
                     <h3 style={{ margin: '0 0 10px 0', color: 'var(--ink-primary)', fontSize: '0.96rem' }}>
                       4. กำหนดเวลาปิดรับสมัครและแก้ไขใบสมัคร (ISO-8601)
                     </h3>
-                    <input
-                      type="text"
-                      className="form-input"
-                      style={{ marginBottom: '10px' }}
-                      value={deadlineEditValue}
-                      onChange={e => setDeadlineEditValue(e.target.value)}
-                    />
+                    <div className="form-group">
+                      <label htmlFor="deadline-iso-input" className="form-label">วันและเวลาปิดรับสมัคร (ISO-8601)</label>
+                      <input
+                        id="deadline-iso-input"
+                        type="text"
+                        className="form-input"
+                        style={{ fontFamily: 'var(--font-mono)' }}
+                        value={deadlineEditValue}
+                        onChange={e => setDeadlineEditValue(e.target.value)}
+                      />
+                    </div>
                     <button type="submit" className="btn-outline-editorial" style={{ padding: '8px 14px', fontSize: '0.84rem' }}>
                       <Calendar className="w-4 h-4" />
                       <span>อัปเดตวันปิดรับสมัครปี {selectedJudgeYear}</span>
@@ -7618,21 +7794,31 @@ export default function App() {
                   <h3 style={{ margin: '0 0 10px 0', color: 'var(--honor-gold)', fontSize: '0.98rem' }}>
                     5. เปิดปีการแข่งขันถัดไปอัตโนมัติ (คัดลอกกลุ่มนวัตกรรม ประเภทการแข่งขันและถ้วยรางวัล รวมถึงเกณฑ์รูบริกโดยไม่ต้องพัฒนาระบบใหม่)
                   </h3>
-                  <div className="responsive-two-col-grid" style={{ gap: '10px', marginBottom: '10px' }}>
-                    <input
-                      type="number"
-                      className="form-input"
-                      placeholder="ปี พ.ศ. ใหม่ เช่น 2571"
-                      value={newYearForm.year}
-                      onChange={e => setNewYearForm(prev => ({ ...prev, year: e.target.value }))}
-                    />
-                    <input
-                      type="text"
-                      className="form-input"
-                      placeholder="วันปิดรับสมัครปีใหม่ (ISO-8601)"
-                      value={newYearForm.submissionDeadline}
-                      onChange={e => setNewYearForm(prev => ({ ...prev, submissionDeadline: e.target.value }))}
-                    />
+                  <div className="form-grid-code-name form-row-gap">
+                    <div className="form-group">
+                      <label htmlFor="next-year-input" className="form-label">ปี พ.ศ. ใหม่ *</label>
+                      <input
+                        id="next-year-input"
+                        type="number"
+                        className="form-input"
+                        style={{ fontVariantNumeric: 'tabular-nums' }}
+                        placeholder="เช่น 2571"
+                        value={newYearForm.year}
+                        onChange={e => setNewYearForm(prev => ({ ...prev, year: e.target.value }))}
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label htmlFor="next-year-deadline-input" className="form-label">วันปิดรับสมัครปีใหม่ (ISO-8601)</label>
+                      <input
+                        id="next-year-deadline-input"
+                        type="text"
+                        className="form-input"
+                        style={{ fontFamily: 'var(--font-mono)' }}
+                        placeholder="2028-02-28T23:59:59+07:00"
+                        value={newYearForm.submissionDeadline}
+                        onChange={e => setNewYearForm(prev => ({ ...prev, submissionDeadline: e.target.value }))}
+                      />
+                    </div>
                   </div>
                   <button type="submit" className="btn-solid-primary" style={{ padding: '8px 14px', fontSize: '0.84rem' }}>
                     <span>สร้างและเปิดใช้งานปีการแข่งขัน พ.ศ. {newYearForm.year}</span>
