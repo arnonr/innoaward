@@ -133,3 +133,43 @@ test('Modals and forms prevent duplicate + icons, close-button overlap, and cram
   assert.match(css, /\.form-grid-weighted\s*\{/);
   assert.match(css, /\.form-grid-code-name\s*\{/);
 });
+
+test('Modal overlays do not dismiss on backdrop click', () => {
+  const appSrc = fs.readFileSync(APP_PATH, 'utf8');
+  const overlayMatches = [...appSrc.matchAll(/className=(?:"modal-overlay[^"]*"|\{`modal-overlay[^`]*`\})/g)];
+  assert.equal(overlayMatches.length, 5, 'Expected 5 .modal-overlay wrappers in App.jsx');
+
+  for (const match of overlayMatches) {
+    const start = appSrc.lastIndexOf('<div', match.index);
+    const end = appSrc.indexOf('className="modal-box', match.index);
+    assert.ok(start !== -1 && end > start, 'Expected .modal-overlay wrapper followed by .modal-box');
+    const wrapperOpening = appSrc.slice(start, end);
+    assert.equal(
+      /\bonClick\s*=/.test(wrapperOpening),
+      false,
+      'Modal overlay must not have an onClick handler so clicking outside the modal does not close it'
+    );
+  }
+});
+
+test('Modals separate clipped rounded .modal-box from inner .modal-scroll-body', () => {
+  const appSrc = fs.readFileSync(APP_PATH, 'utf8');
+  const css = fs.readFileSync(INDEX_CSS_PATH, 'utf8');
+
+  const scrollBodyMatches = appSrc.match(/className="modal-scroll-body"/g) || [];
+  assert.equal(scrollBodyMatches.length, 5, 'Expected 5 .modal-scroll-body containers in App.jsx');
+
+  const modalBoxOpenTags = [...appSrc.matchAll(/<div[\s\S]*?className="modal-box[^"]*"[\s\S]*?>/g)];
+  assert.equal(modalBoxOpenTags.length, 5, 'Expected 5 .modal-box opening tags in App.jsx');
+  for (const tag of modalBoxOpenTags) {
+    assert.equal(
+      /\boverflowY\b/.test(tag[0]),
+      false,
+      '.modal-box must not set inline overflowY so rounded corners clip cleanly'
+    );
+  }
+
+  assert.match(css, /\.modal-box\s*\{[\s\S]*?overflow:\s*hidden;/);
+  assert.match(css, /\.modal-scroll-body\s*\{[\s\S]*?overflow-y:\s*auto;/);
+  assert.match(css, /\.modal-scroll-body::-webkit-scrollbar-track\s*\{[\s\S]*?background:\s*transparent;/);
+});

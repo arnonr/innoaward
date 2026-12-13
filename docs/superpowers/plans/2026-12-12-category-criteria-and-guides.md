@@ -31,23 +31,24 @@
 
 ## File Structure Map
 
-| File | Responsibility |
-|------|----------------|
-| `server/prisma/schema.prisma` | Add nullable columns on `CompetitionYear` (`sharedCriteriaConfig`) and `CompetitionYearCategory` (`customNameEn`, `summaryTh`, `subTopics`, `exampleWorks`, `overlapHintTh`, `extraCriteria`). |
-| `server/src/modules/config/competition-defaults.ts` | Shared criteria & per-category guide TypeScript interfaces, `DEFAULT_SHARED_CRITERIA_2570`, enriched `CATEGORIES_2570_DEFAULTS`, normalizers/validators/sanitizers. |
-| `server/prisma/seed.ts` | Idempotently seed `sharedCriteriaConfig` on year 2570 and rich guide columns on 2570 `CompetitionYearCategory` rows. |
-| `server/tests/category-criteria-utils.test.ts` | Unit tests for shared criteria normalizer/validator, category field sanitizers, and curated 2570 default invariants. |
-| `server/src/modules/config/config.controller.ts` | Expose `sharedCriteria` + rich category fields in `GET /api/config`, add `PATCH /api/config/shared-criteria`, upgrade `POST /api/config/categories` (year-isolated, partial-safe), extend `POST /api/config/years` rollover. |
-| `server/tests/masters.test.ts` | Integration tests for `GET /api/config`, `PATCH /api/config/shared-criteria`, `POST /api/config/categories` (year isolation + partial update + clear), and `POST /api/config/years` cloning. |
-| `client/src/components/domainCatalog.js` | Add `DEFAULT_SHARED_CRITERIA`, enrich `DOMAIN_CATALOG` with `exampleWorks`/`overlapHintTh`/`extraCriteria: []`, export `mergeDynamicDomains` and `normalizeClientSharedCriteria`. |
-| `client/src/components/domainCatalog.test.mjs` | Unit tests for `mergeDynamicDomains` (overrides, 6th+ category fallback, malformed input) and `normalizeClientSharedCriteria`. |
-| `client/src/App.jsx` & `client/src/App.css` | Sync public views to `activeDomains` + `sharedCriteria`, Hero ID mapping, redesigned `detailDomainModal`, dynamic Guidelines Section 1 & 2, Submission Step 1 category helper with safe modal stacking, and Admin Setup Tab Sections 2A & 2B structured editors. |
+| File                                                | Responsibility                                                                                                                                                                                                                                                   |
+| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `server/prisma/schema.prisma`                       | Add nullable columns on `CompetitionYear` (`sharedCriteriaConfig`) and `CompetitionYearCategory` (`customNameEn`, `summaryTh`, `subTopics`, `exampleWorks`, `overlapHintTh`, `extraCriteria`).                                                                   |
+| `server/src/modules/config/competition-defaults.ts` | Shared criteria & per-category guide TypeScript interfaces, `DEFAULT_SHARED_CRITERIA_2570`, enriched `CATEGORIES_2570_DEFAULTS`, normalizers/validators/sanitizers.                                                                                              |
+| `server/prisma/seed.ts`                             | Idempotently seed `sharedCriteriaConfig` on year 2570 and rich guide columns on 2570 `CompetitionYearCategory` rows.                                                                                                                                             |
+| `server/tests/category-criteria-utils.test.ts`      | Unit tests for shared criteria normalizer/validator, category field sanitizers, and curated 2570 default invariants.                                                                                                                                             |
+| `server/src/modules/config/config.controller.ts`    | Expose `sharedCriteria` + rich category fields in `GET /api/config`, add `PATCH /api/config/shared-criteria`, upgrade `POST /api/config/categories` (year-isolated, partial-safe), extend `POST /api/config/years` rollover.                                     |
+| `server/tests/masters.test.ts`                      | Integration tests for `GET /api/config`, `PATCH /api/config/shared-criteria`, `POST /api/config/categories` (year isolation + partial update + clear), and `POST /api/config/years` cloning.                                                                     |
+| `client/src/components/domainCatalog.js`            | Add `DEFAULT_SHARED_CRITERIA`, enrich `DOMAIN_CATALOG` with `exampleWorks`/`overlapHintTh`/`extraCriteria: []`, export `mergeDynamicDomains` and `normalizeClientSharedCriteria`.                                                                                |
+| `client/src/components/domainCatalog.test.mjs`      | Unit tests for `mergeDynamicDomains` (overrides, 6th+ category fallback, malformed input) and `normalizeClientSharedCriteria`.                                                                                                                                   |
+| `client/src/App.jsx` & `client/src/App.css`         | Sync public views to `activeDomains` + `sharedCriteria`, Hero ID mapping, redesigned `detailDomainModal`, dynamic Guidelines Section 1 & 2, Submission Step 1 category helper with safe modal stacking, and Admin Setup Tab Sections 2A & 2B structured editors. |
 
 ---
 
 ### Task 1: Schema Migration, Shared Criteria & Per-Category Guide Defaults, Normalizers, and Seed
 
 **Files:**
+
 - Modify: `server/prisma/schema.prisma:59-129`
 - Create: `server/prisma/migrations/<timestamp>_add_category_guides_and_shared_criteria/migration.sql` (generated via Prisma)
 - Modify: `server/src/modules/config/competition-defaults.ts:26-355`
@@ -55,6 +56,7 @@
 - Test: `server/tests/category-criteria-utils.test.ts` (create)
 
 **Interfaces:**
+
 - Consumes: existing `CategorySeedSpec`, `PROTOTYPE_RULE_TH`, `CATEGORIES_2570_DEFAULTS` in `server/src/modules/config/competition-defaults.ts`.
 - Produces (exported from `server/src/modules/config/competition-defaults.ts`):
   - `SharedCriterionItem` (`{ key: string; titleTh: string; detailTh: string; badgeTh?: string }`)
@@ -73,6 +75,7 @@
 - [ ] **Step 1: Write failing unit tests in `server/tests/category-criteria-utils.test.ts`**
 
 Create `server/tests/category-criteria-utils.test.ts` asserting:
+
 1. `DEFAULT_SHARED_CRITERIA_2570` has non-empty `headlineTh`, `summaryTh`, `eligibilitySummaryTh`, exactly 5 `admissionRules` (`prototype_baseline`, `submission_deliverables`, `ip_ownership`, `prior_awards`, `academic_publication`), contains `Prototype` and `ไม่รับพิจารณาผลงานที่เป็นเพียงแนวคิด (Idea)`, and never contains `โล่`.
 2. `normalizeSharedCriteriaConfig(null)` and `normalizeSharedCriteriaConfig({ headlineTh: " ", admissionRules: [null, 123] })` fall back cleanly to `DEFAULT_SHARED_CRITERIA_2570`.
 3. `validateSharedCriteriaInput` rejects missing `headlineTh`, missing `summaryTh`, empty `admissionRules`, or rule with blank `titleTh`/`detailTh` (`valid === false`), and accepts valid payloads trimming whitespace and assigning fallback keys (`rule_1`, etc.).
@@ -116,10 +119,12 @@ Expected: All tests PASS.
 ### Task 2: Backend Config API (`GET /api/config`, `PATCH /api/config/shared-criteria`, Year-Isolated `POST /api/config/categories`, Rollover)
 
 **Files:**
+
 - Modify: `server/src/modules/config/config.controller.ts:10-214,316-444,661-815`
 - Test: `server/tests/masters.test.ts:118-638`
 
 **Interfaces:**
+
 - Consumes: `DEFAULT_SHARED_CRITERIA_2570`, `normalizeSharedCriteriaConfig`, `validateSharedCriteriaInput`, `sanitizeSubTopics`, `sanitizeExampleWorks`, `sanitizeExtraCriteria`, `getDefaultCategory2570ByCode` from `server/src/modules/config/competition-defaults.ts`.
 - Produces (HTTP JSON contracts):
   - `GET /api/config?year=<int>`: returns `sharedCriteria: SharedCriteriaConfig` at root, and each `categories[]` item includes `nameEn`, `summaryTh`, `descriptionTh`, `subTopics`, `exampleWorks`, `overlapHintTh`, `extraCriteria`, `orderIndex`.
@@ -130,6 +135,7 @@ Expected: All tests PASS.
 - [ ] **Step 1: Add failing integration tests in `server/tests/masters.test.ts`**
 
 Add tests in `server/tests/masters.test.ts` verifying:
+
 1. `GET /api/config` (2570) returns `sharedCriteria` with 5 `admissionRules`, and every category in `categories` has non-empty `summaryTh`, `subTopics.length >= 3`, `exampleWorks.length >= 4`, non-empty `overlapHintTh`, and `extraCriteria: []`.
 2. `PATCH /api/config/shared-criteria`:
    - Rejects unauthenticated (`401`) and non-admin `CONTESTANT` (`403`).
@@ -182,10 +188,12 @@ Expected: All server tests PASS (including existing tests and all new tests in `
 ### Task 3: Frontend Domain Merge Helper & Shared Criteria Fallback
 
 **Files:**
+
 - Modify: `client/src/components/domainCatalog.js:1-279`
 - Test: `client/src/components/domainCatalog.test.mjs:1-145`
 
 **Interfaces:**
+
 - Consumes: API shape of `GET /api/config` (`sharedCriteria`, `categories[]`) from Task 2.
 - Produces (exported from `client/src/components/domainCatalog.js`):
   - `DOMAIN_CATALOG` (existing 5 frozen objects preserved + new properties `summaryTh`, `exampleWorks`, `overlapHintTh`, `extraCriteria: Object.freeze([])`)
@@ -196,6 +204,7 @@ Expected: All server tests PASS (including existing tests and all new tests in `
 - [ ] **Step 1: Add failing unit tests in `client/src/components/domainCatalog.test.mjs`**
 
 Append tests to `client/src/components/domainCatalog.test.mjs` asserting:
+
 1. Each item in `DOMAIN_CATALOG` has `summaryTh`, `exampleWorks.length >= 4`, non-empty `overlapHintTh`, and `extraCriteria` equal to `[]` (while all existing assertions continue passing unchanged).
 2. `DEFAULT_SHARED_CRITERIA` has 5 `admissionRules` and never contains `โล่`.
 3. `normalizeClientSharedCriteria(null)` and malformed objects fall back cleanly to `DEFAULT_SHARED_CRITERIA`; valid custom payload overrides cleanly.
@@ -224,10 +233,12 @@ Expected: All client unit tests (`domainCatalog.test.mjs`, `heroThreeStageConfig
 ### Task 4: Public UI Integration — Active Domains Sync, Hero ID Mapping, Redesigned Domain Modal, Dynamic Guidelines, and Submission Step 1 Helper
 
 **Files:**
+
 - Modify: `client/src/App.jsx:18,84-105,609-825,1364-1399,2639-2935,3220-3306,4583-4636,5685-5841`
 - Modify: `client/src/App.css`
 
 **Interfaces:**
+
 - Consumes: `DOMAIN_CATALOG`, `DEFAULT_SHARED_CRITERIA`, `mergeDynamicDomains`, `normalizeClientSharedCriteria` from `client/src/components/domainCatalog.js`; `GET /api/config` response (`sharedCriteria`, `categories[]`) from Task 2.
 - Produces (React state in `App.jsx` consumed by Task 5):
   - `sharedCriteria` / `setSharedCriteria` (public active-year state)
@@ -265,7 +276,7 @@ Expected: All client unit tests (`domainCatalog.test.mjs`, `heroThreeStageConfig
    - Keep banner + `titleTh` + `overview || descriptionTh`.
    - Keep `ขอบเขตและด้านที่เกี่ยวข้อง (Scope & Sub-Topics)` (`subTopics`).
    - Add **`ตัวอย่างผลงานที่ส่งได้ในหมวดนี้`** (`exampleWorks` rendered as scannable chips/pills) + conditional **`คำแนะนำกรณีผลงานคาบเกี่ยว`** callout when `overlapHintTh` is non-empty.
-   - Replace old per-domain `initialCriteria` box with **`คุณสมบัติและเกณฑ์การรับสมัคร (ใช้ร่วมกันทุกหมวด)`** reading `sharedCriteria.headlineTh`, `sharedCriteria.summaryTh`, and `sharedCriteria.admissionRules` (with `badgeTh`, `titleTh`, `detailTh`).
+   - Replace old per-domain `initialCriteria` box with **`คุณสมบัติและเกณฑ์การรับสมัคร`** reading `sharedCriteria.headlineTh`, `sharedCriteria.summaryTh`, and `sharedCriteria.admissionRules` (with `badgeTh`, `titleTh`, `detailTh`).
    - Add conditional **`เกณฑ์เพิ่มเติมเฉพาะหมวดนี้`** callout box rendered ONLY when `Array.isArray(detailDomainModal.extraCriteria) && detailDomainModal.extraCriteria.length > 0`.
    - Keep `ตัวอย่างวิดีโอผลงานที่เคยได้รับรางวัลในหมวดนี้`.
    - Footer CTAs: when `domainModalFromSubmission` is true, primary button reads `"ใช้หมวดนี้และกลับไปกรอกฟอร์ม"` (sets `subForm.category = detailDomainModal.id`, closes only `detailDomainModal`, resets `domainModalFromSubmission(false)`); otherwise keep `"สมัครประกวดในหมวดนี้"` + `"ดูกติกาฉบับเต็ม"`.
@@ -289,10 +300,12 @@ Expected: Zero oxlint errors, Vite production build succeeds, and all client tes
 ### Task 5: Admin Setup Tab — Structured Editors for Shared Criteria (2A) & Per-Category Guides (2B) + Full End-to-End Verification
 
 **Files:**
+
 - Modify: `client/src/App.jsx:668-675,1037-1068,6405-6446`
 - Modify: `client/src/App.css`
 
 **Interfaces:**
+
 - Consumes: `PATCH /api/config/shared-criteria` and enriched `POST /api/config/categories` from Task 2; `judgeSharedCriteria`, `judgeDynamicCategories`, `selectedJudgeYear`, `activeCompetitionYear`, `fetchConfigForYear` from Task 4.
 - Produces: Admin Setup Tab structured editors (no raw JSON) synced with year-state isolation.
 

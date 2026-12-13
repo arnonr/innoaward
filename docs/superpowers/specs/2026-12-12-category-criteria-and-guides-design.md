@@ -9,9 +9,11 @@
 ## 1. Intent & Why
 
 ### เป้าหมายหลัก
+
 กำหนดโครงสร้าง **คุณสมบัติและเกณฑ์การรับสมัครของทั้ง 5 หมวดผลงานนวัตกรรม** ให้คุณสมบัติผู้สมัครและกติกาหลักเหมือนกันทั้งหมดทุกหมวด (ตั้งค่าที่เดียวต่อปีการแข่งขัน) ขณะที่แต่ละหมวดมีคำอธิบาย, ขอบเขตหัวข้อย่อย, ตัวอย่างผลงานที่ส่งได้ และคำแนะนำกรณีผลงานคาบเกี่ยวที่ชัดเจน เพื่อช่วยให้ผู้สมัครเข้าใจง่ายและมั่นใจว่าสามารถส่งผลงานได้ทุกหมวด
 
 ### ปัญหาของระบบปัจจุบัน
+
 1. **`initialCriteria` ซ้ำซ้อนและไม่แยกชั้นข้อมูล:** ใน [domainCatalog.js](file:///Users/macbook-arnon/Projects/innoaward/client/src/components/domainCatalog.js) เขียนเงื่อนไขคล้ายกันซ้ำทั้ง 5 หมวดโดยไม่ได้แยก "เกณฑ์กลางที่ใช้ร่วมกันทุกหมวด" ออกจาก "คำอธิบายและเกณฑ์เฉพาะหมวด"
 2. **ฟอร์มสมัคร Step 1 ขาดตัวช่วยเลือกหมวด:** ช่องเลือกหมวดหมู่ (`#submission-category`) ใน [App.jsx](file:///Users/macbook-arnon/Projects/innoaward/client/src/App.jsx) แสดงเพียง dropdown รายชื่อหมวด ไม่มีคำอธิบายสั้นหรือตัวอย่างช่วยตรวจสอบว่าเลือกหมวดถูกต้อง (ต่างจากช่องประเภทการแข่งขันที่มีคำอธิบายใต้ช่องแล้ว)
 3. **ข้อมูลหน้าเว็บกับหลังบ้านแยกส่วนกัน:** การ์ด 5 หมวดในหน้าแรก/หน้ากติกา และ Popup รายละเอียดหมวด (`detailDomainModal`) ยังอ่านค่าแบบ hardcode จาก `DOMAIN_CATALOG` ไม่ได้เชื่อมกับ `GET /api/config` ขณะที่หน้าแอดมิน (`จัดการกลุ่มนวัตกรรม`) แก้ได้แค่ `code` และ `nameTh` ทำให้การแก้ไขในหลังบ้านไม่สะท้อนขึ้นหน้าเว็บจริง
@@ -27,6 +29,7 @@
 ## 3. Goals, Non-Goals, and Anti-Goals
 
 ### Goals
+
 1. **Layer 1 — Shared Criteria (คุณสมบัติและเกณฑ์รับสมัครกลางประจำปี):** เก็บใน `CompetitionYear.sharedCriteriaConfig` (JSON) แก้ที่เดียวอัปเดตทุกจุด ได้แก่ Popup รายละเอียดหมวดทุกหมวด และกล่องกติกาทั่วไปในหน้ากติกา (`#/guidelines#eligibility`)
 2. **Layer 2 — Per-Category Guide & Optional Extra Criteria:** เก็บใน `CompetitionYearCategory` ประกอบด้วย `summaryTh`, `customDescription` (fallback ไปยัง `Category.descriptionTh`), `subTopics`, `exampleWorks`, `overlapHintTh`, และ `extraCriteria` (เป็นทางเลือก — ปี 2570 ค่าเริ่มต้นเป็น `[]` แต่แอดมินเพิ่มภายหลังได้)
 3. **Single Source of Truth ฝั่งหน้าเว็บ:** เปลี่ยน Hero 3D Stage HUD/Pills, การ์ด 5 หมวดหน้าแรก, การ์ด 5 หมวดหน้ากติกา, Popup รายละเอียดหมวด, และฟอร์มสมัคร Step 1 ให้ใช้ข้อมูล `activeDomains` ที่ merge จาก `GET /api/config` เข้ากับ asset metadata (ไอคอน, รูปพื้นหลัง, legacy category mapping) จาก `DOMAIN_CATALOG` โดยรองรับทั้ง 5 หมวดหลักและหมวดใหม่ที่แอดมินเพิ่มในอนาคต
@@ -37,12 +40,14 @@
 6. **Multi-Year Rollover:** `POST /api/config/years` คัดลอกทั้ง `sharedCriteriaConfig` และฟิลด์รายละเอียดทุกหมวดข้ามปีโดยอัตโนมัติ
 
 ### Non-Goals
+
 - ไม่เปลี่ยนโครงสร้าง 3 ประเภทการแข่งขัน (`general_public`, `higher_education`, `below_higher`) และเงินรางวัลรวม 255,000 บาท (18 รางวัล)
 - ไม่จำกัดสิทธิ์ประเภทผู้สมัครในแต่ละหมวด (ทั้ง 3 ประเภทสามารถสมัครได้ทุกหมวด)
 - ไม่เปลี่ยนรูบริกคะแนน 3 รอบ โดย `extraCriteria` ทำหน้าที่เป็นข้อมูลชี้แจงให้ผู้สมัครรับทราบ (ไม่ใช่ dynamic validation rule ที่บล็อกการส่งฟอร์ม)
 - ไม่แก้ไขข้อมูลประวัติศาสตร์และคลังผลงานปี 2566–2569
 
 ### Anti-Goals
+
 - ห้ามให้แอดมินต้องพิมพ์หรือแก้ไข Raw JSON ในหน้าตั้งค่า
 - ห้ามแสดงกล่อง "เกณฑ์เพิ่มเติมเฉพาะหมวด" ว่าง ๆ เมื่อ `extraCriteria` เป็น `[]`
 - ห้ามล้างข้อมูลในฟอร์มสมัคร (`subForm`) เมื่อผู้สมัครกดดูรายละเอียดหมวดจาก Step 1
@@ -66,6 +71,7 @@
 ## 5. Data Model & Default 2570 Content
 
 ### 5.1 Prisma Schema Additions (`server/prisma/schema.prisma`)
+
 - บน `model CompetitionYear`:
   - `sharedCriteriaConfig Json?`
 - บน `model CompetitionYearCategory`:
@@ -79,6 +85,7 @@
 Migration เป็นแบบ additive nullable columns ทั้งหมด จึงปลอดภัยต่อข้อมูลเดิมที่มีอยู่ และรองรับ fallback อัตโนมัติหากแถวเก่ามีค่าเป็น `null` (ส่วน `customNameEn` จะใช้รูปแบบเดียวกับ `CompetitionYearLevel.customNameEn` เพื่อให้การแก้ไขชื่อภาษาอังกฤษรายปีไม่ไปทับตาราง `Category` กลาง)
 
 ### 5.2 TypeScript Interfaces & Normalizers (`server/src/modules/config/competition-defaults.ts`)
+
 ```ts
 export interface SharedCriterionItem {
   key: string;
@@ -106,6 +113,7 @@ export interface CategoryExtraCriterionItem {
 ```
 
 สร้าง normalizer และ validator helpers (ตามแพตเทิร์นของ `server/src/modules/judging/rubric-utils.ts`):
+
 - `normalizeSharedCriteriaConfig(raw: unknown): SharedCriteriaConfig`
 - `validateSharedCriteriaInput(raw: unknown): { valid: boolean; config?: SharedCriteriaConfig; message?: string }`
 - `sanitizeSubTopics(raw: unknown): CategorySubTopicItem[]`
@@ -113,6 +121,7 @@ export interface CategoryExtraCriterionItem {
 - `sanitizeExtraCriteria(raw: unknown): CategoryExtraCriterionItem[]`
 
 ### 5.3 Default 2570 Shared Criteria (`DEFAULT_SHARED_CRITERIA_2570`)
+
 - **`headlineTh`:** `"เปิดรับสมัครทุกประเภทการแข่งขันในทุกหมวดนวัตกรรม"`
 - **`summaryTh`:** `"ผู้สมัครทั้ง 3 ประเภท (บุคคลทั่วไป, อุดมศึกษา และต่ำกว่าอุดมศึกษา) สามารถส่งผลงานเข้าประกวดได้ในทุกหมวดหมู่ โดยมีคุณสมบัติและเกณฑ์การรับสมัครกลางร่วมกันดังนี้"`
 - **`eligibilitySummaryTh`:** `"ส่งได้ทั้งแบบเดี่ยวหรือทีม (3–5 คน) ครบทั้ง 3 ประเภท: บุคคลทั่วไป, อุดมศึกษา และต่ำกว่าอุดมศึกษา (มัธยมศึกษา/ปวช./ปวส. ต้องมีอาจารย์ที่ปรึกษารับรองอย่างน้อย 1 ท่าน)"`
@@ -124,6 +133,7 @@ export interface CategoryExtraCriterionItem {
   5. `academic_publication` (`badgeTh: "การเผยแพร่"`): **การเผยแพร่เพื่อการศึกษา** — ยินยอมให้ผู้จัดงานเผยแพร่ภาพถ่าย วิดีโอ และบทคัดย่อ เพื่อประโยชน์ทางวิชาการและส่งเสริมนวัตกรรม
 
 ### 5.4 Curated Default 2570 Per-Category Guides (`CATEGORIES_2570_DEFAULTS`)
+
 คง `code`, `nameTh`, `nameEn`, `descriptionTh`, `subTopics` (3 กลุ่มย่อย), `icon`, `color`, `bgImage` เดิมไว้ครบทุกหมวด และเพิ่ม `summaryTh`, `exampleWorks`, `overlapHintTh`, `extraCriteria: []` ดังนี้:
 
 1. **`agri_food` — ด้านการเกษตรและอุตสาหกรรมอาหาร**
@@ -201,12 +211,14 @@ export interface CategoryExtraCriterionItem {
 ## 7. Frontend Experience & Text Sketches
 
 ### 7.1 Single Merged Domain Selector (`domainCatalog.js` + `App.jsx`) & Hero 3D Stage Mapping
+
 - สร้าง helper `mergeDynamicDomains(apiCategories, fallbackCatalog)` ใน [domainCatalog.js](file:///Users/macbook-arnon/Projects/innoaward/client/src/components/domainCatalog.js) เพื่อรวมข้อมูลจาก `/api/config` เข้ากับ metadata ภาพ/ไอคอน/legacy mapping จาก `DOMAIN_CATALOG` (รองรับทั้ง 5 หมวดหลักและหมวดใหม่ที่แอดมินเพิ่มโดยใช้ default icon `Box` และภาพ `/domain-engineering.jpg`)
 - เปลี่ยนการ์ดหมวดหน้าแรก, การ์ดหมวดหน้ากติกา (`#/guidelines#domains`), และ `detailDomainModal` จาก `DOMAINS` แบบ static มาใช้ `activeDomains` ที่คำนวณผ่าน `useMemo`
 - **การทำงานร่วมกับ `HeroThreeStage.jsx`:** คงฉาก 3D WebGL (`HeroThreeStage.jsx` และ `heroThreeStageConfig.js`) ไว้ที่ 5 จอหลักตาม `DOMAIN_CATALOG[0..4]` เพื่อไม่ให้กระทบ shader และ `heroThreeStageConfig.test.mjs` โดยใน `App.jsx` จะจับคู่ index `0..4` กับ `DOMAIN_CATALOG[idx].id` แล้วค้นหาข้อมูลล่าสุดจาก `activeDomains` ตาม `id` (fallback เป็น `DOMAIN_CATALOG[idx]`) เพื่อให้ชื่อใน HUD/Pill และ Popup เมื่อคลิกจอกระจก 3D อัปเดตตามฐานข้อมูลเสมอ ส่วนหมวดเพิ่มเติมที่ 6+ (ถ้าแอดมินเพิ่มในอนาคต) จะแสดงในการ์ดหน้าแรก หน้ากติกา และ dropdown ฟอร์มสมัครตามปกติ
 - คง `DOMAIN_CATALOG` export และ invariants เดิมไว้ครบเพื่อไม่ให้กระทบ `domainCatalog.test.mjs` และใช้เป็น offline fallback
 
 ### 7.2 Text Sketch — Popup รายละเอียดหมวด (`detailDomainModal`)
+
 ```text
 ┌──────────────────────────────────────────────────────────┐
 │ [Banner Image]  DOMAIN 01 • Agriculture & Food Industry  │
@@ -222,7 +234,7 @@ export interface CategoryExtraCriterionItem {
 │  [ตัวอย่าง 1] [ตัวอย่าง 2] [ตัวอย่าง 3] [ตัวอย่าง 4]     │
 │  💡 คำแนะนำกรณีผลงานคาบเกี่ยว: (overlapHintTh)           │
 │                                                          │
-│ [คุณสมบัติและเกณฑ์การรับสมัคร (ใช้ร่วมกันทุกหมวด)]       │
+│ [คุณสมบัติและเกณฑ์การรับสมัคร]       │
 │  เปิดรับสมัครทุกประเภทการแข่งขันในทุกหมวดนวัตกรรม        │
 │  • (badge) ระดับความพร้อมของผลงาน (Prototype): ...       │
 │  • (badge) เอกสารและสื่อประกอบการสมัคร: ...              │
@@ -239,6 +251,7 @@ export interface CategoryExtraCriterionItem {
 ```
 
 ### 7.3 Text Sketch — ตัวช่วยเลือกหมวดในฟอร์มสมัคร Step 1 (`#submission-category`)
+
 ```text
 หมวดหมู่ *
 [ ด้านการเกษตรและอุตสาหกรรมอาหาร                       ▼ ]
@@ -248,13 +261,16 @@ export interface CategoryExtraCriterionItem {
 │ [ดูรายละเอียดและเกณฑ์หมวดนี้ →]  (เปิด Modal ไม่ล้างฟอร์ม) │
 └────────────────────────────────────────────────────────┘
 ```
+
 - เมื่อเปิด `detailDomainModal` จาก Step 1 ให้ตั้ง `domainModalFromSubmission = true`, วาง `z-index` ของ Modal สูงกว่า `showPortalModal` (โดยไม่ปิด `showPortalModal` และไม่ล้าง `subForm`), และปุ่มหลักด้านล่างเปลี่ยนเป็น **"ใช้หมวดนี้และกลับไปกรอกฟอร์ม"**
 
 ### 7.4 หน้ากติกา (`#/guidelines`)
+
 - **Section 1 (`#eligibility`):** กล่อง `general-rules-box` render รายการจาก `sharedCriteria.admissionRules` แทนข้อความ hardcode 4 ข้อ พร้อมสรุป `sharedCriteria.eligibilitySummaryTh`
 - **Section 2 (`#domains`):** เพิ่มข้อความกำกับใต้หัวข้อว่า "ผู้สมัครทั้ง 3 ประเภทสามารถเลือกส่งผลงานได้ทุกหมวด" และ render การ์ดจาก `activeDomains` โดยใช้ `summaryTh`
 
 ### 7.5 หน้าตั้งค่าแอดมิน (`judgingTab === 'setup'`)
+
 - **โซน 2A: คุณสมบัติและเกณฑ์รับสมัครกลางประจำปี `{selectedJudgeYear}`**
   - แก้ไข `headlineTh`, `summaryTh`, `eligibilitySummaryTh` และรายการ `admissionRules` ทีละแถว (เพิ่ม/แก้ไข/ลบแถว พร้อมช่อง `badgeTh`, `titleTh`, `detailTh`) และปุ่มบันทึก (`PATCH /api/config/shared-criteria`)
 - **โซน 2B: จัดการกลุ่มนวัตกรรมและคำอธิบายรายหมวด ประจำปี `{selectedJudgeYear}`**

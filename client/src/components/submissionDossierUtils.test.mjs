@@ -700,5 +700,16 @@ test('validateSubmissionStep requires advisorName for below_higher final submit 
   assert.match(validateSubmissionStep(badVideoForm, 3, false), /ลิงก์วิดีโอไม่ถูกต้อง/);
 });
 
+test('App.jsx hides register and login modal tabs when user is authenticated', () => {
+  const appPath = path.resolve(__dirname, '../App.jsx');
+  const appSrc = fs.readFileSync(appPath, 'utf8');
+
+  assert.match(
+    appSrc,
+    /<div className="modal-tabs">\s*\{!user && \(\s*<>[\s\S]*?ลงทะเบียนบัญชีใหม่[\s\S]*?เข้าสู่ระบบ[\s\S]*?<\/>\s*\)\}\s*\{user && \(/
+  );
+});
+
+
 
 

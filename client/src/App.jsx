@@ -6,7 +6,7 @@ import {
   ExternalLink, X, LogIn, UserPlus, Send, Save,
   BookOpen, Layers, Calendar, MapPin, Phone, Mail, Globe,
   Leaf, Users, Activity, Cpu, Building2, ArrowLeft, ArrowRight,
-  User, CheckSquare, Menu,
+  User, CheckSquare, Menu, TrainFront, Bus, Clock, TriangleAlert,
   Play, Pause, Copy, Maximize2, Film, Plus, Trash2, Share2, Volume2, VolumeX
 } from 'lucide-react';
 import {
@@ -20,6 +20,11 @@ import {
 } from './components/EditorialMarks';
 import './App.css';
 import ArtifactUploadField from './components/ArtifactUploadField';
+import EditorialSelect from './components/EditorialSelect';
+import {
+  matchesMultiDomainFilter,
+  matchesMultiValueFilter,
+} from './components/editorialSelectUtils';
 import { resolveServerUploadUrl } from './components/artifactUploadUtils';
 import {
   DOMAIN_CATALOG,
@@ -168,8 +173,6 @@ const WINNER_IMAGES = {
   'KMUTNB-2569-0005': '/geoweld-poster.jpg',
   'sub-2026-06': '/clara-poster.jpg',
   'KMUTNB-2569-0006': '/clara-poster.jpg',
-  'event-highlight-2569': '/highlight-2569-poster.jpg',
-  'EVENT-2569-HIGHLIGHT': '/highlight-2569-poster.jpg',
   'event-highlight-hype-2569': '/highlight-2569-hype-poster.jpg',
   'EVENT-2569-HYPE': '/highlight-2569-hype-poster.jpg',
   [EVENT_PROMO_2570_ID]: '/promo-2570-poster.jpg',
@@ -189,8 +192,6 @@ const WINNER_VIDEOS = {
   'KMUTNB-2569-0005': '/geoweld.mp4',
   'sub-2026-06': '/clara.mp4',
   'KMUTNB-2569-0006': '/clara.mp4',
-  'event-highlight-2569': '/highlight-2569.mp4',
-  'EVENT-2569-HIGHLIGHT': '/highlight-2569.mp4',
   'event-highlight-hype-2569': '/highlight-2569-hype.mp4',
   'EVENT-2569-HYPE': '/highlight-2569-hype.mp4',
   [EVENT_PROMO_2570_ID]: '/promo-2570.mp4',
@@ -210,8 +211,6 @@ const WINNER_VIDEO_DURATIONS = {
   'KMUTNB-2569-0005': '02:56',
   'sub-2026-06': '02:59',
   'KMUTNB-2569-0006': '02:59',
-  'event-highlight-2569': '02:07',
-  'EVENT-2569-HIGHLIGHT': '02:07',
   'event-highlight-hype-2569': '01:29',
   'EVENT-2569-HYPE': '01:29',
   [EVENT_PROMO_2570_ID]: '00:42',
@@ -236,54 +235,28 @@ const normalizeAnnouncementsList = (items) =>
     return { ...ann, pdfUrl: pdf };
   });
 
-const getHighlightChapters = (version, isRoyalPublished) => {
-  if (version === 'hype') {
-    return [
-      { id: 'hook', time: 0, timeLabel: '00:00', label: 'เปิดฉากนวัตกรรม' },
-      { id: 'arena', time: 12.0, timeLabel: '00:12', label: 'บรรยากาศเวทีนำเสนอผลงาน' },
-      { id: 'prototypes', time: 27.6, timeLabel: '00:28', label: 'ผลงานผู้ชนะรางวัล' },
-      {
-        id: 'royal_climax',
-        time: 55.6,
-        timeLabel: '00:56',
-        label: isRoyalPublished ? 'ถ้วยพระราชทานฯ ปี 2570' : 'เกียรติยศเวทีปี 2570'
-      }
-    ];
+const getHighlightChapters = (isRoyalPublished) => [
+  { id: 'hook', time: 0, timeLabel: '00:00', label: 'เปิดฉากนวัตกรรม' },
+  { id: 'arena', time: 12.0, timeLabel: '00:12', label: 'บรรยากาศเวทีนำเสนอผลงาน' },
+  { id: 'prototypes', time: 27.6, timeLabel: '00:28', label: 'ผลงานผู้ชนะรางวัล' },
+  {
+    id: 'royal_climax',
+    time: 55.6,
+    timeLabel: '00:56',
+    label: isRoyalPublished ? 'ถ้วยพระราชทานฯ ปี 2570' : 'เกียรติยศเวทีปี 2570'
   }
-  return [
-    { id: 'opening', time: 5, timeLabel: '00:05', label: 'พิธีเปิดงาน' },
-    { id: 'pitching', time: 35, timeLabel: '00:35', label: 'การนำเสนอและสาธิตชิ้นงาน' },
-    { id: 'awards', time: 80, timeLabel: '01:20', label: 'มอบรางวัลเกียรติยศ' },
-    {
-      id: 'royal_trophy',
-      time: 98,
-      timeLabel: '01:38',
-      label: isRoyalPublished ? 'พิธีรับถ้วยพระราชทานฯ' : 'พิธีมอบรางวัลเกียรติยศ'
-    }
-  ];
-};
+];
 
-const getPublicHighlightItem = (version, isRoyalPublished) => {
-  if (version === 'hype') {
-    if (isRoyalPublished) return EVENT_HIGHLIGHT_HYPE_2569;
-    return {
-      ...EVENT_HIGHLIGHT_HYPE_2569,
-      prizeDetails:
-        'ประมวลภาพการทำงานของ 6 ผลงานนวัตกรรมผู้ชนะรางวัล และพิธีมอบรางวัลเกียรติยศ ณ อาคารอุทยานเทคโนโลยี มจพ.',
-      titleTh:
-        'ประมวลภาพบรรยากาศการประกวดและพิธีมอบรางวัลเกียรติยศ ปี 2569',
-      abstractTh:
-        'วิดีโอสรุปภาพบรรยากาศการประกวดประจำปี 2569 รวบรวมช่วงเวลาการทำงานจริงของ 6 ผลงานนวัตกรรมที่คว้ารางวัล สลับกับบรรยากาศการนำเสนอผลงานรอบชิงชนะเลิศและวินาทีแห่งเกียรติยศในพิธีมอบรางวัล เพื่อสร้างแรงบันดาลใจสู่เวทีปี 2570'
-    };
-  }
-  if (isRoyalPublished) return EVENT_HIGHLIGHT_2569;
+const getPublicHighlightItem = (isRoyalPublished) => {
+  if (isRoyalPublished) return EVENT_HIGHLIGHT_HYPE_2569;
   return {
-    ...EVENT_HIGHLIGHT_2569,
+    ...EVENT_HIGHLIGHT_HYPE_2569,
     prizeDetails:
-      'จัดแสดงผลงานรอบชิงชนะเลิศและพิธีมอบรางวัลเกียรติยศ เมื่อวันที่ 26 มิถุนายน 2569 ณ อาคารอุทยานเทคโนโลยี มจพ.',
-    titleTh: 'ประมวลภาพบรรยากาศวันจัดงานประกวดและพิธีมอบรางวัลเกียรติยศ ประจำปี 2569',
+      'ประมวลภาพการทำงานของ 6 ผลงานนวัตกรรมผู้ชนะรางวัล และพิธีมอบรางวัลเกียรติยศ ณ อาคารอุทยานเทคโนโลยี มจพ.',
+    titleTh:
+      'ประมวลภาพบรรยากาศการประกวดและพิธีมอบรางวัลเกียรติยศ ปี 2569',
     abstractTh:
-      'บันทึกภาพบรรยากาศวันจัดงานประกวดสิ่งประดิษฐ์และนวัตกรรมพระจอมเกล้าพระนครเหนือ ประจำปี 2569 เมื่อวันที่ 26 มิถุนายน 2569 ณ อาคารอุทยานเทคโนโลยี มจพ. ครบทุกช่วงสำคัญ ตั้งแต่พิธีเปิด การนำเสนอผลงานรอบชิงชนะเลิศ การสาธิตชิ้นงานต้นแบบต่อคณะกรรมการผู้ทรงคุณวุฒิ จนถึงพิธีมอบรางวัลเกียรติยศ'
+      'วิดีโอสรุปภาพบรรยากาศการประกวดประจำปี 2569 รวบรวมช่วงเวลาการทำงานจริงของ 6 ผลงานนวัตกรรมที่คว้ารางวัล สลับกับบรรยากาศการนำเสนอผลงานรอบชิงชนะเลิศและวินาทีแห่งเกียรติยศในพิธีมอบรางวัล เพื่อสร้างแรงบันดาลใจสู่เวทีปี 2570'
   };
 };
 
@@ -307,28 +280,6 @@ const EVENT_HIGHLIGHT_HYPE_2569 = {
   coverImage: '/highlight-2569-hype-poster.jpg',
   videoUrl: '/highlight-2569-hype.mp4',
   videoDuration: '01:29'
-};
-
-const EVENT_HIGHLIGHT_2569 = {
-  id: 'event-highlight-2569',
-  trackingCode: 'EVENT-2569-HIGHLIGHT',
-  year: 2569,
-  awardTier: 'grand_winner',
-  awardNameTh: 'ประมวลภาพบรรยากาศวันจัดงานจริง ประจำปี 2569',
-  awardNameEn: 'Official Event Aftermovie 2026',
-  awardBadgeText: 'OFFICIAL EVENT HIGHLIGHT • 2569',
-  prizeDetails: 'จัดแสดงผลงานรอบชิงชนะเลิศและพิธีมอบถ้วยพระราชทานฯ เมื่อวันที่ 26 มิถุนายน 2569 ณ อาคารอุทยานเทคโนโลยี มจพ.',
-  titleTh: 'ประมวลภาพบรรยากาศวันจัดงานประกวดและพิธีมอบถ้วยพระราชทานฯ ประจำปี 2569',
-  titleEn: 'KMUTNB INNOVATION AWARDS 2026 • OFFICIAL EVENT HIGHLIGHT REEL',
-  category: 'General Innovation',
-  educationLevel: 'higher_and_above',
-  teamName: 'อุทยานเทคโนโลยี มจพ. (KMUTNB Techno Park)',
-  institution: 'มหาวิทยาลัยเทคโนโลยีพระจอมเกล้าพระนครเหนือ',
-  advisorName: 'อุทยานเทคโนโลยี มจพ.',
-  abstractTh: 'บันทึกภาพบรรยากาศวันจัดงานประกวดสิ่งประดิษฐ์และนวัตกรรมพระจอมเกล้าพระนครเหนือ ประจำปี 2569 เมื่อวันที่ 26 มิถุนายน 2569 ณ อาคารอุทยานเทคโนโลยี มจพ. ครบทุกช่วงสำคัญ ตั้งแต่พิธีเปิด การนำเสนอผลงานรอบชิงชนะเลิศ การสาธิตชิ้นงานต้นแบบต่อคณะกรรมการผู้ทรงคุณวุฒิ จนถึงพิธีมอบถ้วยพระราชทาน สมเด็จพระกนิษฐาธิราชเจ้า กรมสมเด็จพระเทพรัตนราชสุดาฯ สยามบรมราชกุมารี',
-  coverImage: '/highlight-2569-poster.jpg',
-  videoUrl: '/highlight-2569.mp4',
-  videoDuration: '02:07'
 };
 
 const getWinnerPosterUrl = (w) => {
@@ -548,8 +499,8 @@ export default function App() {
 
   // Hall of Fame Filters
   const [selectedYear, setSelectedYear] = useState('all');
-  const [selectedDomain, setSelectedDomain] = useState('all');
-  const [selectedLevel, setSelectedLevel] = useState('all');
+  const [selectedDomains, setSelectedDomains] = useState([]);
+  const [selectedLevels, setSelectedLevels] = useState([]);
   const [winnerSearch, setWinnerSearch] = useState('');
   
   // Modals
@@ -660,8 +611,8 @@ export default function App() {
   const [showJudgingModal, setShowJudgingModal] = useState(false);
   const [judgingTab, setJudgingTab] = useState('queue'); // 'queue' | 'judges' | 'setup'
   const [judgeRoundFilter, setJudgeRoundFilter] = useState('ROUND_1'); // 'all' | 'SCREENING' | 'ROUND_1' | 'ROUND_2' | 'ROUND_3'
-  const [judgeCategoryFilter, setJudgeCategoryFilter] = useState('all');
-  const [judgeLevelFilter, setJudgeLevelFilter] = useState('all');
+  const [judgeCategoryFilters, setJudgeCategoryFilters] = useState([]);
+  const [judgeLevelFilters, setJudgeLevelFilters] = useState([]);
   const [judgingSubmissions, setJudgingSubmissions] = useState([]);
   const [judgingLoading, setJudgingLoading] = useState(false);
   const [judgingNotice, setJudgingNotice] = useState('');
@@ -1595,6 +1546,12 @@ export default function App() {
   }, [submissionDeadlineIso]);
 
   useEffect(() => {
+    if (user && portalTab !== 'submission') {
+      setPortalTab('submission');
+    }
+  }, [user, portalTab]);
+
+  useEffect(() => {
     const hasOpenModal = mobileNavOpen || showPortalModal || showStatusModal || selectedWinnerModal || detailDomainModal || showJudgingModal;
     if (!hasOpenModal) return undefined;
 
@@ -1604,6 +1561,9 @@ export default function App() {
 
     const handleModalKeyDown = (event) => {
       if (event.key === 'Escape') {
+        if (event.defaultPrevented || document.querySelector('[data-editorial-select-popup]')) {
+          return;
+        }
         if (detailDomainModal) {
           setDetailDomainModal(null);
           setDomainModalFromSubmission(false);
@@ -1626,6 +1586,7 @@ export default function App() {
       }
 
       if (event.key !== 'Tab' || !modal) return;
+      if (document.querySelector('[data-editorial-select-popup]')) return;
       const focusable = Array.from(
         modal.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')
       ).filter((el) => !el.disabled && el.offsetParent !== null);
@@ -1709,13 +1670,8 @@ export default function App() {
   // Filter Winners
   const filteredWinners = (winners.length > 0 ? winners : FALLBACK_WINNERS).filter(w => {
     if (selectedYear !== 'all' && String(w.year) !== String(selectedYear)) return false;
-    if (selectedDomain !== 'all') {
-      const matchedDomain = activeDomains.find(d => d.id === selectedDomain || d.code === selectedDomain);
-      const isDirectMatch = w.category === selectedDomain;
-      const isMappedMatch = matchedDomain?.relatedCategoryIds?.includes(w.category);
-      if (!isDirectMatch && !isMappedMatch) return false;
-    }
-    if (selectedLevel !== 'all' && w.educationLevel !== selectedLevel) return false;
+    if (!matchesMultiDomainFilter(w.category, selectedDomains, activeDomains)) return false;
+    if (!matchesMultiValueFilter(w.educationLevel, selectedLevels)) return false;
     if (winnerSearch.trim()) {
       const q = winnerSearch.toLowerCase();
       const matchTitleTh = (w.titleTh || '').toLowerCase().includes(q);
@@ -2111,7 +2067,6 @@ export default function App() {
     if (user) setPortalTab('submission');
   };
 
-  const [highlightVersion, setHighlightVersion] = useState('hype'); // 'hype' | 'full'
   const [activeHighlightChapter, setActiveHighlightChapter] = useState('hook');
   const [activePromoChapter, setActivePromoChapter] = useState('promo_hook');
   const [highlightSeekTime, setHighlightSeekTime] = useState(0);
@@ -2122,9 +2077,14 @@ export default function App() {
       window.matchMedia('(prefers-reduced-motion: reduce)').matches
   );
   const [heroAudioMuted, setHeroAudioMuted] = useState(false);
+  const [heroAwaitingGestureUnmute, setHeroAwaitingGestureUnmute] = useState(false);
+  const userMutedHeroRef = useRef(false);
   const heroVideoRef = useRef(null);
   const highlightInlineVideoRef = useRef(null);
   const modalVideoRef = useRef(null);
+  const anyHeroBlockingModalOpen = Boolean(
+    showPortalModal || showStatusModal || selectedWinnerModal || detailDomainModal || showJudgingModal
+  );
 
   useEffect(() => {
     const videoEl = heroVideoRef.current;
@@ -2132,19 +2092,27 @@ export default function App() {
 
     let isVisibleInViewport = true;
     const syncPlayback = () => {
-      if (heroPreviewPaused || document.hidden || !isVisibleInViewport || Boolean(selectedWinnerModal)) {
+      if (heroPreviewPaused || document.hidden || !isVisibleInViewport || anyHeroBlockingModalOpen) {
         videoEl.pause();
       } else {
-        videoEl.muted = heroAudioMuted;
+        const targetMuted = userMutedHeroRef.current ? true : heroAudioMuted;
+        videoEl.muted = targetMuted;
         const playPromise = videoEl.play();
-        if (playPromise && typeof playPromise.catch === 'function') {
-          playPromise.catch(() => {
-            if (!heroAudioMuted) {
-              videoEl.muted = true;
-              setHeroAudioMuted(true);
-              videoEl.play().catch(() => {});
-            }
-          });
+        if (playPromise && typeof playPromise.then === 'function') {
+          playPromise
+            .then(() => {
+              if (!targetMuted) {
+                setHeroAwaitingGestureUnmute(false);
+              }
+            })
+            .catch(() => {
+              if (!targetMuted && !userMutedHeroRef.current) {
+                videoEl.muted = true;
+                setHeroAudioMuted(true);
+                setHeroAwaitingGestureUnmute(true);
+                videoEl.play().catch(() => {});
+              }
+            });
         }
       }
     };
@@ -2172,11 +2140,59 @@ export default function App() {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       if (observer) observer.disconnect();
     };
-  }, [heroPreviewPaused, heroAudioMuted, currentView, selectedWinnerModal]);
+  }, [heroPreviewPaused, heroAudioMuted, currentView, anyHeroBlockingModalOpen]);
+
+  useEffect(() => {
+    if (!heroAwaitingGestureUnmute || heroPreviewPaused || currentView !== 'home' || anyHeroBlockingModalOpen) {
+      return undefined;
+    }
+
+    const handleFirstInteraction = (event) => {
+      if (userMutedHeroRef.current || document.hidden || !heroVideoRef.current) return;
+      if (event.type === 'pointerdown' && event.target instanceof Element) {
+        if (
+          event.target.closest(
+            '.hero-cinema-controls, .hero-cinema-video, .hero-cinema-watch-btn, .header-btn-cta, .header-btn-status, .header-btn-admin, .btn-ghost-auth, .mobile-nav-toggle-btn'
+          )
+        ) {
+          return;
+        }
+      }
+      if (
+        event.type === 'keydown' &&
+        ['Shift', 'Control', 'Alt', 'Meta', 'Tab', 'Escape'].includes(event.key)
+      ) {
+        return;
+      }
+
+      const videoEl = heroVideoRef.current;
+      videoEl.muted = false;
+      const playPromise = videoEl.play();
+      if (playPromise && typeof playPromise.then === 'function') {
+        playPromise
+          .then(() => {
+            setHeroAudioMuted(false);
+            setHeroAwaitingGestureUnmute(false);
+          })
+          .catch(() => {
+            videoEl.muted = true;
+          });
+      }
+    };
+
+    window.addEventListener('pointerdown', handleFirstInteraction, { capture: true });
+    window.addEventListener('keydown', handleFirstInteraction, { capture: true });
+    return () => {
+      window.removeEventListener('pointerdown', handleFirstInteraction, { capture: true });
+      window.removeEventListener('keydown', handleFirstInteraction, { capture: true });
+    };
+  }, [heroAwaitingGestureUnmute, heroPreviewPaused, currentView, anyHeroBlockingModalOpen]);
 
   const handleToggleHeroAudio = () => {
     const videoEl = heroVideoRef.current;
     const nextMuted = !heroAudioMuted;
+    userMutedHeroRef.current = nextMuted;
+    setHeroAwaitingGestureUnmute(false);
     setHeroAudioMuted(nextMuted);
     if (videoEl) {
       videoEl.muted = nextMuted;
@@ -2188,27 +2204,21 @@ export default function App() {
   };
 
   const activeHighlightItem = useMemo(
-    () => getPublicHighlightItem(highlightVersion, royalTrophyPublished),
-    [highlightVersion, royalTrophyPublished]
+    () => getPublicHighlightItem(royalTrophyPublished),
+    [royalTrophyPublished]
   );
   const activeHighlightChapters = useMemo(
-    () => getHighlightChapters(highlightVersion, royalTrophyPublished),
-    [highlightVersion, royalTrophyPublished]
+    () => getHighlightChapters(royalTrophyPublished),
+    [royalTrophyPublished]
   );
   const activeTopTrophyShort = royalTrophyPublished ? ROYAL_TROPHY_SHORT_LABEL : HONORARY_TROPHY_LABEL;
   const judgeTopTrophyShort = judgeRoyalTrophyPublished ? ROYAL_TROPHY_SHORT_LABEL : HONORARY_TROPHY_LABEL;
 
-  const getHighlightChapterByTime = (seconds, version = highlightVersion) => {
-    if (version === 'hype') {
-      if (seconds >= 55.6) return 'royal_climax';
-      if (seconds >= 27.6) return 'prototypes';
-      if (seconds >= 12.0) return 'arena';
-      return 'hook';
-    }
-    if (seconds >= 98) return 'royal_trophy';
-    if (seconds >= 80) return 'awards';
-    if (seconds >= 35) return 'pitching';
-    return 'opening';
+  const getHighlightChapterByTime = (seconds) => {
+    if (seconds >= 55.6) return 'royal_climax';
+    if (seconds >= 27.6) return 'prototypes';
+    if (seconds >= 12.0) return 'arena';
+    return 'hook';
   };
 
   const openWinnerModal = (w) => {
@@ -2217,15 +2227,6 @@ export default function App() {
       setActivePromoChapter('promo_hook');
     }
     setSelectedWinnerModal(w);
-  };
-
-  const handleSwitchHighlightVersion = (version) => {
-    setHighlightVersion(version);
-    setHighlightSeekTime(0);
-    setActiveHighlightChapter(version === 'hype' ? 'hook' : 'opening');
-    if (playingCardId === EVENT_HIGHLIGHT_HYPE_2569.id || playingCardId === EVENT_HIGHLIGHT_2569.id) {
-      setPlayingCardId(version === 'hype' ? EVENT_HIGHLIGHT_HYPE_2569.id : EVENT_HIGHLIGHT_2569.id);
-    }
   };
 
   const handleJumpToHighlightChapter = (chapter, { inModal = false } = {}) => {
@@ -2266,7 +2267,7 @@ export default function App() {
     const handleActivateInline = (e) => {
       if (e) e.stopPropagation();
       setHighlightSeekTime(0);
-      setActiveHighlightChapter(highlightVersion === 'hype' ? 'hook' : 'opening');
+      setActiveHighlightChapter('hook');
       if (playingCardId === activeHighlightItem.id && highlightInlineVideoRef.current) {
         highlightInlineVideoRef.current.currentTime = 0;
         highlightInlineVideoRef.current.play().catch(() => {});
@@ -2305,7 +2306,7 @@ export default function App() {
                     e.currentTarget.play().catch(() => {});
                   }}
                   onTimeUpdate={(e) => {
-                    const ch = getHighlightChapterByTime(e.currentTarget.currentTime, highlightVersion);
+                    const ch = getHighlightChapterByTime(e.currentTarget.currentTime);
                     if (ch !== activeHighlightChapter) {
                       setActiveHighlightChapter(ch);
                     }
@@ -2326,7 +2327,7 @@ export default function App() {
                   <div className="winner-video-stage-topbar">
                     <span className="badge-royal is-honor">
                       <HonorCrestMark className="w-3.5 h-3.5" />
-                      <span>{highlightVersion === 'hype' ? 'ประมวลภาพไฮไลท์ • 2569' : 'บรรยากาศวันจัดงาน • 2569'}</span>
+                      <span>ประมวลภาพไฮไลท์ • 2569</span>
                     </span>
                     <span className="winner-video-badge">
                       <Film className="w-3.5 h-3.5" />
@@ -2371,62 +2372,30 @@ export default function App() {
             </div>
           </div>
 
-          {/* Right 40%: Version Switcher + Editorial Narrative + Highlight Metrics & Actions */}
+          {/* Right 40%: Highlight Badge + Editorial Narrative + Highlight Metrics & Actions */}
           <div className="event-highlight-story-col">
             <div>
-              {/* Dual Version Switcher */}
-              <div className="event-highlight-mode-switcher" role="tablist" aria-label="เลือกเวอร์ชันวิดีโอไฮไลท์">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={highlightVersion === 'hype'}
-                  onClick={() => handleSwitchHighlightVersion('hype')}
-                  className={`event-mode-tab ${highlightVersion === 'hype' ? 'active' : ''}`}
-                >
-                  <Play className="w-3.5 h-3.5" />
-                  <span>วิดีโอสรุปไฮไลท์</span>
-                  <span className="event-mode-tab-badge">01:29</span>
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={highlightVersion === 'full'}
-                  onClick={() => handleSwitchHighlightVersion('full')}
-                  className={`event-mode-tab ${highlightVersion === 'full' ? 'active' : ''}`}
-                >
-                  <Film className="w-3.5 h-3.5" />
-                  <span>บรรยากาศงานฉบับเต็ม</span>
-                  <span className="event-mode-tab-badge">02:07</span>
-                </button>
+              <div className="event-highlight-badge-pill">
+                <Play className="w-3.5 h-3.5" />
+                <span>วิดีโอสรุปไฮไลท์</span>
+                <span className="event-mode-tab-badge">01:29</span>
               </div>
 
               <h3 className="event-highlight-title">
-                {highlightVersion === 'hype'
-                  ? (royalTrophyPublished
-                      ? 'ประมวลภาพบรรยากาศการประกวดและพิธีมอบถ้วยพระราชทานฯ ปี 2569'
-                      : 'ประมวลภาพบรรยากาศการประกวดและพิธีมอบรางวัลเกียรติยศ ปี 2569')
-                  : (royalTrophyPublished
-                      ? 'ประมวลภาพบรรยากาศวันจัดงานประกวดและพิธีมอบถ้วยพระราชทานฯ ประจำปี 2569'
-                      : 'ประมวลภาพบรรยากาศวันจัดงานประกวดและพิธีมอบรางวัลเกียรติยศ ประจำปี 2569')}
+                {royalTrophyPublished
+                  ? 'ประมวลภาพบรรยากาศการประกวดและพิธีมอบถ้วยพระราชทานฯ ปี 2569'
+                  : 'ประมวลภาพบรรยากาศการประกวดและพิธีมอบรางวัลเกียรติยศ ปี 2569'}
               </h3>
               <div className="event-highlight-en">
-                {highlightVersion === 'hype'
-                  ? (royalTrophyPublished
-                      ? 'KMUTNB INNOVATION AWARDS 2026 • 6 AWARDED INNOVATIONS & CEREMONY'
-                      : 'KMUTNB INNOVATION AWARDS 2026 • 6 AWARDED INNOVATIONS & STAGE')
-                  : (royalTrophyPublished
-                      ? 'KMUTNB INNOVATION AWARDS 2026 • FINAL PRESENTATION & ROYAL TROPHY'
-                      : 'KMUTNB INNOVATION AWARDS 2026 • FINAL PRESENTATION & AWARD CEREMONY')}
+                {royalTrophyPublished
+                  ? 'KMUTNB INNOVATION AWARDS 2026 • 6 AWARDED INNOVATIONS & CEREMONY'
+                  : 'KMUTNB INNOVATION AWARDS 2026 • 6 AWARDED INNOVATIONS & STAGE'}
               </div>
 
               <p className="event-highlight-desc">
-                {highlightVersion === 'hype'
-                  ? (royalTrophyPublished
-                      ? 'รวมภาพการทำงานจริงของ 6 ผลงานนวัตกรรมที่คว้ารางวัลประจำปี 2569 สลับกับบรรยากาศเวทีนำเสนอผลงานรอบชิงชนะเลิศและวินาทีแห่งความภาคภูมิใจในพิธีรับถ้วยพระราชทานฯ ณ อาคารอุทยานเทคโนโลยี มจพ.'
-                      : 'รวมภาพการทำงานจริงของ 6 ผลงานนวัตกรรมที่คว้ารางวัลประจำปี 2569 สลับกับบรรยากาศเวทีนำเสนอผลงานรอบชิงชนะเลิศและวินาทีแห่งความภาคภูมิใจในพิธีมอบรางวัลเกียรติยศ ณ อาคารอุทยานเทคโนโลยี มจพ.')
-                  : (royalTrophyPublished
-                      ? 'สัมผัสบรรยากาศจริงจากเวทีการประกวดสิ่งประดิษฐ์และนวัตกรรมพระจอมเกล้าพระนครเหนือ ประจำปี 2569 ณ อาคารอุทยานเทคโนโลยี มจพ. ครบทั้งช่วงพิธีเปิด การนำเสนอผลงานและสาธิตชิ้นงานต้นแบบต่อคณะกรรมการผู้ทรงคุณวุฒิ ไปจนถึงพิธีมอบถ้วยพระราชทานฯ อันทรงเกียรติ'
-                      : 'สัมผัสบรรยากาศจริงจากเวทีการประกวดสิ่งประดิษฐ์และนวัตกรรมพระจอมเกล้าพระนครเหนือ ประจำปี 2569 ณ อาคารอุทยานเทคโนโลยี มจพ. ครบทั้งช่วงพิธีเปิด การนำเสนอผลงานและสาธิตชิ้นงานต้นแบบต่อคณะกรรมการผู้ทรงคุณวุฒิ ไปจนถึงพิธีมอบรางวัลเกียรติยศอันทรงเกียรติ')}
+                {royalTrophyPublished
+                  ? 'รวมภาพการทำงานจริงของ 6 ผลงานนวัตกรรมที่คว้ารางวัลประจำปี 2569 สลับกับบรรยากาศเวทีนำเสนอผลงานรอบชิงชนะเลิศและวินาทีแห่งความภาคภูมิใจในพิธีรับถ้วยพระราชทานฯ ณ อาคารอุทยานเทคโนโลยี มจพ.'
+                  : 'รวมภาพการทำงานจริงของ 6 ผลงานนวัตกรรมที่คว้ารางวัลประจำปี 2569 สลับกับบรรยากาศเวทีนำเสนอผลงานรอบชิงชนะเลิศและวินาทีแห่งความภาคภูมิใจในพิธีมอบรางวัลเกียรติยศ ณ อาคารอุทยานเทคโนโลยี มจพ.'}
               </p>
             </div>
 
@@ -2458,7 +2427,7 @@ export default function App() {
                     className="btn-gold-cinema"
                   >
                     <Play className="w-4 h-4" style={{ fill: 'currentColor' }} />
-                    <span>{highlightVersion === 'hype' ? 'เล่นไฮไลท์' : 'เล่นฉบับเต็ม'}</span>
+                    <span>เล่นไฮไลท์</span>
                   </button>
                 )}
 
@@ -3056,7 +3025,6 @@ export default function App() {
                         muted={heroAudioMuted}
                         loop
                         playsInline
-                        autoPlay={!heroPreviewPaused}
                         preload="auto"
                         className="hero-cinema-video"
                         onClick={() => {
@@ -3077,6 +3045,7 @@ export default function App() {
                             className={`hero-cinema-audio-btn ${heroAudioMuted ? 'is-muted' : ''}`}
                             aria-label={heroAudioMuted ? 'เปิดเสียงวิดีโอประชาสัมพันธ์' : 'ปิดเสียงวิดีโอประชาสัมพันธ์'}
                             aria-pressed={!heroAudioMuted}
+                            title={heroAwaitingGestureUnmute ? 'เบราว์เซอร์บล็อกเสียงอัตโนมัติ — แตะที่ใดก็ได้หรือกดปุ่มนี้เพื่อเปิดเสียง' : undefined}
                             onClick={handleToggleHeroAudio}
                           >
                             {heroAudioMuted ? (
@@ -3918,100 +3887,248 @@ export default function App() {
 
               {/* Active Phase Banner */}
               <div className="active-phase-banner">
-                <div>
-                  <div className="active-phase-badge">
-                    <span>ช่วงเวลานี้ • เปิดรับสมัครผลงาน</span>
+                <div className="active-phase-content">
+                  <div>
+                    <div className="active-phase-badge">
+                      <span>ช่วงเวลานี้ • เปิดรับสมัครผลงาน</span>
+                    </div>
+                    <h2 style={{ fontSize: '1.25rem', marginTop: '10px', marginBottom: '6px' }}>
+                      ช่วงเปิดรับข้อเสนอผลงาน (บัดนี้ – 28 กุมภาพันธ์ 2570)
+                    </h2>
+                    <p style={{ fontSize: '0.9rem', color: 'var(--ink-secondary)', lineHeight: 1.7 }}>
+                      ผู้สมัครลงทะเบียน กรอกข้อเสนอโครงการ และอัปโหลดหรือแนบลิงก์คลิปวิดีโอผ่านระบบออนไลน์ได้จนถึงวันที่ 28 กุมภาพันธ์ 2570 เวลา 23:59 น.
+                    </p>
                   </div>
-                  <h2 style={{ fontSize: '1.25rem', marginTop: '8px', marginBottom: '4px' }}>
-                    ช่วงเปิดรับข้อเสนอผลงาน (บัดนี้ – 28 กุมภาพันธ์ 2570)
-                  </h2>
-                  <p style={{ fontSize: '0.9rem', color: 'var(--ink-secondary)', lineHeight: 1.7 }}>
-                    ผู้สมัครลงทะเบียน กรอกข้อเสนอโครงการ และอัปโหลดหรือแนบลิงก์คลิปวิดีโอผ่านระบบออนไลน์ได้จนถึงวันที่ 28 กุมภาพันธ์ 2570 เวลา 23:59 น.
-                  </p>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowPortalModal(true);
+                      if (user) setPortalTab('submission');
+                      else setPortalTab('register');
+                    }}
+                    className="btn-solid-primary"
+                  >
+                    <span>{user ? 'ยื่นผลงาน' : 'สมัครประกวด'}</span>
+                    <EditorialArrowUpRight className="w-4 h-4" />
+                  </button>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowPortalModal(true);
-                    if (user) setPortalTab('submission');
-                    else setPortalTab('register');
-                  }}
-                  className="btn-solid-primary"
-                >
-                  <span>{user ? 'ยื่นผลงาน' : 'สมัครประกวด'}</span>
-                  <EditorialArrowUpRight className="w-4 h-4" />
-                </button>
+                <div className="active-phase-media">
+                  <img
+                    src={getAssetUrl('/schedule-submission-workshop.jpg?v=4')}
+                    alt="ทีมผู้เข้าประกวดกำลังลงทะเบียนและอัปโหลดข้อเสนอโครงการพร้อมคลิปวิดีโอสาธิตผลงานผ่านระบบออนไลน์"
+                    decoding="async"
+                  />
+                  <div className="schedule-media-caption">
+                    ช่วงรับสมัครออนไลน์ • ปิดรับ 28 ก.พ. 2570 เวลา 23:59 น.
+                  </div>
+                </div>
               </div>
 
               {/* Step-by-Step 6 Milestones */}
               <div className="stepper-grid">
                 <div className="step-card active">
-                  <div className="step-number">01</div>
+                  <div className="step-card-top">
+                    <div className="step-number">01</div>
+                    <span className="step-icon-box" aria-hidden="true">
+                      <Send className="w-4 h-4" />
+                    </span>
+                  </div>
                   <div className="step-date">บัดนี้ – 28 ก.พ. 2570</div>
                   <h3>เปิดรับสมัครและส่งผลงานออนไลน์</h3>
                   <p>เปิดรับส่งผลงานผ่านระบบออนไลน์และตรวจสอบความครบถ้วนของเอกสาร</p>
                 </div>
 
                 <div className="step-card">
-                  <div className="step-number">02</div>
+                  <div className="step-card-top">
+                    <div className="step-number">02</div>
+                    <span className="step-icon-box" aria-hidden="true">
+                      <UserCheck className="w-4 h-4" />
+                    </span>
+                  </div>
                   <div className="step-date">มีนาคม 2570</div>
                   <h3>ประเมินผลและประกาศผลรอบคัดเลือก</h3>
                   <p>คณะกรรมการพิจารณาประเมินผลงานรอบคัดเลือกและประกาศรายชื่อผู้ผ่านเข้ารอบ</p>
                 </div>
 
                 <div className="step-card">
-                  <div className="step-number">03</div>
+                  <div className="step-card-top">
+                    <div className="step-number">03</div>
+                    <span className="step-icon-box" aria-hidden="true">
+                      <Layers className="w-4 h-4" />
+                    </span>
+                  </div>
                   <div className="step-date">เมษายน 2570</div>
                   <h3>ผู้ผ่านเข้ารอบจัดส่งโปสเตอร์</h3>
                   <p>ผู้ผ่านรอบคัดเลือกจัดทำและส่งโปสเตอร์นำเสนอผลงานตามรูปแบบที่โครงการกำหนด</p>
                 </div>
 
                 <div className="step-card">
-                  <div className="step-number">04</div>
+                  <div className="step-card-top">
+                    <div className="step-number">04</div>
+                    <span className="step-icon-box" aria-hidden="true">
+                      <CheckSquare className="w-4 h-4" />
+                    </span>
+                  </div>
                   <div className="step-date">เมษายน – พฤษภาคม 2570</div>
                   <h3>ประเมินผลงาน รอบที่ 2</h3>
                   <p>คณะกรรมการผู้ทรงคุณวุฒิประเมินผลงานในรอบที่ 2 เพื่อคัดเลือกผลงานเข้าสู่รอบชิงชนะเลิศ</p>
                 </div>
 
                 <div className="step-card">
-                  <div className="step-number">05</div>
+                  <div className="step-card-top">
+                    <div className="step-number">05</div>
+                    <span className="step-icon-box" aria-hidden="true">
+                      <FileText className="w-4 h-4" />
+                    </span>
+                  </div>
                   <div className="step-date">พฤษภาคม 2570</div>
                   <h3>ประกาศผลผู้ผ่านรอบชิงชนะเลิศ</h3>
                   <p>ประกาศรายชื่อผลงานที่ผ่านเข้าสู่รอบชิงชนะเลิศทางเว็บไซต์อย่างเป็นทางการเพื่อเตรียมนำเสนอในวันจัดงาน</p>
                 </div>
 
-                <div className="step-card" style={{ borderColor: '#FCD34D', background: '#FFFDF8' }}>
-                  <div className="step-number">06 • วันตัดสินและมอบรางวัล</div>
+                <div className="step-card step-card-finale">
+                  <div className="step-card-top">
+                    <div className="step-number">06 • วันตัดสินและมอบรางวัล</div>
+                    <span className="step-icon-box" aria-hidden="true">
+                      <TrophyChaliceMark className="w-4 h-4" />
+                    </span>
+                  </div>
                   <div className="step-date">25 มิถุนายน 2570</div>
                   <h3>จัดงานประกวดและพิธีมอบรางวัล</h3>
                   <p>นำเสนอผลงานรอบชิงชนะเลิศ จัดแสดงนิทรรศการ และพิธีมอบ{activeTopTrophyShort} พร้อมถ้วยรางวัล มจพ. ณ อุทยานเทคโนโลยี มจพ.</p>
                 </div>
               </div>
 
-              {/* Venue Box */}
+              {/* Finals & Exhibition Highlight Band */}
+              <div className="schedule-finale-band">
+                <div className="schedule-finale-media">
+                  <img
+                    src={getAssetUrl('/schedule-finals-stage.jpg?v=3')}
+                    alt="บรรยากาศการจัดแสดงนิทรรศการชิ้นงานต้นแบบและการนำเสนอผลงานรอบชิงชนะเลิศ"
+                    loading="lazy"
+                    decoding="async"
+                  />
+                </div>
+                <div className="schedule-finale-body">
+                  <h2>วันประกวดรอบชิงชนะเลิศและพิธีมอบรางวัล</h2>
+                  <div className="schedule-finale-date">
+                    <Calendar className="w-4 h-4" />
+                    <span>25 มิถุนายน 2570 • ณ อาคารอุทยานเทคโนโลยี มจพ.</span>
+                  </div>
+                  <p className="schedule-finale-lead">
+                    ทีมผู้ผ่านเข้าสู่รอบชิงชนะเลิศจะร่วมจัดแสดงชิ้นงานต้นแบบจริง นำเสนอผลงานต่อคณะกรรมการผู้ทรงคุณวุฒิ และร่วมพิธีมอบ{activeTopTrophyShort}
+                  </p>
+                  <div className="schedule-finale-highlights">
+                    <div className="schedule-finale-row">
+                      <PrototypeCubeMark className="w-4 h-4" />
+                      <div>
+                        <strong>จัดแสดงนิทรรศการชิ้นงานต้นแบบ</strong>
+                        <span>สาธิตการทำงานจริงของผลงานที่ผ่านเข้ารอบชิงชนะเลิศ</span>
+                      </div>
+                    </div>
+                    <div className="schedule-finale-row">
+                      <CompassMark className="w-4 h-4" />
+                      <div>
+                        <strong>นำเสนอผลงานต่อคณะกรรมการผู้ทรงคุณวุฒิ</strong>
+                        <span>นำเสนอแนวคิดและตอบข้อซักถามรอบตัดสิน</span>
+                      </div>
+                    </div>
+                    <div className="schedule-finale-row">
+                      <TrophyChaliceMark className="w-4 h-4" />
+                      <div>
+                        <strong>พิธีประกาศผลและมอบรางวัล</strong>
+                        <span>มอบ{activeTopTrophyShort} ถ้วยรางวัล มจพ. และเงินรางวัล</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Venue & Travel Visual Cards */}
               <div className="venue-section">
-                <h2 style={{ fontSize: '1.15rem', display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '14px' }}>
+                <h2 className="venue-section-heading">
                   <MapPin className="w-5 h-5" style={{ color: 'var(--kmutnb-vermilion)' }} />
                   <span>สถานที่จัดงานรอบชิงชนะเลิศและพิธีมอบรางวัล</span>
                 </h2>
-                <div className="responsive-two-col-grid" style={{ gap: '20px', fontSize: '0.9rem' }}>
-                  <div>
-                    <strong style={{ color: 'var(--kmutnb-vermilion)', display: 'block', marginBottom: '4px' }}>
-                      อาคารอุทยานเทคโนโลยี มจพ. (Techno Park)
-                    </strong>
-                    <p style={{ color: 'var(--ink-secondary)', lineHeight: 1.65 }}>
-                      มหาวิทยาลัยเทคโนโลยีพระจอมเกล้าพระนครเหนือ เลขที่ 1518 ถนนประชาราษฎร์ 1 แขวงวงศ์สว่าง เขตบางซื่อ กรุงเทพฯ 10800
-                    </p>
-                  </div>
-                  <div>
-                    <strong style={{ color: 'var(--kmutnb-vermilion)', display: 'block', marginBottom: '4px' }}>
-                      การเดินทาง
-                    </strong>
-                    <p style={{ color: 'var(--ink-secondary)', lineHeight: 1.65 }}>
-                      รถไฟฟ้า MRT สถานีบางโพ (สายสีน้ำเงิน) หรือ MRT สถานีวงศ์สว่าง (สายสีม่วง) ต่อรถโดยสารประจำทางสาย 32, 33, 49, 90, 117
-                    </p>
-                  </div>
+                <div className="venue-visual-grid">
+                  <article className="venue-feature-card">
+                    <div className="venue-card-media">
+                      <img
+                        src={getAssetUrl('/schedule-technopark-building.jpg?v=3')}
+                        alt="อาคารอุทยานเทคโนโลยี มหาวิทยาลัยเทคโนโลยีพระจอมเกล้าพระนครเหนือ (Techno Park)"
+                        loading="lazy"
+                        decoding="async"
+                      />
+                      <span className="venue-card-tag">สถานที่จัดงาน</span>
+                    </div>
+                    <div className="venue-card-body">
+                      <h3 className="venue-card-title">
+                        <Building2 className="w-4 h-4" style={{ color: 'var(--kmutnb-vermilion)' }} />
+                        <span>อาคารอุทยานเทคโนโลยี มจพ. (Techno Park)</span>
+                      </h3>
+                      <p className="venue-card-desc">
+                        มหาวิทยาลัยเทคโนโลยีพระจอมเกล้าพระนครเหนือ เลขที่ 1518 ถนนประชาราษฎร์ 1 แขวงวงศ์สว่าง เขตบางซื่อ กรุงเทพฯ 10800
+                      </p>
+                      <div className="venue-meta-note">
+                        <Clock className="w-4 h-4" />
+                        <span>แนะนำให้ทีมผู้เข้าประกวดมาถึงก่อนเวลาลงทะเบียนอย่างน้อย 30 นาที เพื่อเตรียมจัดตั้งชิ้นงานต้นแบบ</span>
+                      </div>
+                      <div className="venue-entrance-warning" role="note">
+                        <TriangleAlert className="w-4 h-4" aria-hidden="true" />
+                        <div>
+                          <strong>ข้อควรระวังเส้นทางเข้า-ออก:</strong>{' '}
+                          เข้าได้ทาง<strong>ประตูมหาวิทยาลัย (ถนนประชาราษฎร์ 1) ทางเดียวเท่านั้น</strong> โปรดระวังแผนที่นำทางมักพาไปทาง<strong>ซอยวงศ์สว่าง 11</strong> ซึ่งเป็นซอยตันและไม่มีทางเข้าสู่อาคาร
+                        </div>
+                      </div>
+                      <a
+                        href="https://maps.google.com/?q=KMUTNB+Techno+Park+1518+Pracharat+1+Rd+Bangkok"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="btn-outline-editorial venue-map-link"
+                      >
+                        <span>เปิดแผนที่ Google Maps</span>
+                        <ExternalLink className="w-4 h-4" />
+                      </a>
+                    </div>
+                  </article>
+
+                  <article className="venue-feature-card">
+                    <div className="venue-card-media">
+                      <img
+                        src={getAssetUrl('/schedule-mrt-transit.jpg')}
+                        alt="รถไฟฟ้า MRT สำหรับการเดินทางมายังมหาวิทยาลัยเทคโนโลยีพระจอมเกล้าพระนครเหนือ"
+                        loading="lazy"
+                        decoding="async"
+                      />
+                      <span className="venue-card-tag">รถไฟฟ้า MRT &amp; รถโดยสาร</span>
+                    </div>
+                    <div className="venue-card-body">
+                      <h3 className="venue-card-title">
+                        <TrainFront className="w-4 h-4" style={{ color: 'var(--kmutnb-vermilion)' }} />
+                        <span>การเดินทางสู่ มจพ. (รถไฟฟ้า MRT และรถประจำทาง)</span>
+                      </h3>
+                      <div className="transit-route-list">
+                        <div className="transit-route-item">
+                          <span className="mrt-line-pill mrt-purple">
+                            <span className="mrt-line-dot" aria-hidden="true" />
+                            <span>MRT สายสีม่วง</span>
+                          </span>
+                          <strong>สถานีวงศ์สว่าง (Wong Sawang)</strong>
+                          <p>ต่อรถโดยสารประจำทางเข้าสู่หน้ามหาวิทยาลัย</p>
+                        </div>
+                        <div className="transit-route-item">
+                          <span className="mrt-line-pill mrt-bus">
+                            <Bus className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>รถโดยสารประจำทาง</span>
+                          </span>
+                          <strong>สาย 32, 33, 49, 90, 117</strong>
+                          <p>ลงป้ายหน้ามหาวิทยาลัยเทคโนโลยีพระจอมเกล้าพระนครเหนือ</p>
+                        </div>
+                      </div>
+                    </div>
+                  </article>
                 </div>
               </div>
             </div>
@@ -4213,61 +4330,61 @@ export default function App() {
                     )}
                   </div>
 
-                  <select
+                  <EditorialSelect
+                    searchable
+                    clearable
+                    clearValue="all"
+                    ariaLabel="เลือกปีการประกวด"
+                    className="filter-select-year"
+                    placeholder="ทุกปีการประกวด"
                     value={selectedYear}
-                    onChange={e => setSelectedYear(e.target.value)}
-                    aria-label="เลือกปีการประกวด"
-                    className="filter-select filter-select-year"
-                  >
-                    <option value="all">ทุกปีการประกวด</option>
-                    {winnerYears.map(yr => (
-                      <option key={yr} value={yr}>
-                        ประจำปี {yr}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={val => setSelectedYear(val || 'all')}
+                    options={winnerYears.map(yr => ({
+                      value: String(yr),
+                      label: `ประจำปี ${yr}`,
+                    }))}
+                  />
 
-                  <select
-                    value={selectedDomain}
-                    onChange={e => setSelectedDomain(e.target.value)}
-                    aria-label="เลือกหมวดหมู่นวัตกรรม"
-                    className="filter-select filter-select-domain"
-                  >
-                    <option value="all">ทุกหมวดหมู่นวัตกรรม</option>
-                    {activeDomains.map(d => {
-                      const code = d.code || d.id;
-                      return (
-                        <option key={code} value={code}>
-                          {d.nameTh}
-                        </option>
-                      );
-                    })}
-                  </select>
+                  <EditorialSelect
+                    multiple
+                    searchable
+                    clearable
+                    ariaLabel="เลือกหมวดหมู่นวัตกรรม"
+                    className="filter-select-domain"
+                    placeholder="ทุกหมวดหมู่นวัตกรรม"
+                    value={selectedDomains}
+                    onChange={setSelectedDomains}
+                    options={activeDomains.map(d => ({
+                      value: d.code || d.id,
+                      label: d.nameTh,
+                      searchText: d.nameEn || '',
+                    }))}
+                  />
 
-                  <select
-                    value={selectedLevel}
-                    onChange={e => setSelectedLevel(e.target.value)}
-                    aria-label="เลือกประเภทการแข่งขัน"
-                    className="filter-select filter-select-level"
-                  >
-                    <option value="all">ทุกประเภทการแข่งขัน</option>
-                    {dynamicLevels.map(lvl => {
-                      const code = lvl.code || lvl.id;
-                      return (
-                        <option key={code} value={code}>
-                          {lvl.nameTh}
-                        </option>
-                      );
-                    })}
-                    {hasLegacyHigherAndAbove && !dynamicLevels.some(l => (l.code || l.id) === 'higher_and_above') && (
-                      <option value="higher_and_above">{LEVEL_LABELS_TH.higher_and_above} (ปี 2569)</option>
-                    )}
-                  </select>
+                  <EditorialSelect
+                    multiple
+                    searchable
+                    clearable
+                    ariaLabel="เลือกประเภทการแข่งขัน"
+                    className="filter-select-level"
+                    placeholder="ทุกประเภทการแข่งขัน"
+                    value={selectedLevels}
+                    onChange={setSelectedLevels}
+                    options={[
+                      ...dynamicLevels.map(lvl => ({
+                        value: lvl.code || lvl.id,
+                        label: lvl.nameTh,
+                      })),
+                      ...(hasLegacyHigherAndAbove && !dynamicLevels.some(l => (l.code || l.id) === 'higher_and_above')
+                        ? [{ value: 'higher_and_above', label: `${LEVEL_LABELS_TH.higher_and_above} (ปี 2569)` }]
+                        : []),
+                    ]}
+                  />
 
-                  {(selectedYear !== 'all' || selectedDomain !== 'all' || selectedLevel !== 'all' || winnerSearch) && (
+                  {(selectedYear !== 'all' || selectedDomains.length > 0 || selectedLevels.length > 0 || winnerSearch) && (
                     <button
                       type="button"
-                      onClick={() => { setSelectedYear('all'); setSelectedDomain('all'); setSelectedLevel('all'); setWinnerSearch(''); }}
+                      onClick={() => { setSelectedYear('all'); setSelectedDomains([]); setSelectedLevels([]); setWinnerSearch(''); }}
                       className="btn-outline-editorial"
                     >
                       ล้างตัวกรองทั้งหมด
@@ -4289,7 +4406,7 @@ export default function App() {
                       </p>
                       <button
                         type="button"
-                        onClick={() => { setSelectedYear('all'); setSelectedDomain('all'); setSelectedLevel('all'); setWinnerSearch(''); }}
+                        onClick={() => { setSelectedYear('all'); setSelectedDomains([]); setSelectedLevels([]); setWinnerSearch(''); }}
                         className="btn-outline-editorial"
                       >
                         แสดงผลงานทั้งหมด
@@ -4301,8 +4418,8 @@ export default function App() {
                         isFeatured:
                           idx === 0 &&
                           selectedYear === 'all' &&
-                          selectedDomain === 'all' &&
-                          selectedLevel === 'all' &&
+                          selectedDomains.length === 0 &&
+                          selectedLevels.length === 0 &&
                           !winnerSearch.trim()
                       })
                     )
@@ -4383,7 +4500,7 @@ export default function App() {
                       <Phone className="w-5 h-5" style={{ color: 'var(--kmutnb-vermilion)' }} />
                       <div>
                         <div style={{ color: 'var(--ink-muted)', fontSize: '0.78rem' }}>เบอร์โทรศัพท์ติดต่อและสายด่วน:</div>
-                        <div style={{ color: 'var(--ink-primary)', fontWeight: 700 }}>+66 2 555-2000 ต่อ 1789, 1765</div>
+                        <div style={{ color: 'var(--ink-primary)', fontWeight: 700 }}>+66 2 555-2000 ต่อ 1789, 1775</div>
                       </div>
                     </a>
 
@@ -4466,7 +4583,7 @@ export default function App() {
               </a>
               <a href="tel:+6625552000" className="site-footer-contact-item">
                 <Phone className="w-4 h-4" style={{ color: 'var(--honor-gold-bright)' }} />
-                <span>+66 2 555-2000 ต่อ 1789, 1765</span>
+                <span>+66 2 555-2000 ต่อ 1789, 1775</span>
               </a>
               <button
                 type="button"
@@ -4488,7 +4605,7 @@ export default function App() {
 
       {/* --- MODAL 1: EDITORIAL AUTH & SUBMISSION PORTAL --- */}
       {showPortalModal && (
-        <div className="modal-overlay" onClick={closePortalWithGuard}>
+        <div className="modal-overlay">
           <div
             className="modal-box"
             role="dialog"
@@ -4496,8 +4613,8 @@ export default function App() {
             tabIndex={-1}
             aria-labelledby="portal-modal-title"
             style={{ maxWidth: portalTab === 'submission' ? '860px' : '640px', width: '95vw' }}
-            onClick={e => e.stopPropagation()}
           >
+            <div className="modal-scroll-body">
             <div className="modal-header-bar">
               <div className="modal-header-main">
                 <h2 id="portal-modal-title" style={{ fontSize: '1.35rem', margin: 0 }}>
@@ -4513,20 +4630,24 @@ export default function App() {
             </p>
 
             <div className="modal-tabs">
-              <button
-                type="button"
-                onClick={() => { setAuthError(''); setPortalTab('register'); }}
-                className={`modal-tab-btn ${portalTab === 'register' ? 'active' : ''}`}
-              >
-                ลงทะเบียนบัญชีใหม่
-              </button>
-              <button
-                type="button"
-                onClick={() => { setAuthError(''); setPortalTab('login'); }}
-                className={`modal-tab-btn ${portalTab === 'login' ? 'active' : ''}`}
-              >
-                เข้าสู่ระบบ
-              </button>
+              {!user && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => { setAuthError(''); setPortalTab('register'); }}
+                    className={`modal-tab-btn ${portalTab === 'register' ? 'active' : ''}`}
+                  >
+                    ลงทะเบียนบัญชีใหม่
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setAuthError(''); setPortalTab('login'); }}
+                    className={`modal-tab-btn ${portalTab === 'login' ? 'active' : ''}`}
+                  >
+                    เข้าสู่ระบบ
+                  </button>
+                </>
+              )}
               {user && (
                 <button
                   type="button"
@@ -4538,14 +4659,14 @@ export default function App() {
               )}
             </div>
 
-            {authError && (portalTab === 'register' || portalTab === 'login') && (
+            {!user && authError && (portalTab === 'register' || portalTab === 'login') && (
               <div role="alert" className="editorial-alert-error">
                 {authError}
               </div>
             )}
 
             {/* TAB: REGISTER */}
-            {portalTab === 'register' && (
+            {!user && portalTab === 'register' && (
               <form onSubmit={handleAuthRegister}>
                 <div className="form-group">
                   <label htmlFor="reg-full-name" className="form-label">ชื่อ-นามสกุล ผู้เสนอผลงาน / หัวหน้าทีม *</label>
@@ -4607,7 +4728,7 @@ export default function App() {
             )}
 
             {/* TAB: LOGIN */}
-            {portalTab === 'login' && (
+            {!user && portalTab === 'login' && (
               <form onSubmit={handleAuthLogin}>
                 <div className="form-group">
                   <label htmlFor="login-email" className="form-label">กรอกอีเมลที่ใช้ลงทะเบียน *</label>
@@ -4887,20 +5008,21 @@ export default function App() {
                         </div>
                         <div className="form-group">
                           <label htmlFor="submission-category" className="form-label">หมวดหมู่ *</label>
-                          <select
-                            id="submission-category" className="form-input"
+                          <EditorialSelect
+                            id="submission-category"
+                            searchable
+                            clearable={false}
+                            ariaLabel="หมวดหมู่"
+                            placeholder="เลือกหมวดหมู่ผลงาน..."
                             value={subForm.category}
-                            onChange={e => setSubForm({...subForm, category: e.target.value})}
-                          >
-                            {activeDomains.map(cat => {
-                              const catCode = cat.code || cat.id;
-                              return (
-                                <option key={catCode} value={catCode}>
-                                  {formatCategoryOptionLabel(cat)}
-                                </option>
-                              );
-                            })}
-                          </select>
+                            onChange={val => setSubForm({ ...subForm, category: val })}
+                            options={activeDomains.map(cat => ({
+                              value: cat.code || cat.id,
+                              label: formatCategoryOptionLabel(cat),
+                              description: cat.summaryTh || cat.desc || '',
+                              searchText: `${cat.nameTh || ''} ${cat.nameEn || ''}`,
+                            }))}
+                          />
                           {(() => {
                             const activeCategory = activeDomains.find(
                               d => d.id === subForm.category || d.code === subForm.category
@@ -4941,25 +5063,29 @@ export default function App() {
                         </div>
                         <div className="form-group">
                           <label htmlFor="submission-level" className="form-label">ประเภทการแข่งขัน *</label>
-                          <select
-                            id="submission-level" className="form-input"
+                          <EditorialSelect
+                            id="submission-level"
+                            searchable
+                            clearable={false}
+                            ariaLabel="ประเภทการแข่งขัน"
+                            placeholder="เลือกประเภทการแข่งขัน..."
                             value={subForm.educationLevel}
-                            onChange={e => setSubForm({...subForm, educationLevel: e.target.value})}
-                          >
-                            {dynamicLevels.map(lvl => {
-                              const lvlCode = lvl.code || lvl.id;
-                              const trophyShort = lvl.trophyShortTh || (lvl.isRoyalTrophy ? activeTopTrophyShort : 'ถ้วยรางวัล มจพ.');
-                              return (
-                                <option key={lvlCode} value={lvlCode}>
-                                  {lvl.nameTh} — ชิง{trophyShort}
-                                </option>
-                              );
-                            })}
-                            {subForm.educationLevel === 'higher_and_above' &&
-                              !dynamicLevels.some(l => (l.code || l.id) === 'higher_and_above') && (
-                                <option value="higher_and_above">ระดับอุดมศึกษาและบุคคลทั่วไป (ข้อมูลเดิมปี 2569)</option>
-                              )}
-                          </select>
+                            onChange={val => setSubForm({ ...subForm, educationLevel: val })}
+                            options={[
+                              ...dynamicLevels.map(lvl => {
+                                const trophyShort = lvl.trophyShortTh || (lvl.isRoyalTrophy ? activeTopTrophyShort : 'ถ้วยรางวัล มจพ.');
+                                return {
+                                  value: lvl.code || lvl.id,
+                                  label: lvl.nameTh,
+                                  description: `ชิง${trophyShort}`,
+                                };
+                              }),
+                              ...(subForm.educationLevel === 'higher_and_above' &&
+                              !dynamicLevels.some(l => (l.code || l.id) === 'higher_and_above')
+                                ? [{ value: 'higher_and_above', label: 'ระดับอุดมศึกษาและบุคคลทั่วไป (ข้อมูลเดิมปี 2569)' }]
+                                : []),
+                            ]}
+                          />
                           {(() => {
                             const activeTier = dynamicLevels.find(l => (l.code || l.id) === subForm.educationLevel);
                             if (!activeTier) return null;
@@ -5119,20 +5245,21 @@ export default function App() {
                                       </div>
                                       <div className="member-field-cell">
                                         <span className="member-mobile-label">บทบาทในทีม</span>
-                                        <select
-                                          aria-label={`บทบาทสมาชิกคนที่ ${idx + 1}`}
-                                          className="form-input"
+                                        <EditorialSelect
+                                          size="compact"
+                                          ariaLabel={`บทบาทสมาชิกคนที่ ${idx + 1}`}
                                           value={mObj.role || (idx === 0 ? 'หัวหน้าทีม' : 'สมาชิก')}
-                                          onChange={e => {
+                                          onChange={val => {
                                             const next = [...(Array.isArray(subForm.members) ? subForm.members : [])];
-                                            next[idx] = { ...mObj, role: e.target.value };
+                                            next[idx] = { ...mObj, role: val };
                                             setSubForm({ ...subForm, members: next });
                                           }}
-                                        >
-                                          <option value="หัวหน้าทีม">หัวหน้าทีม</option>
-                                          <option value="สมาชิก">สมาชิก</option>
-                                          <option value="ที่ปรึกษา">ที่ปรึกษา</option>
-                                        </select>
+                                          options={[
+                                            { value: 'หัวหน้าทีม', label: 'หัวหน้าทีม' },
+                                            { value: 'สมาชิก', label: 'สมาชิก' },
+                                            { value: 'ที่ปรึกษา', label: 'ที่ปรึกษา' },
+                                          ]}
+                                        />
                                       </div>
                                       {!isSingleMember && (
                                         <button
@@ -5540,14 +5667,16 @@ export default function App() {
                 )}
               </div>
             )}
+            </div>
           </div>
         </div>
       )}
 
       {/* --- MODAL 2: STATUS CHECK & OFFICIAL SUBMISSION DOSSIER --- */}
       {showStatusModal && (
-        <div className="modal-overlay" onClick={() => setShowStatusModal(false)}>
-          <div className="modal-box" role="dialog" aria-modal="true" tabIndex={-1} aria-labelledby="status-modal-title" style={{ maxWidth: '820px' }} onClick={e => e.stopPropagation()}>
+        <div className="modal-overlay">
+          <div className="modal-box" role="dialog" aria-modal="true" tabIndex={-1} aria-labelledby="status-modal-title" style={{ maxWidth: '820px' }}>
+            <div className="modal-scroll-body">
             <div className="modal-header-bar">
               <div className="modal-header-main">
                 <h2 id="status-modal-title" style={{ fontSize: '1.35rem', margin: '0 0 6px 0', display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -5799,6 +5928,7 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => {
+                          if (user) handleLogout();
                           setShowStatusModal(false);
                           setShowPortalModal(true);
                           setPortalTab('login');
@@ -5807,7 +5937,7 @@ export default function App() {
                         style={{ padding: '5px 12px', fontSize: '0.78rem', minHeight: '44px' }}
                       >
                         <LogIn className="w-3.5 h-3.5" />
-                        <span>เข้าสู่ระบบด้วยอีเมลเพื่อแก้ไขข้อมูล / แนบไฟล์เพิ่มเติม</span>
+                        <span>{user ? 'สลับบัญชีเพื่อแก้ไขข้อมูล / แนบไฟล์เพิ่มเติม' : 'เข้าสู่ระบบด้วยอีเมลเพื่อแก้ไขข้อมูล / แนบไฟล์เพิ่มเติม'}</span>
                       </button>
                     )}
                   </div>
@@ -5898,6 +6028,7 @@ export default function App() {
                 </div>
               </div>
             )}
+            </div>
           </div>
         </div>
       )}
@@ -5907,12 +6038,11 @@ export default function App() {
         const modalVideoInfo = getWinnerVideoInfo(selectedWinnerModal);
         const modalPosterUrl = getWinnerPosterUrl(selectedWinnerModal);
         const isPromo2570 = isPromo2570Item(selectedWinnerModal);
-        const isHighlight2569 =
-          selectedWinnerModal.id === EVENT_HIGHLIGHT_2569.id ||
-          selectedWinnerModal.id === EVENT_HIGHLIGHT_HYPE_2569.id;
+        const isHighlight2569 = selectedWinnerModal.id === EVENT_HIGHLIGHT_HYPE_2569.id;
         return (
-          <div className="modal-overlay" onClick={() => setSelectedWinnerModal(null)}>
-            <div className="modal-box winner-video-modal-box" role="dialog" aria-modal="true" tabIndex={-1} aria-labelledby="winner-modal-title" style={{ maxWidth: '860px' }} onClick={e => e.stopPropagation()}>
+          <div className="modal-overlay">
+            <div className="modal-box winner-video-modal-box" role="dialog" aria-modal="true" tabIndex={-1} aria-labelledby="winner-modal-title" style={{ maxWidth: '860px' }}>
+              <div className="modal-scroll-body">
               <div className="modal-header-bar">
                 <div className="modal-header-main" style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                   {isPromo2570 ? (
@@ -5971,8 +6101,7 @@ export default function App() {
                           setActivePromoChapter(ch);
                         }
                       } else if (isHighlight2569) {
-                        const modalVer = selectedWinnerModal.id === EVENT_HIGHLIGHT_HYPE_2569.id ? 'hype' : 'full';
-                        const ch = getHighlightChapterByTime(e.currentTarget.currentTime, modalVer);
+                        const ch = getHighlightChapterByTime(e.currentTarget.currentTime);
                         if (ch !== activeHighlightChapter) {
                           setActiveHighlightChapter(ch);
                         }
@@ -6037,7 +6166,7 @@ export default function App() {
 
               {isHighlight2569 && (
                 <div className="event-highlight-chapters" style={{ marginBottom: '18px' }} role="group" aria-label="เลือกช่วงเวลาสำคัญในวิดีโอไฮไลท์">
-                  {getHighlightChapters(selectedWinnerModal.id === EVENT_HIGHLIGHT_HYPE_2569.id ? 'hype' : 'full', royalTrophyPublished).map((ch) => (
+                  {getHighlightChapters(royalTrophyPublished).map((ch) => (
                     <button
                       key={ch.id}
                       type="button"
@@ -6055,7 +6184,7 @@ export default function App() {
                 </div>
               )}
 
-              <h2 id="winner-modal-title" style={{ fontSize: '1.4rem', lineHeight: 1.4, marginBottom: '6px', color: 'var(--ink-primary)' }}>
+              <h2 id="winner-modal-title" style={{ fontFamily: 'var(--font-th-body)', fontSize: '1.35rem', fontWeight: 600, lineHeight: 1.48, textWrap: 'normal', marginBottom: '6px', color: 'var(--ink-primary)' }}>
                 {selectedWinnerModal.titleTh}
               </h2>
               <div style={{ color: 'var(--kmutnb-vermilion)', fontSize: '0.88rem', fontWeight: 600, marginBottom: '16px' }}>
@@ -6232,6 +6361,7 @@ export default function App() {
                   <span>ปิดหน้าต่าง</span>
                 </button>
               </div>
+              </div>
             </div>
           </div>
         );
@@ -6253,10 +6383,6 @@ export default function App() {
         return (
           <div
             className={`modal-overlay${domainModalFromSubmission ? ' modal-overlay-stacked' : ''}`}
-            onClick={() => {
-              setDetailDomainModal(null);
-              setDomainModalFromSubmission(false);
-            }}
           >
             <div
               className="modal-box"
@@ -6265,8 +6391,8 @@ export default function App() {
               tabIndex={-1}
               aria-labelledby="domain-modal-title"
               style={{ maxWidth: '720px' }}
-              onClick={e => e.stopPropagation()}
             >
+              <div className="modal-scroll-body">
               <div className="modal-header-bar">
                 <div className="modal-header-main">
                   <h2 id="domain-modal-title" style={{ fontSize: '1.38rem', margin: '0 0 4px 0', color: 'var(--ink-primary)' }}>
@@ -6358,7 +6484,7 @@ export default function App() {
               <div className="domain-shared-criteria-box">
                 <h3 className="domain-modal-section-heading" style={{ marginBottom: '8px' }}>
                   <ShieldCheck className="w-4 h-4" style={{ color: 'var(--kmutnb-vermilion)' }} />
-                  <span>คุณสมบัติและเกณฑ์การรับสมัคร (ใช้ร่วมกันทุกหมวด)</span>
+                  <span>คุณสมบัติและเกณฑ์การรับสมัคร</span>
                 </h3>
                 <p style={{ fontSize: '0.9rem', color: 'var(--ink-primary)', fontWeight: 700, margin: '0 0 6px 0', lineHeight: 1.55 }}>
                   {sharedCriteria.headlineTh}
@@ -6505,6 +6631,7 @@ export default function App() {
                   </>
                 )}
               </div>
+              </div>
             </div>
           </div>
         );
@@ -6512,21 +6639,21 @@ export default function App() {
 
       {/* --- MODAL 5: MULTI-YEAR JUDGE & ADMIN EVALUATION WORKSPACE --- */}
       {showJudgingModal && (
-        <div className="modal-overlay" onClick={() => setShowJudgingModal(false)}>
+        <div className="modal-overlay">
           <div
             className="modal-box"
             role="dialog"
             aria-modal="true"
             tabIndex={-1}
             aria-labelledby="judging-modal-title"
-            style={{ maxWidth: '1080px', width: '95vw', maxHeight: '90vh', overflowY: 'auto' }}
-            onClick={e => e.stopPropagation()}
+            style={{ maxWidth: '1080px', width: '95vw' }}
           >
+            <div className="modal-scroll-body">
             <div className="modal-header-bar">
               <div className="modal-header-main">
                 <h2 id="judging-modal-title" style={{ fontSize: '1.35rem', color: 'var(--ink-primary)', margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <ShieldCheck className="w-5 h-5" style={{ color: 'var(--kmutnb-vermilion)' }} />
-                  <span>ระบบประเมินคะแนนแบบรูบริกถ่วงน้ำหนัก และบริหารจัดการการประกวดรายปี</span>
+                  <span>ระบบประเมินคะแนนและบริหารจัดการการประกวด</span>
                 </h2>
                 <p style={{ fontSize: '0.84rem', color: 'var(--ink-secondary)', marginTop: '4px', marginBottom: 0 }}>
                   {user?.role === 'ADMIN' ? 'ผู้ดูแลระบบและกรรมการกลาง (Admin & Judge Workspace)' : 'กรรมการผู้ทรงคุณวุฒิประจำสาขา (Category Judge Workspace)'}
@@ -6537,24 +6664,23 @@ export default function App() {
                 <label htmlFor="judge-year-select" style={{ fontSize: '0.84rem', color: 'var(--ink-secondary)', fontWeight: 600 }}>
                   ปีการแข่งขัน (พ.ศ.):
                 </label>
-                <select
+                <EditorialSelect
                   id="judge-year-select"
-                  className="form-input"
-                  style={{ width: 'auto', minWidth: '215px' }}
+                  ariaLabel="ปีการแข่งขัน (พ.ศ.)"
+                  style={{ width: 'auto', minWidth: '220px' }}
                   value={selectedJudgeYear}
-                  onChange={e => {
-                    const nextYear = Number(e.target.value);
+                  onChange={val => {
+                    const nextYear = Number(val);
                     setSelectedJudgeYear(nextYear);
                     fetchConfigForYear(nextYear);
                     fetchJudgingWorkspace(nextYear, authToken);
                   }}
-                >
-                  {availableYears.map(y => (
-                    <option key={y.year} value={y.year}>
-                      พ.ศ. {y.year} {(y.isCurrent || y.isActive) ? '(ปีปัจจุบัน)' : ''}
-                    </option>
-                  ))}
-                </select>
+                  options={availableYears.map(y => ({
+                    value: y.year,
+                    label: `พ.ศ. ${y.year}`,
+                    badge: (y.isCurrent || y.isActive) ? 'ปีปัจจุบัน' : '',
+                  }))}
+                />
                 <button
                   aria-label="ปิดหน้าต่างระบบประเมินและจัดการการแข่งขัน"
                   className="modal-close-btn"
@@ -6639,44 +6765,44 @@ export default function App() {
                 <div className="form-grid-filter" style={{ marginBottom: '16px' }}>
                   <div className="form-group">
                     <label htmlFor="judge-cat-filter" className="form-label" style={{ fontSize: '0.8rem' }}>กรองตามกลุ่มนวัตกรรม</label>
-                    <select
+                    <EditorialSelect
                       id="judge-cat-filter"
-                      className="form-input"
-                      value={judgeCategoryFilter}
-                      onChange={e => setJudgeCategoryFilter(e.target.value)}
-                    >
-                      <option value="all">ทุกกลุ่มนวัตกรรมที่รับผิดชอบ</option>
-                      {judgeDynamicCategories.map(cat => {
-                        const catCode = cat.code || cat.id;
-                        return (
-                          <option key={catCode} value={catCode}>
-                            {cat.nameTh}
-                          </option>
-                        );
-                      })}
-                    </select>
+                      multiple
+                      searchable
+                      clearable
+                      ariaLabel="กรองตามกลุ่มนวัตกรรม"
+                      placeholder="ทุกกลุ่มนวัตกรรมที่รับผิดชอบ"
+                      value={judgeCategoryFilters}
+                      onChange={setJudgeCategoryFilters}
+                      options={judgeDynamicCategories.map(cat => ({
+                        value: cat.code || cat.id,
+                        label: cat.nameTh,
+                        searchText: cat.nameEn || '',
+                      }))}
+                    />
                   </div>
                   <div className="form-group">
                     <label htmlFor="judge-level-filter" className="form-label" style={{ fontSize: '0.8rem' }}>กรองตามประเภทการแข่งขัน</label>
-                    <select
+                    <EditorialSelect
                       id="judge-level-filter"
-                      className="form-input"
-                      value={judgeLevelFilter}
-                      onChange={e => setJudgeLevelFilter(e.target.value)}
-                    >
-                      <option value="all">ทุกประเภทการแข่งขัน</option>
-                      {judgeDynamicLevels.map(lvl => {
-                        const lvlCode = lvl.code || lvl.id;
-                        return (
-                          <option key={lvlCode} value={lvlCode}>
-                            {lvl.nameTh} ({lvl.trophyShortTh || (lvl.isRoyalTrophy ? judgeTopTrophyShort : 'ถ้วยรางวัล มจพ.')})
-                          </option>
-                        );
-                      })}
-                      {!judgeDynamicLevels.some(l => (l.code || l.id) === 'higher_and_above') && (
-                        <option value="higher_and_above">{LEVEL_LABELS_TH.higher_and_above} (ปี 2569)</option>
-                      )}
-                    </select>
+                      multiple
+                      searchable
+                      clearable
+                      ariaLabel="กรองตามประเภทการแข่งขัน"
+                      placeholder="ทุกประเภทการแข่งขัน"
+                      value={judgeLevelFilters}
+                      onChange={setJudgeLevelFilters}
+                      options={[
+                        ...judgeDynamicLevels.map(lvl => ({
+                          value: lvl.code || lvl.id,
+                          label: lvl.nameTh,
+                          description: lvl.trophyShortTh || (lvl.isRoyalTrophy ? judgeTopTrophyShort : 'ถ้วยรางวัล มจพ.'),
+                        })),
+                        ...(!judgeDynamicLevels.some(l => (l.code || l.id) === 'higher_and_above')
+                          ? [{ value: 'higher_and_above', label: `${LEVEL_LABELS_TH.higher_and_above} (ปี 2569)` }]
+                          : []),
+                      ]}
+                    />
                   </div>
                 </div>
 
@@ -6693,17 +6819,18 @@ export default function App() {
                         <strong style={{ color: 'var(--ink-primary)', fontSize: '1rem' }}>{activeEvalSubmission.titleTh}</strong>
                       </div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                        <select
-                          aria-label="เลือกรอบการประเมิน"
-                          className="form-input"
-                          style={{ width: 'auto', minWidth: '220px', fontSize: '0.84rem' }}
+                        <EditorialSelect
+                          size="compact"
+                          ariaLabel="เลือกรอบการประเมิน"
+                          style={{ width: 'auto', minWidth: '230px' }}
                           value={evalRound}
-                          onChange={e => openEvaluationDrawer(activeEvalSubmission, e.target.value)}
-                        >
-                          <option value="ROUND_1">รอบที่ 1 (คัดเลือกเอกสาร)</option>
-                          <option value="ROUND_2">รอบที่ 2 (ออนไลน์ + POSTER)</option>
-                          <option value="ROUND_3">รอบที่ 3 (รอบชิงชนะเลิศ)</option>
-                        </select>
+                          onChange={val => openEvaluationDrawer(activeEvalSubmission, val)}
+                          options={[
+                            { value: 'ROUND_1', label: 'รอบที่ 1 (คัดเลือกเอกสาร)' },
+                            { value: 'ROUND_2', label: 'รอบที่ 2 (ออนไลน์ + POSTER)' },
+                            { value: 'ROUND_3', label: 'รอบที่ 3 (รอบชิงชนะเลิศ)' },
+                          ]}
+                        />
                         <span style={{ padding: '6px 12px', borderRadius: '999px', background: 'var(--status-success-bg)', border: '1px solid var(--status-success-border)', color: 'var(--status-success-ink)', fontWeight: 700, fontSize: '0.88rem' }}>
                           คะแนนรวมถ่วงน้ำหนัก: {calculateWeightedRubricScore(evalScores, rubricCriteria)} / 100
                         </span>
@@ -6784,8 +6911,8 @@ export default function App() {
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                   {judgingSubmissions
                     .filter(sub => {
-                      if (judgeCategoryFilter !== 'all' && sub.category !== judgeCategoryFilter) return false;
-                      if (judgeLevelFilter !== 'all' && sub.educationLevel !== judgeLevelFilter) return false;
+                      if (!matchesMultiValueFilter(sub.category, judgeCategoryFilters)) return false;
+                      if (!matchesMultiValueFilter(sub.educationLevel, judgeLevelFilters)) return false;
                       if (judgeRoundFilter === 'SCREENING') return sub.status === 'SUBMITTED' || sub.status === 'UNDER_REVIEW' || sub.status === 'REJECTED';
                       if (judgeRoundFilter === 'ROUND_2') return sub.round1Status === 'PASSED' || sub.status === 'PASSED_FIRST_ROUND' || sub.status === 'FINALIST' || sub.status === 'AWARDED';
                       if (judgeRoundFilter === 'ROUND_3') return sub.round2Status === 'PASSED' || sub.status === 'FINALIST' || sub.status === 'AWARDED';
@@ -7186,7 +7313,7 @@ export default function App() {
                 {/* 2A. Shared Admission Criteria Editor */}
                 <form onSubmit={handleSaveSharedCriteria} className="admin-panel-section">
                   <h3 style={{ margin: '0 0 10px 0', color: 'var(--ink-primary)', fontSize: '0.98rem' }}>
-                    2A. ตั้งค่าคุณสมบัติและเกณฑ์การรับสมัครกลาง (ใช้ร่วมกันทุกหมวด) ประจำปี {selectedJudgeYear}
+                    2A. ตั้งค่าคุณสมบัติและเกณฑ์การรับสมัครกลาง ประจำปี {selectedJudgeYear}
                   </h3>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '12px' }}>
                     <div>
@@ -7796,16 +7923,18 @@ export default function App() {
                     </h3>
                     <div className="form-group">
                       <label htmlFor="publish-round-select" className="form-label">เลือกรอบการประกาศผล</label>
-                      <select
+                      <EditorialSelect
                         id="publish-round-select"
-                        className="form-input"
+                        size="compact"
+                        ariaLabel="เลือกรอบการประกาศผล"
                         value={publishRoundForm.round}
-                        onChange={e => setPublishRoundForm(prev => ({ ...prev, round: e.target.value }))}
-                      >
-                        <option value="ROUND_1">ประกาศผลรอบที่ 1 (ผู้ผ่านคัดเลือกเอกสาร)</option>
-                        <option value="ROUND_2">ประกาศผลรอบที่ 2 (ผู้ผ่านเข้าสู่รอบชิงชนะเลิศ)</option>
-                        <option value="ROUND_3">ประกาศผลรางวัลชนะเลิศรอบชิงชนะเลิศ</option>
-                      </select>
+                        onChange={val => setPublishRoundForm(prev => ({ ...prev, round: val }))}
+                        options={[
+                          { value: 'ROUND_1', label: 'ประกาศผลรอบที่ 1 (ผู้ผ่านคัดเลือกเอกสาร)' },
+                          { value: 'ROUND_2', label: 'ประกาศผลรอบที่ 2 (ผู้ผ่านเข้าสู่รอบชิงชนะเลิศ)' },
+                          { value: 'ROUND_3', label: 'ประกาศผลรางวัลชนะเลิศรอบชิงชนะเลิศ' },
+                        ]}
+                      />
                     </div>
                     <button type="submit" className="btn-solid-primary" style={{ padding: '8px 14px', fontSize: '0.84rem' }}>
                       <Send className="w-4 h-4" />
@@ -7877,6 +8006,7 @@ export default function App() {
                 </form>
               </div>
             )}
+            </div>
           </div>
         </div>
       )}
