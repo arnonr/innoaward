@@ -124,6 +124,7 @@ model CompetitionYearCategory {
   exampleWorks      Json?
   overlapHintTh     String?         @db.Text
   extraCriteria     Json?
+  criteriaTree      Json?
   prizeSummary      String?         @default("ชิงถ้วยพระราชทานฯ ถ้วยรางวัล มจพ. เงินรางวัลรวม 255,000 บาท และเกียรติบัตร")
   isActive          Boolean         @default(true)
   orderIndex        Int             @default(0)

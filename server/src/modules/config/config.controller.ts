@@ -8,6 +8,11 @@ import {
   validateRubricCriteriaInput,
 } from '../judging/rubric-utils';
 import {
+  normalizeCriteriaTree,
+  validateCriteriaTreeInput,
+} from '../judging/criteria-tree-utils';
+import { getDefaultCriteriaTree2570 } from './criteria-2570-defaults';
+import {
   CATEGORIES_2570_DEFAULTS,
   DEFAULT_SHARED_CRITERIA_2570,
   KMUTNB_TROPHY_SHORT_TH,
@@ -36,29 +41,38 @@ function sanitizePrizeBreakdown(rawBreakdown: unknown): Record<string, unknown>[
   );
 }
 
-function formatYearCategoryResponse(yc: {
-  customNameTh: string | null;
-  customNameEn: string | null;
-  customDescription: string | null;
-  summaryTh: string | null;
-  subTopics: unknown;
-  exampleWorks: unknown;
-  overlapHintTh: string | null;
-  extraCriteria: unknown;
-  orderIndex: number;
-  isActive: boolean;
-  category: {
-    id: string;
-    code: string;
-    nameTh: string;
-    nameEn: string;
-    descriptionTh: string | null;
-    icon: string | null;
-    color: string | null;
-    bgImage: string | null;
-  };
-}) {
+function formatYearCategoryResponse(
+  yc: {
+    customNameTh: string | null;
+    customNameEn: string | null;
+    customDescription: string | null;
+    summaryTh: string | null;
+    subTopics: unknown;
+    exampleWorks: unknown;
+    overlapHintTh: string | null;
+    extraCriteria: unknown;
+    criteriaTree?: unknown;
+    orderIndex: number;
+    isActive: boolean;
+    category: {
+      id: string;
+      code: string;
+      nameTh: string;
+      nameEn: string;
+      descriptionTh: string | null;
+      icon: string | null;
+      color: string | null;
+      bgImage: string | null;
+    };
+  },
+  yearNum = 2570
+) {
   const fallbackSpec = getDefaultCategory2570ByCode(yc.category.code);
+  const customTree = normalizeCriteriaTree(yc.criteriaTree);
+  const criteriaTree =
+    customTree ??
+    (yearNum >= 2570 ? (getDefaultCriteriaTree2570(yc.category.code) ?? null) : null);
+
   return {
     id: yc.category.code,
     code: yc.category.code,
@@ -77,6 +91,7 @@ function formatYearCategoryResponse(yc: {
     overlapHintTh: yc.overlapHintTh ?? fallbackSpec?.overlapHintTh ?? '',
     extraCriteria:
       yc.extraCriteria != null ? sanitizeExtraCriteria(yc.extraCriteria) : [],
+    criteriaTree,
     icon: yc.category.icon,
     color: yc.category.color,
     bgImage: yc.category.bgImage,
@@ -142,7 +157,7 @@ export const configController = new Elysia()
       });
 
       const categoriesFormatted = targetYear
-        ? targetYear.categories.map((yc) => formatYearCategoryResponse(yc))
+        ? targetYear.categories.map((yc) => formatYearCategoryResponse(yc, targetYear.year))
         : CATEGORIES_2570_DEFAULTS.map((spec) => ({
             id: spec.code,
             code: spec.code,
@@ -155,6 +170,7 @@ export const configController = new Elysia()
             exampleWorks: spec.exampleWorks,
             overlapHintTh: spec.overlapHintTh,
             extraCriteria: spec.extraCriteria,
+            criteriaTree: getDefaultCriteriaTree2570(spec.code) ?? null,
             icon: spec.icon,
             color: spec.color,
             bgImage: spec.bgImage,
@@ -672,7 +688,7 @@ export const configController = new Elysia()
       return {
         success: true,
         message: 'อัปเดตกลุ่มนวัตกรรมประจำปีเรียบร้อยแล้ว',
-        data: formatYearCategoryResponse(yearCat),
+        data: formatYearCategoryResponse(yearCat, targetYear.year),
       };
     },
     {
@@ -693,6 +709,221 @@ export const configController = new Elysia()
         orderIndex: t.Optional(t.Number()),
         isActive: t.Optional(t.Boolean()),
       }),
+    }
+  )
+
+  // Get Per-Category EAS Leaf-Weighted Criteria Tree
+  .get(
+    '/api/config/categories/:categoryCode/criteria-tree',
+    async ({ params, query, set }) => {
+      const requestedYear = query.year ? parseInt(query.year, 10) : NaN;
+      const targetYear = !Number.isNaN(requestedYear)
+        ? await prisma.competitionYear.findUnique({ where: { year: requestedYear } })
+        : await prisma.competitionYear.findFirst({ where: { isCurrent: true } });
+
+      if (!targetYear) {
+        set.status = 404;
+        return { success: false, message: 'ไม่พบข้อมูลปีการแข่งขันที่ระบุ' };
+      }
+
+      const category = await prisma.category.findUnique({
+        where: { code: params.categoryCode },
+      });
+      if (!category) {
+        set.status = 404;
+        return { success: false, message: 'ไม่พบหมวดนวัตกรรมที่ระบุ' };
+      }
+
+      const yearCat = await prisma.competitionYearCategory.findUnique({
+        where: {
+          competitionYearId_categoryId: {
+            competitionYearId: targetYear.id,
+            categoryId: category.id,
+          },
+        },
+      });
+      if (!yearCat) {
+        set.status = 404;
+        return {
+          success: false,
+          message: `ไม่พบหมวดนวัตกรรม "${category.code}" ในปีการแข่งขัน ${targetYear.year}`,
+        };
+      }
+
+      const customTree = normalizeCriteriaTree(yearCat.criteriaTree);
+      const defaultTree =
+        targetYear.year >= 2570 ? (getDefaultCriteriaTree2570(category.code) ?? null) : null;
+      const criteriaTree = customTree ?? defaultTree;
+      const isCustom = Boolean(
+        customTree &&
+          (!defaultTree || JSON.stringify(customTree) !== JSON.stringify(defaultTree))
+      );
+
+      return {
+        success: true,
+        year: targetYear.year,
+        categoryCode: category.code,
+        criteriaTree,
+        isCustom,
+      };
+    },
+    {
+      query: t.Object({
+        year: t.Optional(t.String()),
+      }),
+    }
+  )
+
+  // Update Per-Category EAS Leaf-Weighted Criteria Tree (Admin Only)
+  .put(
+    '/api/config/categories/:categoryCode/criteria-tree',
+    async ({ params, body, currentUser, set }) => {
+      if (!currentUser) {
+        set.status = 401;
+        return { success: false, message: 'กรุณาเข้าสู่ระบบก่อนดำเนินการ' };
+      }
+      if (currentUser.role !== Role.ADMIN) {
+        set.status = 403;
+        return {
+          success: false,
+          message: 'เฉพาะผู้ดูแลระบบ (ADMIN) เท่านั้นที่สามารถแก้ไขเกณฑ์การให้คะแนนรายหมวดได้',
+        };
+      }
+
+      const targetYear = body.year
+        ? await prisma.competitionYear.findUnique({ where: { year: body.year } })
+        : await prisma.competitionYear.findFirst({ where: { isCurrent: true } });
+
+      if (!targetYear) {
+        set.status = 404;
+        return { success: false, message: 'ไม่พบข้อมูลปีการแข่งขันที่ระบุ' };
+      }
+
+      const category = await prisma.category.findUnique({
+        where: { code: params.categoryCode },
+      });
+      if (!category) {
+        set.status = 404;
+        return { success: false, message: 'ไม่พบหมวดนวัตกรรมที่ระบุ' };
+      }
+
+      const yearCat = await prisma.competitionYearCategory.findUnique({
+        where: {
+          competitionYearId_categoryId: {
+            competitionYearId: targetYear.id,
+            categoryId: category.id,
+          },
+        },
+      });
+      if (!yearCat) {
+        set.status = 404;
+        return {
+          success: false,
+          message: `ไม่พบหมวดนวัตกรรม "${category.code}" ในปีการแข่งขัน ${targetYear.year}`,
+        };
+      }
+
+      const validation = validateCriteriaTreeInput(body.criteriaTree);
+      if (!validation.valid || !validation.tree) {
+        set.status = 400;
+        return { success: false, message: validation.message };
+      }
+
+      await prisma.competitionYearCategory.update({
+        where: { id: yearCat.id },
+        data: { criteriaTree: validation.tree as any },
+      });
+
+      return {
+        success: true,
+        message: `บันทึกเกณฑ์การให้คะแนนของหมวด "${category.nameTh}" ประจำปี ${targetYear.year} เรียบร้อยแล้ว`,
+        criteriaTree: validation.tree,
+      };
+    },
+    {
+      body: t.Object({
+        year: t.Optional(t.Number()),
+        criteriaTree: t.Any(),
+      }),
+    }
+  )
+
+  // Reset Per-Category Criteria Tree to 2570 Default EAS Seed (Admin Only)
+  .post(
+    '/api/config/categories/:categoryCode/criteria-tree/reset',
+    async ({ params, body, currentUser, set }) => {
+      if (!currentUser) {
+        set.status = 401;
+        return { success: false, message: 'กรุณาเข้าสู่ระบบก่อนดำเนินการ' };
+      }
+      if (currentUser.role !== Role.ADMIN) {
+        set.status = 403;
+        return {
+          success: false,
+          message: 'เฉพาะผู้ดูแลระบบ (ADMIN) เท่านั้นที่สามารถรีเซ็ตเกณฑ์การให้คะแนนได้',
+        };
+      }
+
+      const requestedYear = body?.year;
+      const targetYear = requestedYear
+        ? await prisma.competitionYear.findUnique({ where: { year: requestedYear } })
+        : await prisma.competitionYear.findFirst({ where: { isCurrent: true } });
+
+      if (!targetYear) {
+        set.status = 404;
+        return { success: false, message: 'ไม่พบข้อมูลปีการแข่งขันที่ระบุ' };
+      }
+
+      const category = await prisma.category.findUnique({
+        where: { code: params.categoryCode },
+      });
+      if (!category) {
+        set.status = 404;
+        return { success: false, message: 'ไม่พบหมวดนวัตกรรมที่ระบุ' };
+      }
+
+      const yearCat = await prisma.competitionYearCategory.findUnique({
+        where: {
+          competitionYearId_categoryId: {
+            competitionYearId: targetYear.id,
+            categoryId: category.id,
+          },
+        },
+      });
+      if (!yearCat) {
+        set.status = 404;
+        return {
+          success: false,
+          message: `ไม่พบหมวดนวัตกรรม "${category.code}" ในปีการแข่งขัน ${targetYear.year}`,
+        };
+      }
+
+      const defaultTree = getDefaultCriteriaTree2570(category.code);
+      if (!defaultTree) {
+        set.status = 400;
+        return {
+          success: false,
+          message: `ไม่พบเกณฑ์มาตรฐานเริ่มต้นประจำปี 2570 สำหรับหมวด "${category.code}"`,
+        };
+      }
+
+      await prisma.competitionYearCategory.update({
+        where: { id: yearCat.id },
+        data: { criteriaTree: defaultTree as any },
+      });
+
+      return {
+        success: true,
+        message: `รีเซ็ตเกณฑ์การให้คะแนนของหมวด "${category.nameTh}" เป็นค่ามาตรฐานปี 2570 เรียบร้อยแล้ว`,
+        criteriaTree: defaultTree,
+      };
+    },
+    {
+      body: t.Optional(
+        t.Object({
+          year: t.Optional(t.Number()),
+        })
+      ),
     }
   )
 
@@ -1022,6 +1253,7 @@ export const configController = new Elysia()
           exampleWorks: unknown;
           overlapHintTh: string | null;
           extraCriteria: unknown;
+          criteriaTree: unknown;
           prizeSummary: string | null;
           orderIndex: number;
         }> = [];
@@ -1037,6 +1269,7 @@ export const configController = new Elysia()
             exampleWorks: yc.exampleWorks,
             overlapHintTh: yc.overlapHintTh,
             extraCriteria: yc.extraCriteria,
+            criteriaTree: yc.criteriaTree,
             prizeSummary: yc.prizeSummary,
             orderIndex: yc.orderIndex,
           }));
@@ -1068,6 +1301,7 @@ export const configController = new Elysia()
               exampleWorks: catSpec.exampleWorks,
               overlapHintTh: catSpec.overlapHintTh,
               extraCriteria: catSpec.extraCriteria,
+              criteriaTree: getDefaultCriteriaTree2570(catSpec.code) ?? null,
               prizeSummary: defaultPrizeSummary,
               orderIndex: catSpec.orderIndex,
             });
@@ -1081,6 +1315,7 @@ export const configController = new Elysia()
             sc.exampleWorks != null ? sanitizeExampleWorks(sc.exampleWorks) : undefined;
           const sanitizedExtra =
             sc.extraCriteria != null ? sanitizeExtraCriteria(sc.extraCriteria) : undefined;
+          const sanitizedTree = normalizeCriteriaTree(sc.criteriaTree);
 
           await prisma.competitionYearCategory.upsert({
             where: {
@@ -1098,6 +1333,7 @@ export const configController = new Elysia()
               ...(sanitizedExamples !== undefined ? { exampleWorks: sanitizedExamples as any } : {}),
               overlapHintTh: sc.overlapHintTh,
               ...(sanitizedExtra !== undefined ? { extraCriteria: sanitizedExtra as any } : {}),
+              ...(sanitizedTree !== null ? { criteriaTree: sanitizedTree as any } : {}),
               prizeSummary: sc.prizeSummary,
               isActive: true,
               orderIndex: sc.orderIndex,
@@ -1113,6 +1349,7 @@ export const configController = new Elysia()
               exampleWorks: sanitizedExamples as any,
               overlapHintTh: sc.overlapHintTh,
               extraCriteria: sanitizedExtra as any,
+              ...(sanitizedTree !== null ? { criteriaTree: sanitizedTree as any } : {}),
               prizeSummary: sc.prizeSummary,
               isActive: true,
               orderIndex: sc.orderIndex,

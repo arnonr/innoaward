@@ -1,0 +1,387 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { RefreshCw, Users } from 'lucide-react';
+import { LaurelMedalMark, TrophyChaliceMark } from './EditorialMarks';
+import EditorialSelect from './EditorialSelect';
+import {
+  CATEGORY_META_2570,
+  EVAL_ROUNDS,
+  ROUND_META,
+  assignTiedRanks,
+} from './criteriaTreeUtils';
+
+const ROUND_ADVANCEMENT_BANNERS = Object.freeze({
+  ROUND_1: {
+    badge: 'ROUND 1 • คัดเลือกสูงสุด 60 ทีม',
+    text: 'คัดเลือกผลงานผ่านเข้ารอบที่ 2 สูงสุด 60 ทีม จัดสรรโควตาตามสัดส่วนผลงานที่ผ่านเกณฑ์มาตรฐานของแต่ละประเภทการแข่งขัน',
+  },
+  ROUND_2: {
+    badge: 'ROUND 2 • ประเภทละ 6 ทีม (รวม 18 ทีม)',
+    text: 'ประเมินออนไลน์และโปสเตอร์ (เริ่มนับคะแนนรอบที่ 2 ใหม่) คัดเลือกผู้ผ่านเข้าสู่รอบชิงชนะเลิศประเภทละ 6 ทีม รวมทั้งสิ้น 18 ทีม',
+  },
+  ROUND_3: {
+    badge: 'ROUND 3 • รอบชิงชนะเลิศ 100% คะแนนรอบ 3 ล้วนๆ',
+    text: 'ตัดสิน 18 รางวัล (ประเภทละ 6 รางวัล) จากคะแนนรอบที่ 3 ล้วนๆ 100% ไม่นำคะแนนรอบ 1–2 มารวม เทียบผลคะแนนเต็ม 100 ข้ามหมวดภายในแต่ละประเภท',
+  },
+});
+
+function formatMetric(value) {
+  if (value === null || value === undefined || value === '') return '—';
+  const num = Number(value);
+  if (!Number.isFinite(num)) return '—';
+  return num.toFixed(2);
+}
+
+/**
+ * Judging Leaderboard & Tie-Aware Ranking Panel for Rounds 1, 2, and 3.
+ * Displays tied competition ranks (1, 1, 3), Mean, Sample SD, Trimmed Mean (when >= 3 judges),
+ * and Judge Count, filtered by round, education level, and category.
+ */
+export default function JudgingLeaderboardPanel({
+  year = 2570,
+  categories = [],
+  educationLevels = [],
+  entries: controlledEntries,
+  round: controlledRound,
+  onRoundChange,
+  educationLevel: controlledEducationLevel,
+  onEducationLevelChange,
+  category: controlledCategory,
+  onCategoryChange,
+  apiBase = '',
+  authToken = '',
+  refreshKey = 0,
+  onSelectSubmission,
+}) {
+  const [internalRound, setInternalRound] = useState('ROUND_1');
+  const [internalLevel, setInternalLevel] = useState('all');
+  const [internalCategory, setInternalCategory] = useState('all');
+  const [fetchedEntries, setFetchedEntries] = useState([]);
+  const [roundRuleTh, setRoundRuleTh] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+
+  const activeRound = controlledRound || internalRound;
+  const activeLevel = controlledEducationLevel ?? internalLevel;
+  const activeCategory = controlledCategory ?? internalCategory;
+
+  const setRound = (nextRound) => {
+    if (typeof onRoundChange === 'function') onRoundChange(nextRound);
+    else setInternalRound(nextRound);
+  };
+
+  const setLevel = (nextLevel) => {
+    if (typeof onEducationLevelChange === 'function') onEducationLevelChange(nextLevel);
+    else setInternalLevel(nextLevel);
+  };
+
+  const setCategory = (nextCat) => {
+    if (typeof onCategoryChange === 'function') onCategoryChange(nextCat);
+    else setInternalCategory(nextCat);
+  };
+
+  const fetchLeaderboard = useCallback(async () => {
+    if (Array.isArray(controlledEntries) || !apiBase || !authToken) return;
+    setLoading(true);
+    setError('');
+    try {
+      const params = new URLSearchParams({
+        year: String(year),
+        round: activeRound,
+        educationLevel: activeLevel || 'all',
+        category: activeCategory || 'all',
+      });
+      const res = await fetch(`${apiBase}/judging/leaderboard?${params.toString()}`, {
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      const data = await res.json();
+      if (data.success) {
+        setFetchedEntries(Array.isArray(data.entries) ? data.entries : []);
+        setRoundRuleTh(typeof data.roundRuleTh === 'string' ? data.roundRuleTh : '');
+      } else {
+        setError(data.message || 'ไม่สามารถดึงข้อมูลกระดานจัดอันดับคะแนนได้');
+      }
+    } catch {
+      setError('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์เพื่อดึงข้อมูลจัดอันดับได้');
+    } finally {
+      setLoading(false);
+    }
+  }, [controlledEntries, apiBase, authToken, year, activeRound, activeLevel, activeCategory]);
+
+  useEffect(() => {
+    fetchLeaderboard();
+  }, [fetchLeaderboard, refreshKey]);
+
+  const categoryOptions = useMemo(() => {
+    const source =
+      Array.isArray(categories) && categories.length > 0
+        ? categories
+        : CATEGORY_META_2570;
+    return [
+      { value: 'all', label: 'ทุกกลุ่มนวัตกรรม (All Categories)' },
+      ...source
+        .filter((c) => c && c.isActive !== false)
+        .map((c) => ({
+          value: c.code || c.id,
+          label: c.nameTh || c.titleTh || c.code,
+          searchText: c.nameEn || '',
+        })),
+    ];
+  }, [categories]);
+
+  const levelOptions = useMemo(() => {
+    const base =
+      Array.isArray(educationLevels) && educationLevels.length > 0
+        ? educationLevels
+        : [
+            { code: 'general_public', nameTh: 'บุคคลทั่วไป' },
+            { code: 'higher_education', nameTh: 'อุดมศึกษา' },
+            { code: 'below_higher_education', nameTh: 'ต่ำกว่าอุดมศึกษา (มัธยมศึกษา/อาชีวศึกษา)' },
+          ];
+    return [
+      { value: 'all', label: 'ทุกประเภทการแข่งขัน (All Tiers)' },
+      ...base.map((lvl) => ({
+        value: lvl.code || lvl.id,
+        label: lvl.nameTh || lvl.code,
+      })),
+    ];
+  }, [educationLevels]);
+
+  const displayEntries = useMemo(() => {
+    const rawList = Array.isArray(controlledEntries) ? controlledEntries : fetchedEntries;
+    const filtered = rawList.filter((item) => {
+      const catCode = item.categoryCode || item.category;
+      const lvlCode = item.educationLevelCode || item.educationLevel;
+      if (activeCategory && activeCategory !== 'all' && catCode !== activeCategory) return false;
+      if (activeLevel && activeLevel !== 'all' && lvlCode !== activeLevel) return false;
+      return true;
+    });
+
+    // Preserve backend rank if present and matching filter, otherwise compute tied rank cleanly
+    if (filtered.length > 0 && filtered.every((e) => e.rank !== undefined)) {
+      return filtered;
+    }
+    return assignTiedRanks(filtered, 'avgScore');
+  }, [controlledEntries, fetchedEntries, activeCategory, activeLevel]);
+
+  const banner = ROUND_ADVANCEMENT_BANNERS[activeRound] || ROUND_ADVANCEMENT_BANNERS.ROUND_1;
+  const scoredCount = displayEntries.filter((e) => e.avgScore !== null && e.avgScore !== undefined).length;
+
+  return (
+    <div className="eas-leaderboard-panel">
+      {/* Round Selector Bar */}
+      <div className="eas-leaderboard-topbar">
+        <div className="eas-round-toggle-group" role="group" aria-label="เลือกรอบจัดอันดับคะแนน">
+          {EVAL_ROUNDS.map((r) => (
+            <button
+              key={r}
+              type="button"
+              className={activeRound === r ? 'btn-solid-primary' : 'btn-outline-editorial'}
+              style={{ minHeight: '44px', padding: '7px 14px', fontSize: '0.82rem' }}
+              aria-pressed={activeRound === r}
+              onClick={() => setRound(r)}
+            >
+              <span>{ROUND_META[r].shortNameTh}</span>
+            </button>
+          ))}
+        </div>
+
+        {!Array.isArray(controlledEntries) && apiBase && (
+          <button
+            type="button"
+            className="btn-outline-editorial"
+            style={{ minHeight: '44px', padding: '7px 12px', fontSize: '0.8rem' }}
+            disabled={loading}
+            onClick={fetchLeaderboard}
+          >
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+            <span>{loading ? 'กำลังโหลด...' : 'รีเฟรชอันดับ'}</span>
+          </button>
+        )}
+      </div>
+
+      {/* Round Advancement Rule Banner */}
+      <div className="eas-advancement-banner" role="region" aria-label="กติกาการคัดเลือกประจำรอบ">
+        <div className="eas-advancement-badge">
+          <TrophyChaliceMark className="w-4 h-4" />
+          <span>{banner.badge}</span>
+        </div>
+        <p className="eas-advancement-text">
+          {roundRuleTh || banner.text}
+        </p>
+      </div>
+
+      {/* Education Level & Category Filters */}
+      <div className="form-grid-filter" style={{ marginBottom: '14px' }}>
+        <div className="form-group" style={{ marginBottom: 0 }}>
+          <label htmlFor="lb-level-filter" className="form-label" style={{ fontSize: '0.8rem' }}>
+            ประเภทการแข่งขัน (เทียบคะแนนข้ามหมวดภายในประเภท)
+          </label>
+          <EditorialSelect
+            id="lb-level-filter"
+            ariaLabel="กรองตามประเภทการแข่งขัน"
+            value={activeLevel}
+            onChange={(val) => setLevel(val || 'all')}
+            options={levelOptions}
+          />
+        </div>
+        <div className="form-group" style={{ marginBottom: 0 }}>
+          <label htmlFor="lb-cat-filter" className="form-label" style={{ fontSize: '0.8rem' }}>
+            กลุ่มนวัตกรรม (5 หมวด)
+          </label>
+          <EditorialSelect
+            id="lb-cat-filter"
+            searchable
+            ariaLabel="กรองตามกลุ่มนวัตกรรม"
+            value={activeCategory}
+            onChange={(val) => setCategory(val || 'all')}
+            options={categoryOptions}
+          />
+        </div>
+      </div>
+
+      {/* Summary Strip */}
+      <div className="eas-leaderboard-meta-strip">
+        <span>
+          ปี พ.ศ. <strong className="eas-num rubric-weight-val">{year}</strong> • แสดง{' '}
+          <strong className="eas-num rubric-weight-val">{displayEntries.length}</strong> ผลงาน (มีผลประเมินแล้ว{' '}
+          <strong className="eas-num rubric-weight-val">{scoredCount}</strong> ผลงาน)
+        </span>
+        <span className="eas-leaderboard-formula-hint">
+          Mean = คะแนนเฉลี่ยหลัก | SD = ส่วนเบี่ยงเบนมาตรฐาน (N-1) | Trimmed Mean = ตัดสูงสุด-ต่ำสุดเมื่อ ≥ 3 กรรมการ
+        </span>
+      </div>
+
+      {error && (
+        <div className="editorial-alert-error" role="alert" style={{ marginBottom: '12px' }}>
+          {error}
+        </div>
+      )}
+
+      {/* Leaderboard Table */}
+      <div className="eas-table-scroll">
+        <table className="eas-leaderboard-table">
+          <thead>
+            <tr>
+              <th style={{ width: '62px', textAlign: 'center' }}>อันดับ</th>
+              <th style={{ width: '124px' }}>รหัสผลงาน</th>
+              <th style={{ minWidth: '170px' }}>ชื่อผลงาน / ทีม</th>
+              <th style={{ minWidth: '125px' }}>กลุ่มนวัตกรรม</th>
+              <th style={{ width: '115px' }}>ประเภท</th>
+              <th style={{ width: '68px', textAlign: 'right' }}>Mean</th>
+              <th style={{ width: '60px', textAlign: 'right' }}>SD</th>
+              <th style={{ width: '84px', textAlign: 'right' }}>Trimmed</th>
+              <th style={{ width: '68px', textAlign: 'center' }}>กรรมการ</th>
+            </tr>
+          </thead>
+          <tbody>
+            {loading && displayEntries.length === 0 ? (
+              <tr>
+                <td colSpan={9} className="eas-table-empty">
+                  กำลังโหลดตารางจัดอันดับคะแนน...
+                </td>
+              </tr>
+            ) : displayEntries.length === 0 ? (
+              <tr>
+                <td colSpan={9} className="eas-table-empty">
+                  ยังไม่มีผลงานที่ตรงกับตัวกรองในรอบ {ROUND_META[activeRound]?.shortNameTh || activeRound}
+                </td>
+              </tr>
+            ) : (
+              displayEntries.map((entry) => {
+                const judgeCount = Number(entry.judgeCount) || 0;
+                const hasRank = entry.rank !== null && entry.rank !== undefined;
+                const isTop6 = hasRank && entry.rank <= 6;
+                const trimmedDisplay =
+                  judgeCount >= 3 && entry.trimmedMean !== null && entry.trimmedMean !== undefined
+                    ? formatMetric(entry.trimmedMean)
+                    : '—';
+
+                return (
+                  <tr
+                    key={entry.submissionId || entry.id || entry.trackingCode}
+                    className={`${isTop6 ? 'is-top-tier' : ''} ${entry.isTied ? 'is-tied-row' : ''}`}
+                  >
+                    <td style={{ textAlign: 'center' }}>
+                      {hasRank ? (
+                        <div className="eas-rank-cell">
+                          <span className={`eas-rank-badge eas-num rubric-weight-val ${isTop6 ? 'is-top' : ''}`}>
+                            {entry.rank}
+                          </span>
+                          {entry.isTied && (
+                            <span className="eas-tied-tag" title="คะแนนเฉลี่ยเท่ากัน (Tied Rank)">
+                              ร่วม
+                            </span>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="eas-rank-pending">—</span>
+                      )}
+                    </td>
+                    <td>
+                      <span className="badge-category eas-num rubric-weight-val">{entry.trackingCode}</span>
+                    </td>
+                    <td>
+                      <div className="eas-lb-title">
+                        {typeof onSelectSubmission === 'function' ? (
+                          <button
+                            type="button"
+                            className="eas-lb-title-link"
+                            onClick={() => onSelectSubmission(entry)}
+                          >
+                            {entry.titleTh}
+                          </button>
+                        ) : (
+                          entry.titleTh
+                        )}
+                      </div>
+                      <div className="eas-lb-sub">
+                        {entry.teamName}
+                        {entry.affiliation ? ` • ${entry.affiliation}` : ''}
+                      </div>
+                    </td>
+                    <td>
+                      <span className="eas-lb-cat-text">
+                        {entry.categoryNameTh || entry.categoryCode || '—'}
+                      </span>
+                    </td>
+                    <td>
+                      <span className="eas-lb-tier-pill">
+                        <LaurelMedalMark className="w-3.5 h-3.5" />
+                        <span>{entry.educationLevelNameTh || entry.educationLevelCode || '—'}</span>
+                      </span>
+                    </td>
+                    <td style={{ textAlign: 'right' }}>
+                      <strong className="eas-lb-mean eas-num rubric-weight-val">
+                        {formatMetric(entry.avgScore)}
+                      </strong>
+                    </td>
+                    <td style={{ textAlign: 'right' }} className="eas-num rubric-weight-val">
+                      {formatMetric(entry.sd)}
+                    </td>
+                    <td style={{ textAlign: 'right' }} className="eas-num rubric-weight-val">
+                      <span
+                        title={
+                          judgeCount < 3
+                            ? 'ต้องมีกรรมการประเมินอย่างน้อย 3 ท่านเพื่อคำนวณ Trimmed Mean'
+                            : 'ค่าเฉลี่ยตัดคะแนนสูงสุดและต่ำสุดออก'
+                        }
+                      >
+                        {trimmedDisplay}
+                      </span>
+                    </td>
+                    <td style={{ textAlign: 'center' }}>
+                      <span className="eas-judge-count-pill eas-num rubric-weight-val">
+                        <Users className="w-3.5 h-3.5" />
+                        <span>{judgeCount}</span>
+                      </span>
+                    </td>
+                  </tr>
+                );
+              })
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}

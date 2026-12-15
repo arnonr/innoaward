@@ -264,7 +264,10 @@ test('App.jsx integrates Judge & Admin Workspace modal, weighted 1-5 rubric eval
   assert.match(appSrc, /categories:\s*nextCodes/);
   assert.match(appSrc, /sub\.roundSummaries\?\.\[activeSummaryRound\]/);
   assert.match(appSrc, /data\?\.rubricConfig/);
-  assert.match(appSrc, /lvl\.label \|\| lvl\.labelTh/);
+  const judgeScoringPanelPath = path.resolve(__dirname, './JudgeScoringPanel.jsx');
+  const judgeScoringPanelSrc = fs.readFileSync(judgeScoringPanelPath, 'utf8');
+  assert.match(appSrc, /JudgeScoringPanel/);
+  assert.match(judgeScoringPanelSrc, /lvl\.label \|\| lvl\.labelTh/);
   assert.match(appSrc, /descriptionTh:\s*newCategoryForm\.description/);
   assert.match(appSrc, /formatCategoryOptionLabel/);
   assert.match(appSrc, /portalTab === 'submission'\s*\?\s*'860px'/);
