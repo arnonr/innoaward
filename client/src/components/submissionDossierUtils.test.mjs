@@ -10,8 +10,19 @@ import {
   normalizeStatusDossier,
   formatCitizenIdInput,
   hydrateSubmissionFormFromServer,
+  normalizeDraftSubmission,
+  getScreeningSummaryBadges,
   isSubmissionDeadlinePassed,
   MAX_PROJECTS_PER_ACCOUNT,
+  MAX_TEAM_MEMBERS,
+  MEMBER_STATUS_OPTIONS,
+  MEMBER_STATUS_LABELS_TH,
+  DEVELOPMENT_STATUS_OPTIONS,
+  PRIOR_AWARD_OPTIONS,
+  PROTOTYPE_STAGE_OPTIONS,
+  TARGET_USER_OPTIONS,
+  IP_STATUS_OPTIONS,
+  IP_TYPE_OPTIONS,
   DEFAULT_RUBRIC_CRITERIA,
   RUBRIC_SCORE_LEVELS,
   calculateWeightedRubricScore,
@@ -39,7 +50,12 @@ test('validateSubmissionStep requires Proposal PDF, Video, and Image on final su
     teamName: 'เขาชื่ออะไร',
     affiliation: 'คณะครุศาสตร์อุตสาหกรรม มจพ.',
     abstractTh: 'รายละเอียดผลงานครบถ้วน',
-    members: [{ fullName: 'อ.สมมติ นวัตกรรม', role: 'หัวหน้าทีม', idCard: '5-1601-00000-00-1' }],
+    developmentStatus: 'NEW',
+    priorAwardStatus: 'NONE',
+    prototypeStage: 'FIELD_TESTED',
+    targetUsers: ['PRIVATE_INDUSTRY'],
+    ipStatus: 'NONE',
+    members: [{ fullName: 'อ.สมมติ นวัตกรรม', role: 'หัวหน้าทีม', memberStatus: 'FACULTY', idCard: '5-1601-00000-00-1' }],
     primaryCoordinator: {
       name: 'อ.สมมติ นวัตกรรม',
       idCard: '5-1601-00000-00-1',
@@ -51,7 +67,9 @@ test('validateSubmissionStep requires Proposal PDF, Video, and Image on final su
     coverImage: '/hdpe-poster.jpg',
     posterUrl: '',
     presentationUrl: '',
-    hasPrototypeConfirmed: true
+    hasPrototypeConfirmed: true,
+    ipOriginalityConfirmed: true,
+    publicationConsentConfirmed: true
   };
   assert.equal(validateSubmissionStep(form, 1, false), '');
   assert.equal(validateSubmissionStep(form, 2, false), '');
@@ -59,6 +77,7 @@ test('validateSubmissionStep requires Proposal PDF, Video, and Image on final su
   const payload = buildSubmissionApiPayload(form, false);
   assert.equal(payload.isDraft, false);
   assert.equal(payload.members.length, 1);
+  assert.equal(payload.members[0].memberStatus, 'FACULTY');
   assert.equal(payload.primaryCoordinator.email, 'fte-contact@kmutnb.ac.th');
 });
 
@@ -391,7 +410,12 @@ test('createInitialSubmissionForm, validateSubmissionStep, buildSubmissionApiPay
     teamName: 'SolarBot',
     affiliation: 'คณะวิศวกรรมศาสตร์ มจพ.',
     abstractTh: 'รายละเอียดการพัฒนาต้นแบบครบถ้วน',
-    members: [{ fullName: 'นายนวัต กรรม', role: 'หัวหน้าทีม', idCard: '1-1001-00001-00-1' }],
+    developmentStatus: 'NEW',
+    priorAwardStatus: 'NONE',
+    prototypeStage: 'LAB_SIMULATED',
+    targetUsers: ['PRIVATE_INDUSTRY'],
+    ipStatus: 'NONE',
+    members: [{ fullName: 'นายนวัต กรรม', role: 'หัวหน้าทีม', memberStatus: 'STUDENT', idCard: '1-1001-00001-00-1' }],
     primaryCoordinator: {
       name: 'นายนวัต กรรม',
       idCard: '1-1001-00001-00-1',
@@ -401,7 +425,9 @@ test('createInitialSubmissionForm, validateSubmissionStep, buildSubmissionApiPay
     proposalPdfUrl: 'https://drive.google.com/proposal.pdf',
     videoUrl: 'https://youtube.com/watch?v=demo',
     coverImage: '/domain-engineering.jpg',
-    hasPrototypeConfirmed: false
+    hasPrototypeConfirmed: false,
+    ipOriginalityConfirmed: true,
+    publicationConsentConfirmed: true
   };
 
   // Final submit on step 3 must fail with Prototype message when unchecked
@@ -562,7 +588,12 @@ test('validateSubmissionStep honors options.requiresPrototype === false on Step 
     teamName: 'OpenIdea',
     affiliation: 'โรงเรียนสาธิต',
     abstractTh: 'รายละเอียดครบถ้วนทุกช่อง',
-    members: [{ fullName: 'นายต้นกล้า คิดดี', role: 'หัวหน้าทีม', idCard: '1-1001-00001-00-1' }],
+    developmentStatus: 'NEW',
+    priorAwardStatus: 'NONE',
+    prototypeStage: 'LAB_SIMULATED',
+    targetUsers: ['COMMUNITY_SOCIAL'],
+    ipStatus: 'NONE',
+    members: [{ fullName: 'นายต้นกล้า คิดดี', role: 'หัวหน้าทีม', memberStatus: 'STUDENT', idCard: '1-1001-00001-00-1' }],
     primaryCoordinator: {
       name: 'นายต้นกล้า คิดดี',
       idCard: '1-1001-00001-00-1',
@@ -572,7 +603,9 @@ test('validateSubmissionStep honors options.requiresPrototype === false on Step 
     proposalPdfUrl: 'https://drive.google.com/proposal.pdf',
     videoUrl: 'https://youtube.com/watch?v=demo',
     coverImage: '/domain-engineering.jpg',
-    hasPrototypeConfirmed: false
+    hasPrototypeConfirmed: false,
+    ipOriginalityConfirmed: true,
+    publicationConsentConfirmed: true
   };
 
   // Default (omitted options) and explicit requiresPrototype: true still block final submit
@@ -664,7 +697,7 @@ test('FALLBACK_WINNERS_2569 matches KMUTNB-2569-0001..0006 dossiers 1:1 without 
   assert.equal(hydrateSubmissionFormFromServer({ rounds: { round1: { status: 'PASSED' } } }).round1Status, 'PASSED');
 });
 
-test('validateSubmissionStep requires advisorName for below_higher final submit and validates videoUrl schemes', () => {
+test('validateSubmissionStep requires full 4-field advisor for below_higher final submit on Step 2 and validates videoUrl schemes', () => {
   assert.equal(typeof validateVideoUrl, 'function');
 
   const belowHigherMissingAdvisor = {
@@ -674,8 +707,16 @@ test('validateSubmissionStep requires advisorName for below_higher final submit 
     teamName: 'ทีมเยาวชน',
     affiliation: 'โรงเรียนสาธิตตัวอย่าง',
     advisorName: '',
+    advisorAffiliation: '',
+    advisorPhone: '',
+    advisorEmail: '',
     abstractTh: 'รายละเอียดผลงานครบถ้วน',
-    members: [{ fullName: 'นักเรียน ตัวอย่าง', role: 'หัวหน้าทีม', idCard: '1-1001-00001-00-1' }],
+    developmentStatus: 'NEW',
+    priorAwardStatus: 'NONE',
+    prototypeStage: 'LAB_SIMULATED',
+    targetUsers: ['EDUCATION_OTHER'],
+    ipStatus: 'NONE',
+    members: [{ fullName: 'นักเรียน ตัวอย่าง', role: 'หัวหน้าทีม', memberStatus: 'STUDENT', idCard: '1-1001-00001-00-1' }],
     primaryCoordinator: {
       name: 'นักเรียน ตัวอย่าง',
       idCard: '1-1001-00001-00-1',
@@ -686,18 +727,29 @@ test('validateSubmissionStep requires advisorName for below_higher final submit 
     videoUrl: 'https://youtube.com/watch?v=demo',
     coverImage: '/domain-engineering.jpg',
     hasPrototypeConfirmed: true,
+    ipOriginalityConfirmed: true,
+    publicationConsentConfirmed: true,
   };
 
-  assert.match(validateSubmissionStep(belowHigherMissingAdvisor, 1, false), /อาจารย์ที่ปรึกษา/);
-  assert.equal(validateSubmissionStep({ ...belowHigherMissingAdvisor, titleTh: 'ร่าง' }, 1, true), '');
+  assert.match(validateSubmissionStep(belowHigherMissingAdvisor, 2, false), /อาจารย์ที่ปรึกษา/);
+  assert.equal(validateSubmissionStep({ ...belowHigherMissingAdvisor, titleTh: 'ร่าง' }, 2, true), '');
   assert.equal(
-    validateSubmissionStep({ ...belowHigherMissingAdvisor, advisorName: 'ครูสมมติ ที่ปรึกษา' }, 1, false),
+    validateSubmissionStep({
+      ...belowHigherMissingAdvisor,
+      advisorName: 'ครูสมมติ ที่ปรึกษา',
+      advisorAffiliation: 'โรงเรียนสาธิตตัวอย่าง',
+      advisorPhone: '081-999-8888',
+      advisorEmail: 'advisor@example.ac.th',
+    }, 2, false),
     ''
   );
 
   const badVideoForm = {
     ...belowHigherMissingAdvisor,
     advisorName: 'ครูสมมติ ที่ปรึกษา',
+    advisorAffiliation: 'โรงเรียนสาธิตตัวอย่าง',
+    advisorPhone: '081-999-8888',
+    advisorEmail: 'advisor@example.ac.th',
     videoUrl: 'javascript:alert(1)',
   };
   assert.match(validateSubmissionStep(badVideoForm, 3, false), /ลิงก์วิดีโอไม่ถูกต้อง/);
@@ -711,6 +763,274 @@ test('App.jsx hides register and login modal tabs when user is authenticated', (
     appSrc,
     /<div className="modal-tabs">\s*\{!user && \(\s*<>[\s\S]*?ลงทะเบียนบัญชีใหม่[\s\S]*?เข้าสู่ระบบ[\s\S]*?<\/>\s*\)\}\s*\{user && \(/
   );
+});
+
+test('2570 shared option constants match exact server codes', () => {
+  assert.equal(MAX_TEAM_MEMBERS, 5);
+  assert.deepEqual(MEMBER_STATUS_OPTIONS.map((o) => o.value), ['FACULTY', 'STUDENT', 'GENERAL']);
+  assert.equal(MEMBER_STATUS_LABELS_TH.FACULTY, 'อาจารย์');
+  assert.equal(MEMBER_STATUS_LABELS_TH.STUDENT, 'นักเรียน/นักศึกษา');
+  assert.equal(MEMBER_STATUS_LABELS_TH.GENERAL, 'บุคคลทั่วไป');
+  assert.deepEqual(DEVELOPMENT_STATUS_OPTIONS.map((o) => o.value), ['NEW', 'EXTENDED']);
+  assert.deepEqual(PRIOR_AWARD_OPTIONS.map((o) => o.value), ['NONE', 'AWARDED']);
+  assert.deepEqual(PROTOTYPE_STAGE_OPTIONS.map((o) => o.value), ['LAB_SIMULATED', 'FIELD_TESTED', 'READY_COMMERCIAL']);
+  assert.deepEqual(TARGET_USER_OPTIONS.map((o) => o.value), ['GOVERNMENT', 'PRIVATE_INDUSTRY', 'COMMUNITY_SOCIAL', 'EDUCATION_OTHER']);
+  assert.deepEqual(IP_STATUS_OPTIONS.map((o) => o.value), ['NONE', 'PENDING', 'REGISTERED']);
+  assert.deepEqual(IP_TYPE_OPTIONS.map((o) => o.value), ['PATENT', 'PETTY_PATENT', 'DESIGN_PATENT', 'COPYRIGHT_OTHER']);
+});
+
+test('validateSubmissionStep enforces all 5 Step 1 screening groups, Step 2 team cap/memberStatus/4-field advisor, and Step 3 3-point declarations', () => {
+  const validForm = {
+    ...createInitialSubmissionForm(),
+    titleTh: 'ระบบคัดแยกขยะอัจฉริยะ',
+    teamName: 'EcoSort',
+    affiliation: 'คณะวิศวกรรมศาสตร์ มจพ.',
+    abstractTh: 'สรุปย่อผลงาน 3-5 บรรทัด',
+    developmentStatus: 'NEW',
+    priorAwardStatus: 'NONE',
+    prototypeStage: 'FIELD_TESTED',
+    targetUsers: ['COMMUNITY_SOCIAL'],
+    ipStatus: 'NONE',
+    members: [{ fullName: 'นายสมชาย ใจดี', role: 'หัวหน้าทีม', memberStatus: 'STUDENT' }],
+    primaryCoordinator: { name: 'นายสมชาย ใจดี', phone: '081-111-2222', email: 'somchai@kmutnb.ac.th', idCard: '' },
+    proposalPdfUrl: 'https://drive.google.com/proposal.pdf',
+    videoUrl: 'https://youtube.com/watch?v=abc',
+    coverImage: '/cover.jpg',
+    hasPrototypeConfirmed: true,
+    ipOriginalityConfirmed: true,
+    publicationConsentConfirmed: true,
+  };
+
+  assert.equal(validateSubmissionStep(validForm, 0, false), '');
+
+  // Step 1 screening checks
+  assert.ok(validateSubmissionStep({ ...validForm, developmentStatus: '' }, 1, false));
+  assert.ok(validateSubmissionStep({ ...validForm, developmentStatus: 'EXTENDED', developmentNote: '' }, 1, false));
+  assert.equal(validateSubmissionStep({ ...validForm, developmentStatus: 'EXTENDED', developmentNote: 'เพิ่มเซนเซอร์รุ่นใหม่' }, 1, false), '');
+  assert.ok(validateSubmissionStep({ ...validForm, priorAwardStatus: '' }, 1, false));
+  assert.ok(validateSubmissionStep({ ...validForm, priorAwardStatus: 'AWARDED', priorAwardDetail: '' }, 1, false));
+  assert.equal(validateSubmissionStep({ ...validForm, priorAwardStatus: 'AWARDED', priorAwardDetail: 'รางวัลชมเชย ปี 2568' }, 1, false), '');
+  assert.ok(validateSubmissionStep({ ...validForm, prototypeStage: '' }, 1, false));
+  assert.ok(validateSubmissionStep({ ...validForm, targetUsers: [] }, 1, false));
+  assert.ok(validateSubmissionStep({ ...validForm, ipStatus: '' }, 1, false));
+  assert.ok(validateSubmissionStep({ ...validForm, ipStatus: 'PENDING', ipType: '' }, 1, false));
+  assert.ok(validateSubmissionStep({ ...validForm, ipStatus: 'REGISTERED', ipType: '' }, 1, false));
+  assert.equal(validateSubmissionStep({ ...validForm, ipStatus: 'PENDING', ipType: 'PETTY_PATENT' }, 1, false), '');
+
+  // Step 2: 2 members allowed, >5 rejected, memberStatus required
+  const twoMembers = [
+    { fullName: 'คนที่ 1', role: 'หัวหน้าทีม', memberStatus: 'STUDENT' },
+    { fullName: 'คนที่ 2', role: 'สมาชิก', memberStatus: 'STUDENT' },
+  ];
+  assert.equal(validateSubmissionStep({ ...validForm, members: twoMembers }, 2, false), '');
+
+  const sixMembers = Array.from({ length: 6 }, (_, i) => ({
+    fullName: `สมาชิก ${i + 1}`,
+    role: i === 0 ? 'หัวหน้าทีม' : 'สมาชิก',
+    memberStatus: 'STUDENT',
+  }));
+  assert.match(validateSubmissionStep({ ...validForm, members: sixMembers }, 2, false), /5/);
+
+  assert.ok(
+    validateSubmissionStep({
+      ...validForm,
+      members: [{ fullName: 'คนที่ 1', role: 'หัวหน้าทีม', memberStatus: '' }],
+    }, 2, false)
+  );
+
+  // Step 2: 4-field advisor mandatory for below_higher, optional for higher_education/general_public
+  const belowHigherBase = {
+    ...validForm,
+    educationLevel: 'below_higher',
+    advisorName: 'อ.ปรีชา',
+    advisorAffiliation: 'โรงเรียนเตรียมวิศวกรรมศาสตร์',
+    advisorPhone: '089-123-4567',
+    advisorEmail: 'preecha@school.ac.th',
+  };
+  assert.equal(validateSubmissionStep(belowHigherBase, 2, false), '');
+  assert.ok(validateSubmissionStep({ ...belowHigherBase, advisorAffiliation: '' }, 2, false));
+  assert.ok(validateSubmissionStep({ ...belowHigherBase, advisorPhone: '' }, 2, false));
+  assert.ok(validateSubmissionStep({ ...belowHigherBase, advisorEmail: '' }, 2, false));
+  assert.equal(validateSubmissionStep({ ...validForm, educationLevel: 'higher_education', advisorName: '' }, 2, false), '');
+
+  // Step 3: 3-point declarations required on final submit, allowed unchecked on draft
+  assert.ok(validateSubmissionStep({ ...validForm, ipOriginalityConfirmed: false }, 3, false));
+  assert.ok(validateSubmissionStep({ ...validForm, publicationConsentConfirmed: false }, 3, false));
+  assert.equal(
+    validateSubmissionStep({
+      titleTh: 'แบบร่าง',
+      hasPrototypeConfirmed: false,
+      ipOriginalityConfirmed: false,
+      publicationConsentConfirmed: false,
+    }, 3, true),
+    ''
+  );
+});
+
+test('buildSubmissionApiPayload clears stale conditional details when switching options (Review Focus #1)', () => {
+  const dirtyForm = {
+    ...createInitialSubmissionForm(),
+    titleTh: 'ทดสอบล้างค่า',
+    developmentStatus: 'NEW',
+    developmentNote: 'ข้อความเก่าที่ควรถูกล้าง',
+    priorAwardStatus: 'NONE',
+    priorAwardDetail: 'รางวัลเก่าที่ควรถูกล้าง',
+    prototypeStage: 'LAB_SIMULATED',
+    targetUsers: ['GOVERNMENT', 'GOVERNMENT'],
+    targetUsersOther: 'หมายเหตุเก่าที่ควรถูกล้าง',
+    ipStatus: 'NONE',
+    ipType: 'PATENT',
+    ipApplicationNo: '123456',
+    ipFilingDate: '01/01/2569',
+    members: [{ fullName: 'นาย ก', role: 'หัวหน้าทีม', memberStatus: 'FACULTY', idCard: '' }],
+    ipOriginalityConfirmed: true,
+    publicationConsentConfirmed: true,
+  };
+
+  const payload = buildSubmissionApiPayload(dirtyForm, false, 'u1');
+  assert.equal(payload.developmentNote, '');
+  assert.equal(payload.priorAwardDetail, '');
+  assert.deepEqual(payload.targetUsers, ['GOVERNMENT']);
+  assert.equal(payload.targetUsersOther, '');
+  assert.equal(payload.ipType, '');
+  assert.equal(payload.ipApplicationNo, '');
+  assert.equal(payload.ipFilingDate, '');
+  assert.equal(payload.ipOriginalityConfirmed, true);
+  assert.equal(payload.publicationConsentConfirmed, true);
+});
+
+test('hydrateSubmissionFormFromServer preserves 2569 legacy idCard passthrough and advisor role without crashing on blank 2570 screening (Review Focus #3)', () => {
+  const legacy2569 = {
+    id: 'sub-2569-legacy',
+    trackingCode: 'KMUTNB-2569-0099',
+    status: 'SUBMITTED',
+    titleTh: 'ผลงานปี 2569',
+    category: 'energy_environment',
+    educationLevel: 'higher_and_above',
+    teamName: 'LegacyTeam',
+    affiliation: 'มจพ.',
+    advisorName: 'ผศ.สมชาย',
+    abstractTh: 'บทคัดย่อเดิม',
+    memberDetails: [
+      { fullName: 'นายเอก', role: 'หัวหน้าทีม', idCard: '1100100234567' },
+      { fullName: 'ผศ.สมชาย', role: 'ที่ปรึกษา', idCard: '3100100234569' },
+    ],
+    primaryCoordinator: { name: 'นายเอก', idCard: '1100100234567', phone: '081-000-0000', email: 'aek@kmutnb.ac.th' },
+  };
+
+  const hydrated = hydrateSubmissionFormFromServer(legacy2569);
+  assert.equal(hydrated.members[0].idCard, '1-1001-00234-56-7');
+  assert.equal(hydrated.members[1].role, 'ที่ปรึกษา');
+  assert.equal(hydrated.members[1].idCard, '3-1001-00234-56-9');
+  assert.equal(hydrated.primaryCoordinator.idCard, '1-1001-00234-56-7');
+  assert.equal(hydrated.developmentStatus, '');
+  assert.deepEqual(hydrated.targetUsers, []);
+
+  const payload = buildSubmissionApiPayload(hydrated, false, 'u-legacy');
+  assert.equal(payload.members[1].role, 'ที่ปรึกษา');
+  assert.equal(payload.members[1].idCard, '3-1001-00234-56-9');
+
+  const legacyDossier = normalizeStatusDossier(legacy2569);
+  const legacyBadges = getScreeningSummaryBadges(legacyDossier);
+  assert.equal(Array.isArray(legacyBadges), true);
+  assert.equal(legacyBadges.some((b) => !b.label || /undefined|null/.test(b.label)), false);
+});
+
+test('normalizeDraftSubmission safely merges stale 2569-shape localStorage drafts (Review Focus #4)', () => {
+  const staleLocalStorage = {
+    titleTh: 'ร่างเดิมจากปี 2569',
+    targetUsers: null,
+    members: ['นายเอ หัวหน้าทีม', { fullName: 'นางสาวบี', role: 'สมาชิก' }],
+    primaryCoordinator: null,
+    hasPrototypeConfirmed: 'yes',
+  };
+
+  const normalized = normalizeDraftSubmission(staleLocalStorage);
+  assert.equal(normalized.titleTh, 'ร่างเดิมจากปี 2569');
+  assert.deepEqual(normalized.targetUsers, []);
+  assert.equal(normalized.members.length, 2);
+  assert.equal(normalized.members[0].memberStatus, '');
+  assert.equal(normalized.members[1].memberStatus, '');
+  assert.equal(typeof normalized.primaryCoordinator.name, 'string');
+  assert.equal(normalized.ipOriginalityConfirmed, false);
+  assert.equal(normalized.publicationConsentConfirmed, false);
+  assert.equal(normalized.hasPrototypeConfirmed, true);
+});
+
+test('getScreeningSummaryBadges highlights AWARDED priorAwardDetail and 2-member teamSizeWarning', () => {
+  const badges = getScreeningSummaryBadges({
+    prototypeStage: 'READY_COMMERCIAL',
+    developmentStatus: 'EXTENDED',
+    developmentNote: 'ต่อยอดจากรุ่นที่ 1',
+    priorAwardStatus: 'AWARDED',
+    priorAwardDetail: 'รางวัลรองชนะเลิศ งานระดับภูมิภาค 2568',
+    ipStatus: 'PENDING',
+    ipType: 'PETTY_PATENT',
+    targetUsers: ['GOVERNMENT', 'EDUCATION_OTHER'],
+    targetUsersOther: 'โรงเรียนอาชีวะ',
+    memberDetails: [
+      { fullName: 'คนที่ 1', role: 'หัวหน้าทีม', memberStatus: 'STUDENT' },
+      { fullName: 'คนที่ 2', role: 'สมาชิก', memberStatus: 'STUDENT' },
+    ],
+    teamSizeWarning: true,
+  });
+
+  const awardedBadge = badges.find((b) => b.label.includes('เคยได้รับรางวัล'));
+  assert.ok(awardedBadge);
+  assert.equal(awardedBadge.tone, 'warning');
+  assert.equal(awardedBadge.detail, 'รางวัลรองชนะเลิศ งานระดับภูมิภาค 2568');
+
+  const twoMemberBadge = badges.find((b) => b.label.includes('ทีม 2 คน'));
+  assert.ok(twoMemberBadge);
+  assert.equal(twoMemberBadge.tone, 'warning');
+
+  const ipBadge = badges.find((b) => b.label.includes('อนุสิทธิบัตร'));
+  assert.ok(ipBadge);
+});
+
+test('App.jsx wires Task 4 2570 form fields, draft normalization, 3-point declarations, and hides idCard inputs', () => {
+  const appPath = path.resolve(__dirname, '../App.jsx');
+  const appSrc = fs.readFileSync(appPath, 'utf8');
+
+  assert.match(appSrc, /normalizeDraftSubmission/);
+  assert.match(appSrc, /normalizeDraftSubmission\(parsed\)/);
+
+  // Step 1: renamed label & 5 screening groups
+  assert.match(appSrc, /สรุปผลงานโดยย่อ \(3–5 บรรทัด\)/);
+  assert.match(appSrc, /developmentStatus/);
+  assert.match(appSrc, /priorAwardStatus/);
+  assert.match(appSrc, /prototypeStage/);
+  assert.match(appSrc, /targetUsers/);
+  assert.match(appSrc, /ipStatus/);
+
+  // Step 2: 4-field advisor, memberStatus, MAX_TEAM_MEMBERS, and NO idCard inputs
+  assert.match(appSrc, /advisorAffiliation/);
+  assert.match(appSrc, /advisorPhone/);
+  assert.match(appSrc, /advisorEmail/);
+  assert.match(appSrc, /memberStatus/);
+  assert.match(appSrc, /MAX_TEAM_MEMBERS/);
+  assert.doesNotMatch(appSrc, /id="primary-coord-id"/);
+  assert.doesNotMatch(appSrc, /id="secondary-coord-id"/);
+  assert.doesNotMatch(appSrc, /เลขบัตรประชาชนหรือพาสปอร์ตสมาชิกคนที่/);
+
+  // Step 3: 3 declarations
+  assert.match(appSrc, /ipOriginalityConfirmed/);
+  assert.match(appSrc, /publicationConsentConfirmed/);
+  assert.match(appSrc, /hasPrototypeConfirmed/);
+});
+
+test('App.jsx wires Task 5 Admin/Judge screening queue summary, expandable abstract, missing-advisor warning, and Admin category reassignment 409 confirmation', () => {
+  const appPath = path.resolve(__dirname, '../App.jsx');
+  const appSrc = fs.readFileSync(appPath, 'utf8');
+
+  assert.match(appSrc, /getScreeningSummaryBadges/);
+  assert.match(appSrc, /\/submissions\/\$\{submissionId\}\/category/);
+  assert.match(appSrc, /method:\s*'PATCH'/);
+  assert.match(appSrc, /forceClearEvaluations/);
+  assert.match(appSrc, /ดูเพิ่มเติม/);
+  assert.match(appSrc, /ขาดข้อมูลอาจารย์ที่ปรึกษาครบถ้วน/);
+  assert.match(appSrc, /ย้ายหมวดหมู่/);
+  assert.match(appSrc, /ยืนยันย้ายหมวดและล้างคะแนนเดิม/);
 });
 
 

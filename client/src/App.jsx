@@ -57,10 +57,20 @@ import {
   validateSubmissionStep,
   buildSubmissionApiPayload,
   normalizeStatusDossier,
-  formatCitizenIdInput,
+  normalizeDraftSubmission,
+  getScreeningSummaryBadges,
   hydrateSubmissionFormFromServer,
   isSubmissionDeadlinePassed,
   MAX_PROJECTS_PER_ACCOUNT,
+  MAX_TEAM_MEMBERS,
+  MEMBER_STATUS_OPTIONS,
+  MEMBER_STATUS_LABELS_TH,
+  DEVELOPMENT_STATUS_OPTIONS,
+  PRIOR_AWARD_OPTIONS,
+  PROTOTYPE_STAGE_OPTIONS,
+  TARGET_USER_OPTIONS,
+  IP_STATUS_OPTIONS,
+  IP_TYPE_OPTIONS,
   DEFAULT_RUBRIC_CRITERIA,
   calculateWeightedRubricScore,
   validateRubricWeights,
@@ -631,6 +641,11 @@ export default function App() {
   const [judgingLoading, setJudgingLoading] = useState(false);
   const [judgingNotice, setJudgingNotice] = useState('');
   const [judgingError, setJudgingError] = useState('');
+  const [expandedAbstractIds, setExpandedAbstractIds] = useState({});
+  const [reassignOpenId, setReassignOpenId] = useState('');
+  const [reassignTargetCategory, setReassignTargetCategory] = useState('');
+  const [reassignConfirmState, setReassignConfirmState] = useState(null);
+  const [reassignSaving, setReassignSaving] = useState(false);
   const [activeEvalSubmission, setActiveEvalSubmission] = useState(null);
   const [evalRound, setEvalRound] = useState('ROUND_1');
   const [evalScores, setEvalScores] = useState({});
@@ -991,6 +1006,59 @@ export default function App() {
       .catch(() => setJudgingError('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้'));
   };
 
+  const handleAdminCategoryReassign = (submissionId, targetCategory, forceClearEvaluations = false) => {
+    if (!submissionId || !targetCategory || reassignSaving) return;
+    setJudgingError('');
+    setJudgingNotice('');
+    setReassignSaving(true);
+    fetch(`${API_BASE}/submissions/${submissionId}/category`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${authToken}`
+      },
+      body: JSON.stringify({
+        category: targetCategory,
+        ...(forceClearEvaluations ? { forceClearEvaluations: true } : {})
+      })
+    })
+      .then(async (res) => {
+        const data = await res.json().catch(() => ({}));
+        return { status: res.status, data };
+      })
+      .then(({ status, data }) => {
+        if (status === 409 && data?.requiresConfirmation) {
+          setReassignConfirmState({
+            submissionId,
+            targetCategory,
+            evaluationsCount: Number(data.evaluationsCount || 0),
+            message:
+              data.message ||
+              `ผลงานนี้มีผลการประเมินจากกรรมการแล้ว ${data.evaluationsCount || 0} รายการ การย้ายหมวดหมู่จะล้างคะแนนเดิมทั้งหมด ยืนยันการดำเนินการหรือไม่`
+          });
+          return;
+        }
+        if (data?.success) {
+          setReassignConfirmState(null);
+          setReassignOpenId('');
+          setReassignTargetCategory('');
+          setJudgingNotice(
+            data.unchanged
+              ? 'ผลงานอยู่ในหมวดหมู่ที่เลือกอยู่แล้ว'
+              : data.clearedEvaluationsCount > 0
+              ? `ย้ายหมวดหมู่เรียบร้อยแล้ว (ล้างผลประเมินเดิม ${data.clearedEvaluationsCount} รายการ)`
+              : (data.message || 'ย้ายหมวดหมู่ผลงานเรียบร้อยแล้ว')
+          );
+          fetchJudgingWorkspace(selectedJudgeYear, authToken);
+          setLeaderboardRefreshKey(prev => prev + 1);
+        } else {
+          setJudgingError(data?.message || 'ไม่สามารถย้ายหมวดหมู่ผลงานได้');
+        }
+      })
+      .catch(() => setJudgingError('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้'))
+      .finally(() => setReassignSaving(false));
+  };
+
   const handleCreateOrUpdateJudge = (e) => {
     e.preventDefault();
     setJudgingError('');
@@ -1023,6 +1091,7 @@ export default function App() {
       .catch(() => setJudgingError('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้'));
   };
 
+
   const handleToggleJudgeCategory = (judge, categoryCode) => {
     const currentCodes = (judge.assignedCategories || []).map(c => (typeof c === 'string' ? c : c?.code)).filter(Boolean);
     const nextCodes = currentCodes.includes(categoryCode)
@@ -1051,6 +1120,7 @@ export default function App() {
       })
       .catch(() => setJudgingError('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้'));
   };
+
 
   const handleSaveCategoryCriteriaTree = async (categoryCode, criteriaTree) => {
     setJudgingError('');
@@ -1174,6 +1244,7 @@ export default function App() {
       .catch(() => setJudgingError('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้'));
   };
 
+
   const activeDomains = useMemo(
     () =>
       mergeDynamicDomains(dynamicCategories, DOMAIN_CATALOG).map(domain => ({
@@ -1288,6 +1359,7 @@ export default function App() {
       .catch(() => setJudgingError('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้'));
   };
 
+
   const handleSaveDynamicCategory = (e) => {
     e.preventDefault();
     setJudgingError('');
@@ -1341,6 +1413,7 @@ export default function App() {
       })
       .catch(() => setJudgingError('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้'));
   };
+
 
   const handleSaveDynamicLevel = (e) => {
     e.preventDefault();
@@ -1398,6 +1471,7 @@ export default function App() {
       .catch(() => setJudgingError('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้'));
   };
 
+
   const handleUpdateDeadline = (e) => {
     e.preventDefault();
     setJudgingError('');
@@ -1428,6 +1502,7 @@ export default function App() {
       })
       .catch(() => setJudgingError('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้'));
   };
+
 
   const handlePublishRoundResults = (e) => {
     e.preventDefault();
@@ -1464,6 +1539,7 @@ export default function App() {
       .catch(() => setJudgingError('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้'));
   };
 
+
   const handleCreateNextYear = (e) => {
     e.preventDefault();
     setJudgingError('');
@@ -1498,14 +1574,15 @@ export default function App() {
       .catch(() => setJudgingError('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้'));
   };
 
+
   const prefillSubmissionFromUser = (prev, userObj) => {
     if (!userObj) return prev;
     const baseMembers = Array.isArray(prev.members) && prev.members.length > 0
       ? prev.members
-      : [{ fullName: '', role: 'หัวหน้าทีม', idCard: '' }];
+      : [{ fullName: '', role: 'หัวหน้าทีม', memberStatus: '', idCard: '' }];
     const firstMember = typeof baseMembers[0] === 'string'
-      ? { fullName: baseMembers[0], role: 'หัวหน้าทีม', idCard: '' }
-      : { ...baseMembers[0] };
+      ? { fullName: baseMembers[0], role: 'หัวหน้าทีม', memberStatus: '', idCard: '' }
+      : { memberStatus: '', ...baseMembers[0] };
     if (!firstMember.fullName && userObj.fullName) {
       firstMember.fullName = userObj.fullName;
     }
@@ -1567,7 +1644,7 @@ export default function App() {
       if (savedDraft) {
         const parsed = JSON.parse(savedDraft);
         if (parsed && typeof parsed === 'object') {
-          setSubForm(prev => ({ ...prev, ...parsed }));
+          setSubForm(normalizeDraftSubmission(parsed));
         }
       }
     } catch {}
@@ -5283,31 +5360,15 @@ export default function App() {
                             );
                           })()}
                         </div>
-                        <div className="form-grid-2 form-row-gap">
-                          <div className="form-group">
-                            <label htmlFor="submission-team" className="form-label">ชื่อทีม *</label>
-                            <input
-                              id="submission-team" type="text"
-                              className="form-input"
-                              placeholder="เช่น ทีมนวัตกรรม มจพ."
-                              value={subForm.teamName}
-                              onChange={e => setSubForm({...subForm, teamName: e.target.value})}
-                            />
-                          </div>
-                          <div className="form-group">
-                            <label htmlFor="submission-advisor" className="form-label">
-                              {subForm.educationLevel === 'below_higher'
-                                ? 'ชื่ออาจารย์ที่ปรึกษา *'
-                                : 'ชื่ออาจารย์ที่ปรึกษา / หน่วยงานรับรอง (ถ้ามี)'}
-                            </label>
-                            <input
-                              id="submission-advisor" type="text"
-                              className="form-input"
-                              placeholder="เช่น ผศ.ดร.สมชาย วิชาการ"
-                              value={subForm.advisorName}
-                              onChange={e => setSubForm({...subForm, advisorName: e.target.value})}
-                            />
-                          </div>
+                        <div className="form-group">
+                          <label htmlFor="submission-team" className="form-label">ชื่อทีม *</label>
+                          <input
+                            id="submission-team" type="text"
+                            className="form-input"
+                            placeholder="เช่น ทีมนวัตกรรม มจพ."
+                            value={subForm.teamName}
+                            onChange={e => setSubForm({...subForm, teamName: e.target.value})}
+                          />
                         </div>
                         <div className="form-group">
                           <label htmlFor="submission-affiliation" className="form-label">สังกัด (คณะ / โรงเรียน / สถาบัน / หน่วยงาน) *</label>
@@ -5320,14 +5381,267 @@ export default function App() {
                           />
                         </div>
                         <div className="form-group">
-                          <label htmlFor="submission-abstract" className="form-label">รายละเอียดผลงาน *</label>
+                          <label htmlFor="submission-abstract" className="form-label">สรุปผลงานโดยย่อ (3–5 บรรทัด) *</label>
                           <textarea
                             id="submission-abstract" rows={4}
                             className="form-input"
-                            placeholder="อธิบายหลักการทำงาน ความคิดสร้างสรรค์ และประโยชน์ของผลงาน..."
+                            placeholder="สรุปหลักการทำงาน ความคิดสร้างสรรค์ จุดเด่น และประโยชน์ของผลงานโดยสังเขป (ความยาว 3–5 บรรทัด ตรงตามแบบฟอร์มข้อเสนอโครงการ ส่วนที่ 2.4)"
                             value={subForm.abstractTh}
                             onChange={e => setSubForm({...subForm, abstractTh: e.target.value})}
                           />
+                        </div>
+
+                        <div className="dossier-section-box screening-section-box">
+                          <div style={{ marginBottom: '14px', paddingBottom: '10px', borderBottom: '1px solid var(--border-hairline)' }}>
+                            <strong style={{ color: 'var(--ink-primary)', fontSize: '0.96rem', display: 'block' }}>
+                              ข้อมูลคัดกรองผลงาน (ตรงตามแบบฟอร์ม .docx ส่วนที่ 2)
+                            </strong>
+                            <span style={{ fontSize: '0.8rem', color: 'var(--ink-muted)' }}>
+                              กรุณาเลือกข้อมูลให้ครบทั้ง 5 หัวข้อ เพื่อใช้คัดกรองความสอดคล้องและประกอบการพิจารณาของคณะกรรมการ
+                            </span>
+                          </div>
+
+                          {/* 1. สถานะการพัฒนาผลงาน (2.3) */}
+                          <div className="screening-group">
+                            <span className="form-label">1. สถานะการพัฒนาผลงาน (ส่วนที่ 2.3) *</span>
+                            <div className="screening-option-grid">
+                              {DEVELOPMENT_STATUS_OPTIONS.map((opt) => {
+                                const selected = subForm.developmentStatus === opt.value;
+                                return (
+                                  <label key={opt.value} className={`screening-option-card ${selected ? 'is-selected' : ''}`}>
+                                    <input
+                                      type="radio"
+                                      name="developmentStatus"
+                                      value={opt.value}
+                                      checked={selected}
+                                      className="screening-option-input"
+                                      onChange={() =>
+                                        setSubForm({
+                                          ...subForm,
+                                          developmentStatus: opt.value,
+                                          developmentNote: opt.value === 'EXTENDED' ? (subForm.developmentNote || '') : ''
+                                        })
+                                      }
+                                    />
+                                    <span>{opt.label}</span>
+                                  </label>
+                                );
+                              })}
+                            </div>
+                            {subForm.developmentStatus === 'EXTENDED' && (
+                              <div className="screening-conditional-field">
+                                <label htmlFor="submission-development-note" className="form-label">
+                                  ส่วนที่ปรับปรุง / พัฒนาเพิ่มเติมจากผลงานเดิม *
+                                </label>
+                                <textarea
+                                  id="submission-development-note"
+                                  rows={2}
+                                  className="form-input"
+                                  placeholder="ระบุความแตกต่างและส่วนที่พัฒนาต่อยอดเพิ่มเติมอย่างชัดเจน..."
+                                  value={subForm.developmentNote || ''}
+                                  onChange={e => setSubForm({ ...subForm, developmentNote: e.target.value })}
+                                />
+                              </div>
+                            )}
+                          </div>
+
+                          {/* 2. ประวัติการได้รับรางวัล (2.3) */}
+                          <div className="screening-group">
+                            <span className="form-label">2. ประวัติการได้รับรางวัลของผลงาน (ส่วนที่ 2.3) *</span>
+                            <div className="screening-option-grid">
+                              {PRIOR_AWARD_OPTIONS.map((opt) => {
+                                const selected = subForm.priorAwardStatus === opt.value;
+                                return (
+                                  <label key={opt.value} className={`screening-option-card ${selected ? 'is-selected' : ''}`}>
+                                    <input
+                                      type="radio"
+                                      name="priorAwardStatus"
+                                      value={opt.value}
+                                      checked={selected}
+                                      className="screening-option-input"
+                                      onChange={() =>
+                                        setSubForm({
+                                          ...subForm,
+                                          priorAwardStatus: opt.value,
+                                          priorAwardDetail: opt.value === 'AWARDED' ? (subForm.priorAwardDetail || '') : ''
+                                        })
+                                      }
+                                    />
+                                    <span>{opt.label}</span>
+                                  </label>
+                                );
+                              })}
+                            </div>
+                            {subForm.priorAwardStatus === 'AWARDED' && (
+                              <div className="screening-conditional-field">
+                                <label htmlFor="submission-prior-award-detail" className="form-label">
+                                  ชื่อรางวัล / หน่วยงานผู้จัด / ปี พ.ศ. *
+                                </label>
+                                <textarea
+                                  id="submission-prior-award-detail"
+                                  rows={2}
+                                  className="form-input"
+                                  placeholder="เช่น รางวัลรองชนะเลิศอันดับ 2 การประกวดนวัตกรรมระดับภาค ปี 2568"
+                                  value={subForm.priorAwardDetail || ''}
+                                  onChange={e => setSubForm({ ...subForm, priorAwardDetail: e.target.value })}
+                                />
+                                <p className="screening-hint-note">
+                                  หมายเหตุ: ผลงานที่ส่งประกวดต้องไม่เคยได้รับรางวัลชนะเลิศระดับชาติหรือนานาชาติที่มีข้อผูกพันห้ามนำมาเผยแพร่หรือประกวดซ้ำ
+                                </p>
+                              </div>
+                            )}
+                          </div>
+
+                          {/* 3. ระดับความพร้อมของชิ้นงานต้นแบบ (2.8) */}
+                          <div className="screening-group">
+                            <span className="form-label">3. ระดับความพร้อมของชิ้นงานต้นแบบ (ส่วนที่ 2.8) *</span>
+                            <div className="screening-option-grid is-single-col">
+                              {PROTOTYPE_STAGE_OPTIONS.map((opt) => {
+                                const selected = subForm.prototypeStage === opt.value;
+                                return (
+                                  <label key={opt.value} className={`screening-option-card ${selected ? 'is-selected' : ''}`}>
+                                    <input
+                                      type="radio"
+                                      name="prototypeStage"
+                                      value={opt.value}
+                                      checked={selected}
+                                      className="screening-option-input"
+                                      onChange={() => setSubForm({ ...subForm, prototypeStage: opt.value })}
+                                    />
+                                    <span>{opt.label}</span>
+                                  </label>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          {/* 4. กลุ่มเป้าหมายผู้ใช้ประโยชน์ (2.10) */}
+                          <div className="screening-group">
+                            <span className="form-label">4. กลุ่มเป้าหมายผู้ใช้ประโยชน์ (ส่วนที่ 2.10) * (เลือกได้มากกว่า 1 ข้อ)</span>
+                            <div className="screening-option-grid">
+                              {TARGET_USER_OPTIONS.map((opt) => {
+                                const currentTargets = Array.isArray(subForm.targetUsers) ? subForm.targetUsers : [];
+                                const selected = currentTargets.includes(opt.value);
+                                return (
+                                  <label key={opt.value} className={`screening-option-card ${selected ? 'is-selected' : ''}`}>
+                                    <input
+                                      type="checkbox"
+                                      value={opt.value}
+                                      checked={selected}
+                                      className="screening-option-input"
+                                      onChange={(e) => {
+                                        const nextTargets = e.target.checked
+                                          ? Array.from(new Set([...currentTargets, opt.value]))
+                                          : currentTargets.filter((v) => v !== opt.value);
+                                        setSubForm({
+                                          ...subForm,
+                                          targetUsers: nextTargets,
+                                          targetUsersOther: nextTargets.includes('EDUCATION_OTHER')
+                                            ? (subForm.targetUsersOther || '')
+                                            : ''
+                                        });
+                                      }}
+                                    />
+                                    <span>{opt.label}</span>
+                                  </label>
+                                );
+                              })}
+                            </div>
+                            {Array.isArray(subForm.targetUsers) && subForm.targetUsers.includes('EDUCATION_OTHER') && (
+                              <div className="screening-conditional-field">
+                                <label htmlFor="submission-target-users-other" className="form-label">
+                                  ระบุกลุ่มเป้าหมายเพิ่มเติม (การศึกษา / อื่นๆ)
+                                </label>
+                                <input
+                                  id="submission-target-users-other"
+                                  type="text"
+                                  className="form-input"
+                                  placeholder="เช่น สถาบันการศึกษา โรงเรียนอาชีวศึกษา หรือกลุ่มผู้ใช้เฉพาะทาง"
+                                  value={subForm.targetUsersOther || ''}
+                                  onChange={e => setSubForm({ ...subForm, targetUsersOther: e.target.value })}
+                                />
+                              </div>
+                            )}
+                          </div>
+
+                          {/* 5. สถานภาพทรัพย์สินทางปัญญา (2.13) */}
+                          <div className="screening-group">
+                            <span className="form-label">5. สถานภาพทรัพย์สินทางปัญญา (ส่วนที่ 2.13) *</span>
+                            <div className="screening-option-grid">
+                              {IP_STATUS_OPTIONS.map((opt) => {
+                                const selected = subForm.ipStatus === opt.value;
+                                return (
+                                  <label key={opt.value} className={`screening-option-card ${selected ? 'is-selected' : ''}`}>
+                                    <input
+                                      type="radio"
+                                      name="ipStatus"
+                                      value={opt.value}
+                                      checked={selected}
+                                      className="screening-option-input"
+                                      onChange={() => {
+                                        const keepFiling = opt.value === 'PENDING' || opt.value === 'REGISTERED';
+                                        setSubForm({
+                                          ...subForm,
+                                          ipStatus: opt.value,
+                                          ipType: keepFiling ? (subForm.ipType || '') : '',
+                                          ipApplicationNo: keepFiling ? (subForm.ipApplicationNo || '') : '',
+                                          ipFilingDate: keepFiling ? (subForm.ipFilingDate || '') : ''
+                                        });
+                                      }}
+                                    />
+                                    <span>{opt.label}</span>
+                                  </label>
+                                );
+                              })}
+                            </div>
+                            {(subForm.ipStatus === 'PENDING' || subForm.ipStatus === 'REGISTERED') && (
+                              <div className="screening-conditional-field">
+                                <span className="form-label">ประเภททรัพย์สินทางปัญญา *</span>
+                                <div className="screening-option-grid" style={{ marginBottom: '12px' }}>
+                                  {IP_TYPE_OPTIONS.map((opt) => {
+                                    const selected = subForm.ipType === opt.value;
+                                    return (
+                                      <label key={opt.value} className={`screening-option-card ${selected ? 'is-selected' : ''}`}>
+                                        <input
+                                          type="radio"
+                                          name="ipType"
+                                          value={opt.value}
+                                          checked={selected}
+                                          className="screening-option-input"
+                                          onChange={() => setSubForm({ ...subForm, ipType: opt.value })}
+                                        />
+                                        <span>{opt.label}</span>
+                                      </label>
+                                    );
+                                  })}
+                                </div>
+                                <div className="form-grid-2 form-row-gap">
+                                  <div className="form-group">
+                                    <label htmlFor="submission-ip-app-no" className="form-label">เลขที่คำขอ / ทะเบียน (ถ้ามี)</label>
+                                    <input
+                                      id="submission-ip-app-no"
+                                      type="text"
+                                      className="form-input"
+                                      placeholder="เช่น 2401001234"
+                                      value={subForm.ipApplicationNo || ''}
+                                      onChange={e => setSubForm({ ...subForm, ipApplicationNo: e.target.value })}
+                                    />
+                                  </div>
+                                  <div className="form-group">
+                                    <label htmlFor="submission-ip-filing-date" className="form-label">วันที่ยื่น / ออกให้ (ถ้ามี)</label>
+                                    <input
+                                      id="submission-ip-filing-date"
+                                      type="text"
+                                      className="form-input"
+                                      placeholder="เช่น 15 ม.ค. 2569"
+                                      value={subForm.ipFilingDate || ''}
+                                      onChange={e => setSubForm({ ...subForm, ipFilingDate: e.target.value })}
+                                    />
+                                  </div>
+                                </div>
+                              </div>
+                            )}
+                          </div>
                         </div>
                         <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '18px' }}>
                           <button
@@ -5350,54 +5664,71 @@ export default function App() {
                       </div>
                     )}
 
-                    {/* STEP 2: สมาชิกทีม & ผู้ประสานงานหลัก-รอง */}
+                    {/* STEP 2: สมาชิกทีม อาจารย์ที่ปรึกษา และผู้ประสานงาน */}
                     {submissionStep === 2 && (
                       <div>
                         <div className="dossier-section-box" style={{ marginBottom: '20px' }}>
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', paddingBottom: '12px', borderBottom: '1px solid var(--border-hairline)', flexWrap: 'wrap', gap: '10px' }}>
                             <div>
                               <strong style={{ color: 'var(--ink-primary)', fontSize: '0.96rem', display: 'block' }}>สมาชิกทีม *</strong>
-                              <span style={{ fontSize: '0.8rem', color: 'var(--ink-muted)' }}>ระบุรายชื่อหัวหน้าทีมและสมาชิกผู้ร่วมพัฒนาผลงาน</span>
+                              <span style={{ fontSize: '0.8rem', color: 'var(--ink-muted)' }}>
+                                สูงสุด {MAX_TEAM_MEMBERS} คน (ส่งเดี่ยวหรือทีม 3–5 คน)
+                              </span>
                             </div>
                             <button
                               type="button"
+                              disabled={(Array.isArray(subForm.members) ? subForm.members.length : 0) >= MAX_TEAM_MEMBERS}
                               onClick={() => {
                                 const current = Array.isArray(subForm.members) ? subForm.members : [];
+                                if (current.length >= MAX_TEAM_MEMBERS) return;
                                 setSubForm({
                                   ...subForm,
-                                  members: [...current, { fullName: '', role: 'สมาชิก', idCard: '' }]
+                                  members: [...current, { fullName: '', role: 'สมาชิก', memberStatus: '', idCard: '' }]
                                 });
                               }}
                               className="btn-outline-editorial"
                               style={{ padding: '7px 14px', fontSize: '0.82rem', minHeight: '44px' }}
                             >
                               <Plus className="w-3.5 h-3.5" />
-                              <span>เพิ่มสมาชิกทีม</span>
+                              <span>
+                                เพิ่มสมาชิกทีม ({Array.isArray(subForm.members) ? subForm.members.length : 1}/{MAX_TEAM_MEMBERS})
+                              </span>
                             </button>
                           </div>
 
                           {(() => {
                             const membersList = Array.isArray(subForm.members) && subForm.members.length > 0
                               ? subForm.members
-                              : [{ fullName: '', role: 'หัวหน้าทีม', idCard: '' }];
+                              : [{ fullName: '', role: 'หัวหน้าทีม', memberStatus: '', idCard: '' }];
                             const isSingleMember = membersList.length <= 1;
+                            const namedMembersCount = membersList.filter((m) =>
+                              String(typeof m === 'string' ? m : m?.fullName || '').trim()
+                            ).length;
+                            const showTwoMemberWarning = membersList.length === 2 || namedMembersCount === 2;
                             return (
                               <>
                                 <div className={`member-column-headers${isSingleMember ? ' is-single-member' : ''}`} aria-hidden="true">
                                   <span>ลำดับ</span>
-                                  <span>ชื่อ-นามสกุล *</span>
-                                  <span>เลขบัตรประชาชน / พาสปอร์ต</span>
+                                  <span>ชื่อ-สกุล *</span>
                                   <span>บทบาทในทีม</span>
+                                  <span>สถานภาพ *</span>
                                   {!isSingleMember && <span />}
                                 </div>
 
                                 {membersList.map((member, idx) => {
-                                  const mObj = typeof member === 'string' ? { fullName: member, role: idx === 0 ? 'หัวหน้าทีม' : 'สมาชิก', idCard: '' } : member;
+                                  const mObj = typeof member === 'string'
+                                    ? { fullName: member, role: idx === 0 ? 'หัวหน้าทีม' : 'สมาชิก', memberStatus: '', idCard: '' }
+                                    : { memberStatus: '', ...member };
+                                  const roleOptions = [
+                                    { value: 'หัวหน้าทีม', label: 'หัวหน้าทีม' },
+                                    { value: 'สมาชิก', label: 'สมาชิก' },
+                                    ...(mObj.role === 'ที่ปรึกษา' ? [{ value: 'ที่ปรึกษา', label: 'ที่ปรึกษา (ข้อมูลเดิม)' }] : []),
+                                  ];
                                   return (
                                     <div key={idx} className={`member-input-row${isSingleMember ? ' is-single-member' : ''}`}>
                                       <span className="member-index-badge">{idx + 1}.</span>
                                       <div className="member-field-cell">
-                                        <span className="member-mobile-label">ชื่อ-นามสกุล *</span>
+                                        <span className="member-mobile-label">ชื่อ-สกุล *</span>
                                         <input
                                           type="text"
                                           aria-label={`ชื่อสมาชิกคนที่ ${idx + 1}`}
@@ -5407,22 +5738,6 @@ export default function App() {
                                           onChange={e => {
                                             const next = [...(Array.isArray(subForm.members) ? subForm.members : [])];
                                             next[idx] = { ...mObj, fullName: e.target.value };
-                                            setSubForm({ ...subForm, members: next });
-                                          }}
-                                        />
-                                      </div>
-                                      <div className="member-field-cell">
-                                        <span className="member-mobile-label">เลขบัตรประชาชน / พาสปอร์ต</span>
-                                        <input
-                                          type="text"
-                                          aria-label={`เลขบัตรประชาชนหรือพาสปอร์ตสมาชิกคนที่ ${idx + 1}`}
-                                          className="form-input"
-                                          style={{ fontFamily: 'var(--font-mono)' }}
-                                          placeholder="1-1001-00000-00-1"
-                                          value={mObj.idCard}
-                                          onChange={e => {
-                                            const next = [...(Array.isArray(subForm.members) ? subForm.members : [])];
-                                            next[idx] = { ...mObj, idCard: formatCitizenIdInput(e.target.value) };
                                             setSubForm({ ...subForm, members: next });
                                           }}
                                         />
@@ -5438,11 +5753,22 @@ export default function App() {
                                             next[idx] = { ...mObj, role: val };
                                             setSubForm({ ...subForm, members: next });
                                           }}
-                                          options={[
-                                            { value: 'หัวหน้าทีม', label: 'หัวหน้าทีม' },
-                                            { value: 'สมาชิก', label: 'สมาชิก' },
-                                            { value: 'ที่ปรึกษา', label: 'ที่ปรึกษา' },
-                                          ]}
+                                          options={roleOptions}
+                                        />
+                                      </div>
+                                      <div className="member-field-cell">
+                                        <span className="member-mobile-label">สถานภาพ *</span>
+                                        <EditorialSelect
+                                          size="compact"
+                                          ariaLabel={`สถานภาพสมาชิกคนที่ ${idx + 1}`}
+                                          placeholder="เลือกสถานภาพ..."
+                                          value={mObj.memberStatus || ''}
+                                          onChange={val => {
+                                            const next = [...(Array.isArray(subForm.members) ? subForm.members : [])];
+                                            next[idx] = { ...mObj, memberStatus: val };
+                                            setSubForm({ ...subForm, members: next });
+                                          }}
+                                          options={MEMBER_STATUS_OPTIONS}
                                         />
                                       </div>
                                       {!isSingleMember && (
@@ -5461,12 +5787,91 @@ export default function App() {
                                     </div>
                                   );
                                 })}
+
+                                {showTwoMemberWarning && (
+                                  <div className="team-size-warning-banner" role="status">
+                                    <TriangleAlert className="w-4 h-4 shrink-0" style={{ marginTop: '2px' }} />
+                                    <span>
+                                      หมายเหตุ: กติการะบุส่งผลงานแบบเดี่ยวหรือทีม 3–5 คน ระบบยังคงอนุญาตให้ส่งข้อมูลได้ แต่เจ้าหน้าที่จะตรวจสอบเงื่อนไขจำนวนสมาชิกในรอบคัดกรอง
+                                    </span>
+                                  </div>
+                                )}
                               </>
                             );
                           })()}
-                          <p className="pdpa-notice-text">
-                            ข้อมูลเลขบัตรประชาชน/พาสปอร์ต ใช้เพื่อการยืนยันตัวตนในการมอบรางวัลและออกเกียรติบัตรตาม พ.ร.บ. คุ้มครองข้อมูลส่วนบุคคล (PDPA) เท่านั้น และจะถูกปกปิดในหน้าสถานะสาธารณะ
-                          </p>
+                        </div>
+
+                        {/* อาจารย์ที่ปรึกษา */}
+                        <div className="dossier-section-box" style={{ marginBottom: '16px' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', paddingBottom: '12px', borderBottom: '1px solid var(--border-hairline)', flexWrap: 'wrap', gap: '8px' }}>
+                            <div>
+                              <strong style={{ color: 'var(--ink-primary)', fontSize: '0.96rem', display: 'block' }}>
+                                อาจารย์ที่ปรึกษา{' '}
+                                <span style={{ color: subForm.educationLevel === 'below_higher' ? 'var(--kmutnb-vermilion)' : 'var(--ink-muted)', fontWeight: 600, fontSize: '0.84rem' }}>
+                                  {subForm.educationLevel === 'below_higher'
+                                    ? '(บังคับสำหรับประเภทต่ำกว่าอุดมศึกษา)'
+                                    : '(ถ้ามี)'}
+                                </span>
+                              </strong>
+                              <span style={{ fontSize: '0.8rem', color: 'var(--ink-muted)' }}>
+                                ใช้สำหรับการประสานงานและรับรองผลงาน (ข้อมูลเบอร์โทรและอีเมลจะถูกปกปิดในหน้าสถานะสาธารณะตาม PDPA)
+                              </span>
+                            </div>
+                          </div>
+                          <div className="form-grid-2 form-row-gap">
+                            <div className="form-group">
+                              <label htmlFor="submission-advisor-name" className="form-label">
+                                ชื่อ-สกุล {subForm.educationLevel === 'below_higher' ? '*' : ''}
+                              </label>
+                              <input
+                                id="submission-advisor-name"
+                                type="text"
+                                className="form-input"
+                                placeholder="เช่น ผศ.ดร.สมชาย วิชาการ"
+                                value={subForm.advisorName || ''}
+                                onChange={e => setSubForm({ ...subForm, advisorName: e.target.value })}
+                              />
+                            </div>
+                            <div className="form-group">
+                              <label htmlFor="submission-advisor-affiliation" className="form-label">
+                                สังกัด (คณะ / สถานศึกษา) {subForm.educationLevel === 'below_higher' ? '*' : ''}
+                              </label>
+                              <input
+                                id="submission-advisor-affiliation"
+                                type="text"
+                                className="form-input"
+                                placeholder="เช่น โรงเรียนเตรียมวิศวกรรมศาสตร์ ไทย-เยอรมัน"
+                                value={subForm.advisorAffiliation || ''}
+                                onChange={e => setSubForm({ ...subForm, advisorAffiliation: e.target.value })}
+                              />
+                            </div>
+                            <div className="form-group">
+                              <label htmlFor="submission-advisor-phone" className="form-label">
+                                หมายเลขโทรศัพท์มือถือ {subForm.educationLevel === 'below_higher' ? '*' : ''}
+                              </label>
+                              <input
+                                id="submission-advisor-phone"
+                                type="tel"
+                                className="form-input"
+                                placeholder="081-234-5678"
+                                value={subForm.advisorPhone || ''}
+                                onChange={e => setSubForm({ ...subForm, advisorPhone: e.target.value })}
+                              />
+                            </div>
+                            <div className="form-group">
+                              <label htmlFor="submission-advisor-email" className="form-label">
+                                อีเมล {subForm.educationLevel === 'below_higher' ? '*' : ''}
+                              </label>
+                              <input
+                                id="submission-advisor-email"
+                                type="email"
+                                className="form-input"
+                                placeholder="advisor@school.ac.th"
+                                value={subForm.advisorEmail || ''}
+                                onChange={e => setSubForm({ ...subForm, advisorEmail: e.target.value })}
+                              />
+                            </div>
+                          </div>
                         </div>
 
                         {/* ผู้ประสานงานหลัก */}
@@ -5487,7 +5892,7 @@ export default function App() {
                                   primaryCoordinator: {
                                     ...subForm.primaryCoordinator,
                                     name: firstMember.fullName || user?.fullName || '',
-                                    idCard: firstMember.idCard || '',
+                                    idCard: subForm.primaryCoordinator?.idCard || firstMember.idCard || '',
                                     phone: subForm.primaryCoordinator?.phone || user?.phone || '',
                                     email: subForm.primaryCoordinator?.email || user?.email || ''
                                   }
@@ -5499,36 +5904,19 @@ export default function App() {
                               ใช้ข้อมูลเดียวกับหัวหน้าทีม
                             </button>
                           </div>
-                          <div className="form-grid-weighted form-row-gap">
-                            <div className="form-group">
-                              <label htmlFor="primary-coord-name" className="form-label">ชื่อ-นามสกุล *</label>
-                              <input
-                                id="primary-coord-name"
-                                type="text"
-                                className="form-input"
-                                placeholder="เช่น ผศ.ดร.สมชาย วิชาการ"
-                                value={subForm.primaryCoordinator?.name || ''}
-                                onChange={e => setSubForm({
-                                  ...subForm,
-                                  primaryCoordinator: { ...(subForm.primaryCoordinator || {}), name: e.target.value }
-                                })}
-                              />
-                            </div>
-                            <div className="form-group">
-                              <label htmlFor="primary-coord-id" className="form-label">เลขบัตรประชาชน / พาสปอร์ต</label>
-                              <input
-                                id="primary-coord-id"
-                                type="text"
-                                className="form-input"
-                                style={{ fontFamily: 'var(--font-mono)' }}
-                                placeholder="1-1001-00000-00-1"
-                                value={subForm.primaryCoordinator?.idCard || ''}
-                                onChange={e => setSubForm({
-                                  ...subForm,
-                                  primaryCoordinator: { ...(subForm.primaryCoordinator || {}), idCard: formatCitizenIdInput(e.target.value) }
-                                })}
-                              />
-                            </div>
+                          <div className="form-group">
+                            <label htmlFor="primary-coord-name" className="form-label">ชื่อ-นามสกุล *</label>
+                            <input
+                              id="primary-coord-name"
+                              type="text"
+                              className="form-input"
+                              placeholder="เช่น ผศ.ดร.สมชาย วิชาการ"
+                              value={subForm.primaryCoordinator?.name || ''}
+                              onChange={e => setSubForm({
+                                ...subForm,
+                                primaryCoordinator: { ...(subForm.primaryCoordinator || {}), name: e.target.value }
+                              })}
+                            />
                           </div>
                           <div className="form-grid-weighted">
                             <div className="form-group">
@@ -5602,36 +5990,19 @@ export default function App() {
                                   </button>
                                 )}
                               </div>
-                              <div className="form-grid-weighted form-row-gap">
-                                <div className="form-group">
-                                  <label htmlFor="secondary-coord-name" className="form-label">ชื่อ-นามสกุล</label>
-                                  <input
-                                    id="secondary-coord-name"
-                                    type="text"
-                                    className="form-input"
-                                    placeholder="ชื่อ-นามสกุล ผู้ประสานงานรอง"
-                                    value={sec.name || ''}
-                                    onChange={e => setSubForm({
-                                      ...subForm,
-                                      secondaryCoordinator: { ...sec, name: e.target.value }
-                                    })}
-                                  />
-                                </div>
-                                <div className="form-group">
-                                  <label htmlFor="secondary-coord-id" className="form-label">เลขบัตรประชาชน / พาสปอร์ต</label>
-                                  <input
-                                    id="secondary-coord-id"
-                                    type="text"
-                                    className="form-input"
-                                    style={{ fontFamily: 'var(--font-mono)' }}
-                                    placeholder="1-1001-00000-00-2"
-                                    value={sec.idCard || ''}
-                                    onChange={e => setSubForm({
-                                      ...subForm,
-                                      secondaryCoordinator: { ...sec, idCard: formatCitizenIdInput(e.target.value) }
-                                    })}
-                                  />
-                                </div>
+                              <div className="form-group">
+                                <label htmlFor="secondary-coord-name" className="form-label">ชื่อ-นามสกุล</label>
+                                <input
+                                  id="secondary-coord-name"
+                                  type="text"
+                                  className="form-input"
+                                  placeholder="ชื่อ-นามสกุล ผู้ประสานงานรอง"
+                                  value={sec.name || ''}
+                                  onChange={e => setSubForm({
+                                    ...subForm,
+                                    secondaryCoordinator: { ...sec, name: e.target.value }
+                                  })}
+                                />
                               </div>
                               <div className="form-grid-weighted">
                                 <div className="form-group">
@@ -5801,31 +6172,79 @@ export default function App() {
                           </>
                         )}
 
-                        {/* Mandatory Prototype Confirmation Checkbox Card */}
-                        {selectedTierRequiresPrototype && (
-                          <div className={`prototype-confirm-card ${subForm.hasPrototypeConfirmed ? 'is-checked' : ''}`}>
-                            <label htmlFor="submission-prototype-confirmed" className="prototype-confirm-label">
+                        {/* 3-Point Declarations Card (ตามส่วนที่ 3 ของแบบฟอร์ม .docx) */}
+                        <div className="dossier-section-box declarations-box">
+                          <div style={{ paddingBottom: '8px', borderBottom: '1px solid var(--border-hairline)' }}>
+                            <strong style={{ color: 'var(--ink-primary)', fontSize: '0.95rem', display: 'block' }}>
+                              คำรับรองและข้อตกลงการส่งผลงาน (3 ข้อ) *
+                            </strong>
+                            <span style={{ fontSize: '0.78rem', color: 'var(--ink-muted)' }}>
+                              จำเป็นต้องติ๊กยืนยันครบทุกข้อเมื่อกดส่งผลงานฉบับสมบูรณ์ (สามารถกดบันทึกแบบร่างไว้ก่อนได้โดยยังไม่ติ๊ก)
+                            </span>
+                          </div>
+
+                          {selectedTierRequiresPrototype && (
+                            <div className={`prototype-confirm-card ${subForm.hasPrototypeConfirmed ? 'is-checked' : ''}`}>
+                              <label htmlFor="submission-prototype-confirmed" className="prototype-confirm-label">
+                                <input
+                                  id="submission-prototype-confirmed"
+                                  type="checkbox"
+                                  className="prototype-confirm-checkbox"
+                                  checked={Boolean(subForm.hasPrototypeConfirmed)}
+                                  onChange={(e) => {
+                                    if (subError) setSubError('');
+                                    setSubForm({ ...subForm, hasPrototypeConfirmed: e.target.checked });
+                                  }}
+                                />
+                                <span>
+                                  <strong>
+                                    1. ข้าพเจ้ายืนยันว่าผลงานที่ส่งเข้าประกวดมีชิ้นงานต้นแบบ (Prototype) ขั้นต่ำที่สามารถสาธิตการทำงานหรือผลการทดสอบได้จริง ไม่ใช่เพียงแนวคิด (Idea) *
+                                  </strong>
+                                </span>
+                              </label>
+                            </div>
+                          )}
+
+                          <div className={`prototype-confirm-card ${subForm.ipOriginalityConfirmed ? 'is-checked' : ''}`}>
+                            <label htmlFor="submission-ip-originality-confirmed" className="prototype-confirm-label">
                               <input
-                                id="submission-prototype-confirmed"
+                                id="submission-ip-originality-confirmed"
                                 type="checkbox"
                                 className="prototype-confirm-checkbox"
-                                checked={Boolean(subForm.hasPrototypeConfirmed)}
+                                checked={Boolean(subForm.ipOriginalityConfirmed)}
                                 onChange={(e) => {
                                   if (subError) setSubError('');
-                                  setSubForm({ ...subForm, hasPrototypeConfirmed: e.target.checked });
+                                  setSubForm({ ...subForm, ipOriginalityConfirmed: e.target.checked });
                                 }}
                               />
                               <span>
                                 <strong>
-                                  ข้าพเจ้ายืนยันว่าผลงานที่ส่งเข้าประกวดมีชิ้นงานต้นแบบ (Prototype) ขั้นต่ำที่สามารถสาธิตการทำงานหรือผลการทดสอบได้จริง ไม่ใช่เพียงแนวคิด (Idea) *
+                                  {selectedTierRequiresPrototype ? '2.' : '1.'} ข้าพเจ้ารับรองว่าผลงานเป็นผลงานที่พัฒนาขึ้นเอง ไม่ละเมิดทรัพย์สินทางปัญญาของผู้อื่น ไม่เคยได้รับรางวัลชนะเลิศระดับชาติหรือนานาชาติที่มีข้อผูกพันห้ามเผยแพร่ และยินยอมให้คณะกรรมการตัดสิทธิ์/เรียกคืนรางวัลภายใน 1 ปี หากตรวจพบการลอกเลียนแบบ *
                                 </strong>
-                                <span className="prototype-confirm-meta">
-                                  จำเป็นต้องติ๊กยืนยันเมื่อกดส่งผลงานฉบับสมบูรณ์ (สามารถกดบันทึกแบบร่างไว้ก่อนได้โดยยังไม่ติ๊ก)
-                                </span>
                               </span>
                             </label>
                           </div>
-                        )}
+
+                          <div className={`prototype-confirm-card ${subForm.publicationConsentConfirmed ? 'is-checked' : ''}`}>
+                            <label htmlFor="submission-publication-consent-confirmed" className="prototype-confirm-label">
+                              <input
+                                id="submission-publication-consent-confirmed"
+                                type="checkbox"
+                                className="prototype-confirm-checkbox"
+                                checked={Boolean(subForm.publicationConsentConfirmed)}
+                                onChange={(e) => {
+                                  if (subError) setSubError('');
+                                  setSubForm({ ...subForm, publicationConsentConfirmed: e.target.checked });
+                                }}
+                              />
+                              <span>
+                                <strong>
+                                  {selectedTierRequiresPrototype ? '3.' : '2.'} ข้าพเจ้ายินยอมให้มหาวิทยาลัยเทคโนโลยีพระจอมเกล้าพระนครเหนือ (มจพ.) เผยแพร่บทคัดย่อ ภาพถ่าย วิดีโอ และข้อมูลผลงาน เพื่อประโยชน์ทางวิชาการและการประชาสัมพันธ์โครงการ *
+                                </strong>
+                              </span>
+                            </label>
+                          </div>
+                        </div>
 
                         <div style={{ marginBottom: '12px' }}>
                           <button
@@ -5989,12 +6408,35 @@ export default function App() {
                     </div>
                   )}
                   <div className="dossier-field" style={{ gridColumn: '1 / -1' }}>
-                    <span className="dossier-label">รายละเอียดผลงาน</span>
+                    <span className="dossier-label">สรุปผลงานโดยย่อ</span>
                     <p style={{ fontSize: '0.86rem', color: 'var(--ink-secondary)', marginTop: '4px', lineHeight: 1.65 }}>
                       {statusResult.abstractTh}
                     </p>
                   </div>
                 </div>
+
+                {(() => {
+                  const statusBadges = getScreeningSummaryBadges(statusResult);
+                  if (statusBadges.length === 0) return null;
+                  return (
+                    <div className="dossier-section-box" style={{ marginBottom: '14px' }}>
+                      <strong style={{ color: 'var(--ink-primary)', fontSize: '0.9rem', display: 'block', marginBottom: '6px' }}>
+                        สรุปข้อมูลคัดกรองผลงาน
+                      </strong>
+                      <div className="screening-chips-row" style={{ marginTop: 0 }}>
+                        {statusBadges.map((b, i) => (
+                          <span
+                            key={i}
+                            className={`screening-chip is-${b.tone || 'neutral'}`}
+                            title={b.detail || b.label}
+                          >
+                            {b.label}{b.detail && b.tone === 'warning' ? `: ${b.detail}` : ''}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 {/* สมาชิกทีม */}
                 <div className="dossier-section-box" style={{ marginBottom: '14px' }}>
@@ -6004,6 +6446,11 @@ export default function App() {
                       <div key={idx} style={{ fontSize: '0.84rem', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', padding: '8px 10px', borderRadius: '8px', background: 'var(--bg-surface)', border: '1px solid var(--border-hairline)' }}>
                         <span>
                           <strong>{idx + 1}. ชื่อ:</strong> {m.fullName} {m.role ? `(${m.role})` : ''}
+                          {m.memberStatus && MEMBER_STATUS_LABELS_TH[m.memberStatus] && (
+                            <span className="member-status-pill">
+                              {MEMBER_STATUS_LABELS_TH[m.memberStatus]}
+                            </span>
+                          )}
                         </span>
                         {m.idCard && (
                           <span style={{ fontFamily: 'var(--font-mono)', color: 'var(--ink-muted)' }}>
@@ -6014,6 +6461,30 @@ export default function App() {
                     ))}
                   </div>
                 </div>
+
+                {/* อาจารย์ที่ปรึกษา (เมื่อมีข้อมูล) */}
+                {(statusResult.advisor?.name ||
+                  statusResult.advisorName ||
+                  statusResult.advisor?.affiliation ||
+                  statusResult.advisorAffiliation) && (
+                  <div className="dossier-section-box" style={{ marginBottom: '14px' }}>
+                    <strong style={{ color: 'var(--ink-primary)', fontSize: '0.88rem', display: 'block', marginBottom: '6px' }}>
+                      อาจารย์ที่ปรึกษา
+                    </strong>
+                    <div style={{ fontSize: '0.84rem', lineHeight: 1.7, color: 'var(--ink-secondary)' }}>
+                      <div><strong>ชื่อ:</strong> {statusResult.advisor?.name || statusResult.advisorName || '-'}</div>
+                      {(statusResult.advisor?.affiliation || statusResult.advisorAffiliation) && (
+                        <div><strong>สังกัด:</strong> {statusResult.advisor?.affiliation || statusResult.advisorAffiliation}</div>
+                      )}
+                      {(statusResult.advisor?.phone || statusResult.advisorPhone) && (
+                        <div><strong>โทร:</strong> {statusResult.advisor?.phone || statusResult.advisorPhone}</div>
+                      )}
+                      {(statusResult.advisor?.email || statusResult.advisorEmail) && (
+                        <div><strong>อีเมล:</strong> {statusResult.advisor?.email || statusResult.advisorEmail}</div>
+                      )}
+                    </div>
+                  </div>
+                )}
 
                 {/* ผู้ประสานงานหลัก & ผู้ประสานงานรอง */}
                 <div className="responsive-two-col-grid" style={{ gap: '12px', marginBottom: '14px' }}>
@@ -7114,6 +7585,19 @@ export default function App() {
                       const activeSummaryRound = ['ROUND_1', 'ROUND_2', 'ROUND_3'].includes(judgeRoundFilter) ? judgeRoundFilter : 'ROUND_1';
                       const rawStats = sub.roundSummaries?.[activeSummaryRound] || sub.evaluationSummary?.[activeSummaryRound] || { count: 0, avgScore: null };
                       const roundAvg = rawStats.avgScore ?? rawStats.averageWeightedTotal ?? null;
+                      const screeningBadges = getScreeningSummaryBadges(sub);
+                      const isAbstractExpanded = Boolean(expandedAbstractIds[sub.id]);
+                      const advName = String(sub.advisor?.name ?? sub.advisorName ?? '').trim();
+                      const advAffiliation = String(sub.advisor?.affiliation ?? sub.advisorAffiliation ?? '').trim();
+                      const advPhone = String(sub.advisor?.phone ?? sub.advisorPhone ?? '').trim();
+                      const advEmail = String(sub.advisor?.email ?? sub.advisorEmail ?? '').trim();
+                      const hasAnyAdvisor = Boolean(advName || advAffiliation || advPhone || advEmail);
+                      const isBelowHigherMissingAdvisor =
+                        sub.educationLevel === 'below_higher' &&
+                        !(advName && advAffiliation && advPhone && advEmail);
+                      const isReassignOpen = reassignOpenId === sub.id;
+                      const confirmForSub =
+                        reassignConfirmState?.submissionId === sub.id ? reassignConfirmState : null;
                       return (
                         <div
                           key={sub.id}
@@ -7141,6 +7625,71 @@ export default function App() {
                               <div style={{ fontSize: '0.82rem', color: 'var(--ink-secondary)', marginTop: '3px' }}>
                                 ทีม {sub.teamName}{sub.affiliation ? ` • ${sub.affiliation}` : ''}
                               </div>
+
+                              {sub.abstractTh && (
+                                <div className="queue-abstract-box">
+                                  <div className={`queue-abstract-text ${isAbstractExpanded ? '' : 'is-clamped'}`}>
+                                    {sub.abstractTh}
+                                  </div>
+                                  {sub.abstractTh.length > 110 && (
+                                    <button
+                                      type="button"
+                                      className="queue-abstract-toggle"
+                                      onClick={() =>
+                                        setExpandedAbstractIds(prev => ({
+                                          ...prev,
+                                          [sub.id]: !prev[sub.id]
+                                        }))
+                                      }
+                                    >
+                                      {isAbstractExpanded ? 'ย่อ' : 'ดูเพิ่มเติม'}
+                                    </button>
+                                  )}
+                                </div>
+                              )}
+
+                              {screeningBadges.length > 0 && (
+                                <div className="screening-chips-row">
+                                  {screeningBadges.map((b, idx) => (
+                                    <span
+                                      key={idx}
+                                      className={`screening-chip is-${b.tone || 'neutral'}`}
+                                      title={b.detail || b.label}
+                                    >
+                                      {b.label}
+                                      {b.detail && (b.tone === 'warning' || b.label.includes('ต่อยอด'))
+                                        ? `: ${b.detail}`
+                                        : ''}
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+
+                              <div className="queue-contact-strip">
+                                <div>
+                                  <strong>ผู้ประสานงานหลัก:</strong> {sub.primaryCoordinator?.name || '-'}{' '}
+                                  • <strong>โทร:</strong> {sub.primaryCoordinator?.phone || '-'}{' '}
+                                  • <strong>อีเมล:</strong> {sub.primaryCoordinator?.email || '-'}
+                                </div>
+                                {(hasAnyAdvisor || isBelowHigherMissingAdvisor) && (
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                                    {hasAnyAdvisor && (
+                                      <span>
+                                        <strong>อาจารย์ที่ปรึกษา:</strong> {advName || '-'}
+                                        {advAffiliation ? ` (${advAffiliation})` : ''}
+                                        {advPhone ? ` • โทร: ${advPhone}` : ''}
+                                        {advEmail ? ` • อีเมล: ${advEmail}` : ''}
+                                      </span>
+                                    )}
+                                    {isBelowHigherMissingAdvisor && (
+                                      <span className="screening-chip is-danger">
+                                        ขาดข้อมูลอาจารย์ที่ปรึกษาครบถ้วน
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+
                               <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', marginTop: '8px', fontSize: '0.8rem' }}>
                                 {sub.artifacts?.proposalPdfUrl && (
                                   <a href={getAssetUrl(sub.artifacts.proposalPdfUrl)} target="_blank" rel="noreferrer" style={{ color: 'var(--kmutnb-vermilion)', fontWeight: 600 }}>
@@ -7211,6 +7760,23 @@ export default function App() {
                                       type="button"
                                       className="btn-outline-editorial"
                                       style={{ padding: '6px 10px', fontSize: '0.76rem', minHeight: '44px' }}
+                                      onClick={() => {
+                                        if (isReassignOpen) {
+                                          setReassignOpenId('');
+                                          setReassignConfirmState(null);
+                                        } else {
+                                          setReassignOpenId(sub.id);
+                                          setReassignTargetCategory(sub.category || '');
+                                          setReassignConfirmState(null);
+                                        }
+                                      }}
+                                    >
+                                      ย้ายหมวดหมู่
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="btn-outline-editorial"
+                                      style={{ padding: '6px 10px', fontSize: '0.76rem', minHeight: '44px' }}
                                       onClick={() => handleAdminStatusAdvance(sub.id, { status: 'UNDER_REVIEW' }, `ผ่านตรวจคัดกรอง: ${sub.trackingCode}`)}
                                     >
                                       ผ่านคัดกรอง
@@ -7259,6 +7825,88 @@ export default function App() {
                               </div>
                             </div>
                           </div>
+
+                          {user?.role === 'ADMIN' && isReassignOpen && (
+                            <div className="admin-reassign-panel">
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                                <strong style={{ fontSize: '0.84rem', color: 'var(--ink-primary)' }}>
+                                  ย้ายหมวดหมู่ผลงาน ({sub.trackingCode}):
+                                </strong>
+                                <div style={{ flex: '1 1 280px', minWidth: '220px' }}>
+                                  <EditorialSelect
+                                    size="compact"
+                                    searchable
+                                    clearable={false}
+                                    ariaLabel={`เลือกหมวดหมู่ปลายทางสำหรับ ${sub.trackingCode}`}
+                                    value={reassignTargetCategory}
+                                    onChange={(val) => {
+                                      setReassignTargetCategory(val);
+                                      setReassignConfirmState(null);
+                                    }}
+                                    options={judgeDynamicCategories.map((cat) => ({
+                                      value: cat.code || cat.id,
+                                      label: formatCategoryOptionLabel(cat),
+                                    }))}
+                                  />
+                                </div>
+                                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                                  <button
+                                    type="button"
+                                    disabled={reassignSaving || !reassignTargetCategory}
+                                    className="btn-solid-primary"
+                                    style={{ padding: '6px 12px', fontSize: '0.8rem', minHeight: '44px' }}
+                                    onClick={() => handleAdminCategoryReassign(sub.id, reassignTargetCategory, false)}
+                                  >
+                                    {reassignSaving ? 'กำลังบันทึก...' : 'บันทึกการย้ายหมวด'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="btn-outline-editorial"
+                                    style={{ padding: '6px 12px', fontSize: '0.8rem', minHeight: '44px' }}
+                                    onClick={() => {
+                                      setReassignOpenId('');
+                                      setReassignConfirmState(null);
+                                    }}
+                                  >
+                                    ยกเลิก
+                                  </button>
+                                </div>
+                              </div>
+
+                              {confirmForSub && (
+                                <div className="admin-reassign-confirm-box" role="alert">
+                                  <div style={{ fontWeight: 700, marginBottom: '6px' }}>
+                                    {confirmForSub.message}
+                                  </div>
+                                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                                    <button
+                                      type="button"
+                                      disabled={reassignSaving}
+                                      className="btn-solid-primary"
+                                      style={{ padding: '6px 12px', fontSize: '0.8rem', minHeight: '44px' }}
+                                      onClick={() =>
+                                        handleAdminCategoryReassign(
+                                          sub.id,
+                                          confirmForSub.targetCategory,
+                                          true
+                                        )
+                                      }
+                                    >
+                                      ยืนยันย้ายหมวดและล้างคะแนนเดิม
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="btn-outline-editorial"
+                                      style={{ padding: '6px 12px', fontSize: '0.8rem', minHeight: '44px' }}
+                                      onClick={() => setReassignConfirmState(null)}
+                                    >
+                                      ยกเลิก
+                                    </button>
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          )}
                         </div>
                       );
                     })}

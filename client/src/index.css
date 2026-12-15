@@ -3456,7 +3456,7 @@ textarea.form-input {
 .member-column-headers,
 .member-input-row {
   display: grid;
-  grid-template-columns: 36px minmax(0, 1.55fr) 215px 148px 44px;
+  grid-template-columns: 36px minmax(0, 1.55fr) 150px 180px 44px;
   gap: 10px;
   align-items: center;
   margin-bottom: 10px;
@@ -3464,7 +3464,7 @@ textarea.form-input {
 
 .member-column-headers.is-single-member,
 .member-input-row.is-single-member {
-  grid-template-columns: 36px minmax(0, 1.55fr) 220px 156px;
+  grid-template-columns: 36px minmax(0, 1.55fr) 160px 190px;
 }
 
 .member-field-cell {

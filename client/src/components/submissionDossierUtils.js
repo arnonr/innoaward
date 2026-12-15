@@ -433,6 +433,107 @@ export const FALLBACK_WINNERS_2569 = Object.freeze(
 );
 
 export const MAX_PROJECTS_PER_ACCOUNT = 2;
+export const MAX_TEAM_MEMBERS = 5;
+
+export const MEMBER_STATUS_OPTIONS = [
+  { value: 'FACULTY', label: 'อาจารย์' },
+  { value: 'STUDENT', label: 'นักเรียน/นักศึกษา' },
+  { value: 'GENERAL', label: 'บุคคลทั่วไป' }
+];
+
+export const MEMBER_STATUS_LABELS_TH = Object.fromEntries(
+  MEMBER_STATUS_OPTIONS.map((o) => [o.value, o.label])
+);
+
+const MEMBER_STATUS_THAI_TO_CODE = {
+  อาจารย์: 'FACULTY',
+  'นักเรียน/นักศึกษา': 'STUDENT',
+  นักศึกษา: 'STUDENT',
+  นักเรียน: 'STUDENT',
+  บุคคลทั่วไป: 'GENERAL'
+};
+
+export const DEVELOPMENT_STATUS_OPTIONS = [
+  { value: 'NEW', label: 'เป็นผลงานที่สร้างขึ้นใหม่' },
+  { value: 'EXTENDED', label: 'พัฒนาต่อยอดจากผลงานเดิม' }
+];
+
+export const PRIOR_AWARD_OPTIONS = [
+  { value: 'NONE', label: 'ไม่เคยได้รับรางวัลมาก่อน' },
+  { value: 'AWARDED', label: 'เคยได้รับรางวัล' }
+];
+
+export const PROTOTYPE_STAGE_OPTIONS = [
+  {
+    value: 'LAB_SIMULATED',
+    label: 'ชิ้นงานต้นแบบที่ผ่านการทดสอบในห้องปฏิบัติการ / สภาพแวดล้อมจำลอง',
+    shortLabel: 'ห้องปฏิบัติการ / จำลอง'
+  },
+  {
+    value: 'FIELD_TESTED',
+    label: 'ชิ้นงานต้นแบบที่ผ่านการทดสอบใช้งานในสภาพแวดล้อมจริงแล้ว',
+    shortLabel: 'ทดสอบใช้งานจริง'
+  },
+  {
+    value: 'READY_COMMERCIAL',
+    label: 'ผลิตภัณฑ์หรือระบบต้นแบบที่พร้อมใช้งานจริง / พร้อมต่อยอดเชิงพาณิชย์',
+    shortLabel: 'พร้อมใช้งาน / เชิงพาณิชย์'
+  }
+];
+
+export const TARGET_USER_OPTIONS = [
+  { value: 'GOVERNMENT', label: 'หน่วยงานภาครัฐ', shortLabel: 'ภาครัฐ' },
+  { value: 'PRIVATE_INDUSTRY', label: 'ภาคเอกชน / อุตสาหกรรม', shortLabel: 'เอกชน/อุตสาหกรรม' },
+  { value: 'COMMUNITY_SOCIAL', label: 'ชุมชน / สังคม', shortLabel: 'ชุมชน/สังคม' },
+  { value: 'EDUCATION_OTHER', label: 'การศึกษา / อื่นๆ', shortLabel: 'การศึกษา/อื่นๆ' }
+];
+
+export const IP_STATUS_OPTIONS = [
+  { value: 'NONE', label: 'ยังไม่ได้ยื่นจดทะเบียน' },
+  { value: 'PENDING', label: 'อยู่ระหว่างยื่นจดทะเบียน' },
+  { value: 'REGISTERED', label: 'ได้รับการจดทะเบียนแล้ว' }
+];
+
+export const IP_TYPE_OPTIONS = [
+  { value: 'PATENT', label: 'สิทธิบัตรการประดิษฐ์' },
+  { value: 'PETTY_PATENT', label: 'อนุสิทธิบัตร' },
+  { value: 'DESIGN_PATENT', label: 'สิทธิบัตรการออกแบบผลิตภัณฑ์' },
+  { value: 'COPYRIGHT_OTHER', label: 'ลิขสิทธิ์ / อื่นๆ' }
+];
+
+const DEVELOPMENT_STATUS_CODES = new Set(DEVELOPMENT_STATUS_OPTIONS.map((o) => o.value));
+const PRIOR_AWARD_CODES = new Set(PRIOR_AWARD_OPTIONS.map((o) => o.value));
+const PROTOTYPE_STAGE_CODES = new Set(PROTOTYPE_STAGE_OPTIONS.map((o) => o.value));
+const TARGET_USER_CODES = new Set(TARGET_USER_OPTIONS.map((o) => o.value));
+const IP_STATUS_CODES = new Set(IP_STATUS_OPTIONS.map((o) => o.value));
+const IP_TYPE_CODES = new Set(IP_TYPE_OPTIONS.map((o) => o.value));
+
+export function normalizeMemberStatusCode(raw) {
+  const str = String(raw || '').trim();
+  if (!str) return '';
+  if (MEMBER_STATUS_LABELS_TH[str]) return str;
+  if (MEMBER_STATUS_THAI_TO_CODE[str]) return MEMBER_STATUS_THAI_TO_CODE[str];
+  return '';
+}
+
+function normalizeTargetUsersList(raw) {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const item of raw) {
+    const code = String(item || '').trim();
+    if (TARGET_USER_CODES.has(code) && !seen.has(code)) {
+      seen.add(code);
+      out.push(code);
+    }
+  }
+  return out;
+}
+
+function normalizeEnumCode(raw, allowedSet) {
+  const str = String(raw || '').trim();
+  return allowedSet.has(str) ? str : '';
+}
 
 const KNOWN_CATEGORY_PATTERNS = [
   { code: 'agri_food', keywords: ['agri_food', 'อุตสาหกรรมอาหาร', 'ด้านการเกษตร', 'agriculture & food'] },
@@ -478,12 +579,29 @@ export function createInitialSubmissionForm() {
     category: 'agri_food',
     educationLevel: 'general_public',
     hasPrototypeConfirmed: false,
+    ipOriginalityConfirmed: false,
+    publicationConsentConfirmed: false,
+    declarationsConfirmedAt: null,
     teamName: '',
     affiliation: '',
     advisorName: '',
+    advisorAffiliation: '',
+    advisorPhone: '',
+    advisorEmail: '',
     abstractTh: '',
+    developmentStatus: '',
+    developmentNote: '',
+    priorAwardStatus: '',
+    priorAwardDetail: '',
+    prototypeStage: '',
+    targetUsers: [],
+    targetUsersOther: '',
+    ipStatus: '',
+    ipType: '',
+    ipApplicationNo: '',
+    ipFilingDate: '',
     members: [
-      { fullName: '', role: 'หัวหน้าทีม', idCard: '' }
+      { fullName: '', role: 'หัวหน้าทีม', memberStatus: '', idCard: '' }
     ],
     primaryCoordinator: {
       name: '',
@@ -503,6 +621,90 @@ export function createInitialSubmissionForm() {
     coverImage: '',
     presentationUrl: '',
     documentUrl: ''
+  };
+}
+
+export function normalizeDraftSubmission(raw) {
+  const base = createInitialSubmissionForm();
+  if (!raw || typeof raw !== 'object') return base;
+
+  const rawMembers = Array.isArray(raw.members) && raw.members.length > 0 ? raw.members : base.members;
+  const members = rawMembers.map((m, idx) => {
+    if (typeof m === 'string') {
+      return {
+        fullName: m,
+        role: idx === 0 ? 'หัวหน้าทีม' : 'สมาชิก',
+        memberStatus: '',
+        idCard: ''
+      };
+    }
+    return {
+      fullName: String(m?.fullName || ''),
+      role: String(m?.role || (idx === 0 ? 'หัวหน้าทีม' : 'สมาชิก')),
+      memberStatus: normalizeMemberStatusCode(m?.memberStatus),
+      idCard: formatCitizenIdInput(m?.idCard || '')
+    };
+  });
+
+  const pc = raw.primaryCoordinator && typeof raw.primaryCoordinator === 'object' ? raw.primaryCoordinator : {};
+  const sc = raw.secondaryCoordinator && typeof raw.secondaryCoordinator === 'object' ? raw.secondaryCoordinator : {};
+
+  const proposalPdfUrl = String(raw.proposalPdfUrl || raw.documentUrl || '');
+
+  return {
+    ...base,
+    id: String(raw.id || ''),
+    trackingCode: String(raw.trackingCode || ''),
+    status: String(raw.status || base.status),
+    round1Status: String(raw.round1Status || base.round1Status),
+    titleTh: String(raw.titleTh || ''),
+    titleEn: String(raw.titleEn || ''),
+    category: raw.category ? normalizeCategoryCode(raw.category) : base.category,
+    educationLevel:
+      typeof raw.educationLevel === 'object' && raw.educationLevel !== null
+        ? raw.educationLevel.code || base.educationLevel
+        : String(raw.educationLevel || '').trim() || base.educationLevel,
+    hasPrototypeConfirmed: Boolean(raw.hasPrototypeConfirmed),
+    ipOriginalityConfirmed: Boolean(raw.ipOriginalityConfirmed),
+    publicationConsentConfirmed: Boolean(raw.publicationConsentConfirmed),
+    declarationsConfirmedAt: raw.declarationsConfirmedAt || null,
+    teamName: String(raw.teamName || ''),
+    affiliation: String(raw.affiliation || ''),
+    advisorName: String(raw.advisorName || ''),
+    advisorAffiliation: String(raw.advisorAffiliation || ''),
+    advisorPhone: String(raw.advisorPhone || ''),
+    advisorEmail: String(raw.advisorEmail || ''),
+    abstractTh: String(raw.abstractTh || ''),
+    developmentStatus: normalizeEnumCode(raw.developmentStatus, DEVELOPMENT_STATUS_CODES),
+    developmentNote: String(raw.developmentNote || ''),
+    priorAwardStatus: normalizeEnumCode(raw.priorAwardStatus, PRIOR_AWARD_CODES),
+    priorAwardDetail: String(raw.priorAwardDetail || ''),
+    prototypeStage: normalizeEnumCode(raw.prototypeStage, PROTOTYPE_STAGE_CODES),
+    targetUsers: normalizeTargetUsersList(raw.targetUsers),
+    targetUsersOther: String(raw.targetUsersOther || ''),
+    ipStatus: normalizeEnumCode(raw.ipStatus, IP_STATUS_CODES),
+    ipType: normalizeEnumCode(raw.ipType, IP_TYPE_CODES),
+    ipApplicationNo: String(raw.ipApplicationNo || ''),
+    ipFilingDate: String(raw.ipFilingDate || ''),
+    members,
+    primaryCoordinator: {
+      name: String(pc.name || ''),
+      idCard: formatCitizenIdInput(pc.idCard || ''),
+      phone: String(pc.phone || ''),
+      email: String(pc.email || '')
+    },
+    secondaryCoordinator: {
+      name: String(sc.name || ''),
+      idCard: formatCitizenIdInput(sc.idCard || ''),
+      phone: String(sc.phone || ''),
+      email: String(sc.email || '')
+    },
+    proposalPdfUrl,
+    documentUrl: proposalPdfUrl,
+    videoUrl: String(raw.videoUrl || ''),
+    posterUrl: String(raw.posterUrl || ''),
+    coverImage: String(raw.coverImage || ''),
+    presentationUrl: String(raw.presentationUrl || '')
   };
 }
 
@@ -535,20 +737,72 @@ export function validateSubmissionStep(form, step, isDraft = false, options = {}
     if (!String(form?.affiliation || '').trim()) {
       return 'กรุณาระบุสังกัด (คณะ โรงเรียน สถาบัน หรือหน่วยงาน)';
     }
-    if (form?.educationLevel === 'below_higher' && !String(form?.advisorName || '').trim()) {
-      return 'ประเภทต่ำกว่าอุดมศึกษา (มัธยมศึกษาหรืออาชีวศึกษา) กรุณาระบุชื่ออาจารย์ที่ปรึกษาอย่างน้อย 1 ท่าน';
-    }
     if (!String(form?.abstractTh || '').trim()) {
-      return 'กรุณากรอกรายละเอียดผลงานและบทคัดย่อ';
+      return 'กรุณากรอกสรุปผลงานโดยย่อ (3–5 บรรทัด)';
+    }
+    const devStatus = normalizeEnumCode(form?.developmentStatus, DEVELOPMENT_STATUS_CODES);
+    if (!devStatus) {
+      return 'กรุณาระบุสถานะการพัฒนาผลงาน (ผลงานใหม่หรือต่อยอดจากผลงานเดิม)';
+    }
+    if (devStatus === 'EXTENDED' && !String(form?.developmentNote || '').trim()) {
+      return 'กรุณาระบุส่วนที่ปรับปรุง / พัฒนาเพิ่มเติมสำหรับผลงานต่อยอด';
+    }
+    const awardStatus = normalizeEnumCode(form?.priorAwardStatus, PRIOR_AWARD_CODES);
+    if (!awardStatus) {
+      return 'กรุณาระบุประวัติการได้รับรางวัลของผลงาน';
+    }
+    if (awardStatus === 'AWARDED' && !String(form?.priorAwardDetail || '').trim()) {
+      return 'กรุณาระบุชื่อรางวัล หน่วยงานผู้จัด และปี พ.ศ. ที่เคยได้รับ';
+    }
+    const stage = normalizeEnumCode(form?.prototypeStage, PROTOTYPE_STAGE_CODES);
+    if (!stage) {
+      return 'กรุณาเลือกระดับความพร้อมของชิ้นงานต้นแบบ (Prototype Stage)';
+    }
+    const targets = normalizeTargetUsersList(form?.targetUsers);
+    if (targets.length === 0) {
+      return 'กรุณาเลือกกลุ่มเป้าหมายผู้ใช้ประโยชน์อย่างน้อย 1 กลุ่ม';
+    }
+    const ipStatus = normalizeEnumCode(form?.ipStatus, IP_STATUS_CODES);
+    if (!ipStatus) {
+      return 'กรุณาระบุสถานภาพทรัพย์สินทางปัญญา (IP Status)';
+    }
+    if ((ipStatus === 'PENDING' || ipStatus === 'REGISTERED') && !normalizeEnumCode(form?.ipType, IP_TYPE_CODES)) {
+      return 'กรุณาเลือกประเภททรัพย์สินทางปัญญา';
     }
   }
 
   if (!step || step === 2) {
     const validMembers = Array.isArray(form?.members)
-      ? form.members.filter(m => String(typeof m === 'string' ? m : m?.fullName || '').trim())
+      ? form.members
+          .map((m, idx) =>
+            typeof m === 'string'
+              ? { fullName: m.trim(), role: idx === 0 ? 'หัวหน้าทีม' : 'สมาชิก', memberStatus: '' }
+              : {
+                  fullName: String(m?.fullName || '').trim(),
+                  role: String(m?.role || (idx === 0 ? 'หัวหน้าทีม' : 'สมาชิก')).trim(),
+                  memberStatus: normalizeMemberStatusCode(m?.memberStatus)
+                }
+          )
+          .filter((m) => m.fullName)
       : [];
     if (validMembers.length === 0) {
       return 'กรุณาระบุชื่อสมาชิกทีมอย่างน้อย 1 ท่าน (หัวหน้าทีม)';
+    }
+    if (validMembers.length > MAX_TEAM_MEMBERS) {
+      return `จำนวนสมาชิกในทีมต้องไม่เกิน ${MAX_TEAM_MEMBERS} คน (ส่งเดี่ยวหรือทีม 3–5 คน)`;
+    }
+    if (validMembers.some((m) => !m.memberStatus)) {
+      return 'กรุณาเลือกสถานภาพของสมาชิกทีมทุกคน (อาจารย์ / นักเรียน/นักศึกษา / บุคคลทั่วไป)';
+    }
+    if (form?.educationLevel === 'below_higher') {
+      const hasAllAdvisor =
+        String(form?.advisorName || '').trim() &&
+        String(form?.advisorAffiliation || '').trim() &&
+        String(form?.advisorPhone || '').trim() &&
+        String(form?.advisorEmail || '').trim();
+      if (!hasAllAdvisor) {
+        return 'ประเภทต่ำกว่าอุดมศึกษา (มัธยมศึกษาหรืออาชีวศึกษา) กรุณากรอกข้อมูลอาจารย์ที่ปรึกษาให้ครบทั้ง 4 ช่อง (ชื่อ-สกุล สังกัด เบอร์โทร และอีเมล)';
+      }
     }
     const pc = form?.primaryCoordinator || {};
     if (!String(pc.name || '').trim()) {
@@ -577,6 +831,12 @@ export function validateSubmissionStep(form, step, isDraft = false, options = {}
     if (requiresPrototype && form?.hasPrototypeConfirmed !== true) {
       return 'กรุณายืนยันว่าผลงานมีชิ้นงานต้นแบบ (Prototype) ขั้นต่ำตามกติกา ไม่รับพิจารณาผลงานที่เป็นเพียงแนวคิด';
     }
+    if (form?.ipOriginalityConfirmed !== true) {
+      return 'กรุณายืนยันคำรับรองด้านความเป็นเจ้าของผลงานและทรัพย์สินทางปัญญา';
+    }
+    if (form?.publicationConsentConfirmed !== true) {
+      return 'กรุณายืนยันความยินยอมในการเผยแพร่ผลงานเพื่อประโยชน์ทางวิชาการและประชาสัมพันธ์';
+    }
   }
 
   return '';
@@ -592,11 +852,12 @@ export function buildSubmissionApiPayload(form, isDraft = false, userId = 'guest
   const members = (Array.isArray(form?.members) ? form.members : [])
     .map((m, idx) => {
       if (typeof m === 'string') {
-        return { fullName: m.trim(), role: idx === 0 ? 'หัวหน้าทีม' : 'สมาชิก', idCard: '' };
+        return { fullName: m.trim(), role: idx === 0 ? 'หัวหน้าทีม' : 'สมาชิก', memberStatus: '', idCard: '' };
       }
       return {
         fullName: String(m?.fullName || '').trim(),
         role: String(m?.role || (idx === 0 ? 'หัวหน้าทีม' : 'สมาชิก')).trim(),
+        memberStatus: normalizeMemberStatusCode(m?.memberStatus),
         idCard: formatCitizenIdInput(m?.idCard || '')
       };
     })
@@ -616,6 +877,22 @@ export function buildSubmissionApiPayload(form, isDraft = false, userId = 'guest
     email: String(form?.secondaryCoordinator?.email || '').trim()
   };
 
+  const developmentStatus = normalizeEnumCode(form?.developmentStatus, DEVELOPMENT_STATUS_CODES);
+  const developmentNote = developmentStatus === 'EXTENDED' ? String(form?.developmentNote || '').trim() : '';
+
+  const priorAwardStatus = normalizeEnumCode(form?.priorAwardStatus, PRIOR_AWARD_CODES);
+  const priorAwardDetail = priorAwardStatus === 'AWARDED' ? String(form?.priorAwardDetail || '').trim() : '';
+
+  const prototypeStage = normalizeEnumCode(form?.prototypeStage, PROTOTYPE_STAGE_CODES);
+  const targetUsers = normalizeTargetUsersList(form?.targetUsers);
+  const targetUsersOther = targetUsers.includes('EDUCATION_OTHER') ? String(form?.targetUsersOther || '').trim() : '';
+
+  const ipStatus = normalizeEnumCode(form?.ipStatus, IP_STATUS_CODES);
+  const hasIpFiling = ipStatus === 'PENDING' || ipStatus === 'REGISTERED';
+  const ipType = hasIpFiling ? normalizeEnumCode(form?.ipType, IP_TYPE_CODES) : '';
+  const ipApplicationNo = hasIpFiling ? String(form?.ipApplicationNo || '').trim() : '';
+  const ipFilingDate = hasIpFiling ? String(form?.ipFilingDate || '').trim() : '';
+
   const trimmedId = String(form?.id || '').trim();
 
   return {
@@ -625,10 +902,26 @@ export function buildSubmissionApiPayload(form, isDraft = false, userId = 'guest
     category: normalizeCategoryCode(form?.category),
     educationLevel: form?.educationLevel || 'general_public',
     hasPrototypeConfirmed: Boolean(form?.hasPrototypeConfirmed),
+    ipOriginalityConfirmed: Boolean(form?.ipOriginalityConfirmed),
+    publicationConsentConfirmed: Boolean(form?.publicationConsentConfirmed),
     teamName: String(form?.teamName || '').trim(),
     affiliation: String(form?.affiliation || '').trim(),
     advisorName: String(form?.advisorName || '').trim(),
+    advisorAffiliation: String(form?.advisorAffiliation || '').trim(),
+    advisorPhone: String(form?.advisorPhone || '').trim(),
+    advisorEmail: String(form?.advisorEmail || '').trim(),
     abstractTh: String(form?.abstractTh || '').trim(),
+    developmentStatus,
+    developmentNote,
+    priorAwardStatus,
+    priorAwardDetail,
+    prototypeStage,
+    targetUsers,
+    targetUsersOther,
+    ipStatus,
+    ipType,
+    ipApplicationNo,
+    ipFilingDate,
     members,
     primaryCoordinator,
     secondaryCoordinator,
@@ -662,8 +955,18 @@ export function hydrateSubmissionFormFromServer(record) {
       : record.educationLevel || 'general_public';
 
   const hasPrototypeConfirmed = Boolean(
-    record.hasPrototypeConfirmed ?? (record.status && record.status !== 'DRAFT')
+    record.hasPrototypeConfirmed ??
+      record.declarations?.hasPrototypeConfirmed ??
+      (record.status && record.status !== 'DRAFT')
   );
+  const ipOriginalityConfirmed = Boolean(
+    record.ipOriginalityConfirmed ?? record.declarations?.ipOriginalityConfirmed ?? false
+  );
+  const publicationConsentConfirmed = Boolean(
+    record.publicationConsentConfirmed ?? record.declarations?.publicationConsentConfirmed ?? false
+  );
+  const declarationsConfirmedAt =
+    record.declarationsConfirmedAt ?? record.declarations?.confirmedAt ?? null;
 
   const rawMembers =
     Array.isArray(record.memberDetails) && record.memberDetails.length > 0
@@ -676,11 +979,12 @@ export function hydrateSubmissionFormFromServer(record) {
     rawMembers.length > 0
       ? rawMembers.map((m, idx) => {
           if (typeof m === 'string') {
-            return { fullName: m, role: idx === 0 ? 'หัวหน้าทีม' : 'สมาชิก', idCard: '' };
+            return { fullName: m, role: idx === 0 ? 'หัวหน้าทีม' : 'สมาชิก', memberStatus: '', idCard: '' };
           }
           return {
             fullName: String(m?.fullName || '').trim(),
             role: String(m?.role || (idx === 0 ? 'หัวหน้าทีม' : 'สมาชิก')).trim(),
+            memberStatus: normalizeMemberStatusCode(m?.memberStatus),
             idCard: formatCitizenIdInput(m?.idCard || '')
           };
         })
@@ -695,6 +999,23 @@ export function hydrateSubmissionFormFromServer(record) {
   const presentationUrl =
     record.artifacts?.presentationUrl || record.presentationUrl || '';
 
+  const screening = record.screening && typeof record.screening === 'object' ? record.screening : {};
+  const developmentStatus = normalizeEnumCode(
+    screening.developmentStatus ?? record.developmentStatus,
+    DEVELOPMENT_STATUS_CODES
+  );
+  const priorAwardStatus = normalizeEnumCode(
+    screening.priorAwardStatus ?? record.priorAwardStatus,
+    PRIOR_AWARD_CODES
+  );
+  const prototypeStage = normalizeEnumCode(
+    screening.prototypeStage ?? record.prototypeStage,
+    PROTOTYPE_STAGE_CODES
+  );
+  const targetUsers = normalizeTargetUsersList(screening.targetUsers ?? record.targetUsers);
+  const ipStatus = normalizeEnumCode(screening.ipStatus ?? record.ipStatus, IP_STATUS_CODES);
+  const ipType = normalizeEnumCode(screening.ipType ?? record.ipType, IP_TYPE_CODES);
+
   return {
     ...base,
     id: String(record.id || ''),
@@ -706,10 +1027,27 @@ export function hydrateSubmissionFormFromServer(record) {
     category: categoryCode,
     educationLevel: levelCode,
     hasPrototypeConfirmed,
+    ipOriginalityConfirmed,
+    publicationConsentConfirmed,
+    declarationsConfirmedAt,
     teamName: String(record.teamName || ''),
     affiliation: String(record.affiliation || record.institution || ''),
-    advisorName: String(record.advisorName || ''),
+    advisorName: String(record.advisorName || record.advisor?.name || ''),
+    advisorAffiliation: String(record.advisorAffiliation || record.advisor?.affiliation || ''),
+    advisorPhone: String(record.advisorPhone || record.advisor?.phone || ''),
+    advisorEmail: String(record.advisorEmail || record.advisor?.email || ''),
     abstractTh: String(record.abstractTh || ''),
+    developmentStatus,
+    developmentNote: String(screening.developmentNote ?? record.developmentNote ?? ''),
+    priorAwardStatus,
+    priorAwardDetail: String(screening.priorAwardDetail ?? record.priorAwardDetail ?? ''),
+    prototypeStage,
+    targetUsers,
+    targetUsersOther: String(screening.targetUsersOther ?? record.targetUsersOther ?? ''),
+    ipStatus,
+    ipType,
+    ipApplicationNo: String(screening.ipApplicationNo ?? record.ipApplicationNo ?? ''),
+    ipFilingDate: String(screening.ipFilingDate ?? record.ipFilingDate ?? ''),
     members,
     primaryCoordinator: {
       name: String(record.primaryCoordinator?.name || record.primaryCoordName || ''),
@@ -831,24 +1169,37 @@ export function normalizeStatusDossier(raw) {
 
   let memberDetails = [];
   if (Array.isArray(merged.memberDetails) && merged.memberDetails.length > 0) {
-    memberDetails = merged.memberDetails;
+    memberDetails = merged.memberDetails.map((m, idx) => ({
+      orderIndex: m.orderIndex || idx + 1,
+      fullName: m.fullName || '',
+      role: m.role || (idx === 0 ? 'หัวหน้าทีม' : 'สมาชิก'),
+      memberStatus: normalizeMemberStatusCode(m.memberStatus),
+      idCard: m.idCard || ''
+    }));
   } else if (Array.isArray(merged.members) && merged.members.length > 0) {
     memberDetails = merged.members.map((m, idx) => {
       if (typeof m === 'string') {
-        return { orderIndex: idx + 1, fullName: m, role: idx === 0 ? 'หัวหน้าทีม' : 'สมาชิก', idCard: '' };
+        return { orderIndex: idx + 1, fullName: m, role: idx === 0 ? 'หัวหน้าทีม' : 'สมาชิก', memberStatus: '', idCard: '' };
       }
       return {
         orderIndex: idx + 1,
         fullName: m.fullName || '',
         role: m.role || (idx === 0 ? 'หัวหน้าทีม' : 'สมาชิก'),
+        memberStatus: normalizeMemberStatusCode(m.memberStatus),
         idCard: m.idCard || ''
       };
     });
   } else if (preset.memberDetails) {
-    memberDetails = preset.memberDetails;
+    memberDetails = preset.memberDetails.map((m, idx) => ({
+      orderIndex: m.orderIndex || idx + 1,
+      fullName: m.fullName || '',
+      role: m.role || (idx === 0 ? 'หัวหน้าทีม' : 'สมาชิก'),
+      memberStatus: normalizeMemberStatusCode(m.memberStatus),
+      idCard: m.idCard || ''
+    }));
   } else {
     memberDetails = [
-      { orderIndex: 1, fullName: merged.teamName || 'หัวหน้าทีม', role: 'หัวหน้าทีม', idCard: '' }
+      { orderIndex: 1, fullName: merged.teamName || 'หัวหน้าทีม', role: 'หัวหน้าทีม', memberStatus: '', idCard: '' }
     ];
   }
 
@@ -876,6 +1227,49 @@ export function normalizeStatusDossier(raw) {
     presentationUrl: merged.artifacts?.presentationUrl || merged.presentationUrl || ''
   };
 
+  const screeningRaw = merged.screening && typeof merged.screening === 'object' ? merged.screening : {};
+  const developmentStatus = normalizeEnumCode(
+    screeningRaw.developmentStatus ?? merged.developmentStatus,
+    DEVELOPMENT_STATUS_CODES
+  );
+  const developmentNote = String(screeningRaw.developmentNote ?? merged.developmentNote ?? '').trim();
+  const priorAwardStatus = normalizeEnumCode(
+    screeningRaw.priorAwardStatus ?? merged.priorAwardStatus,
+    PRIOR_AWARD_CODES
+  );
+  const priorAwardDetail = String(screeningRaw.priorAwardDetail ?? merged.priorAwardDetail ?? '').trim();
+  const prototypeStage = normalizeEnumCode(
+    screeningRaw.prototypeStage ?? merged.prototypeStage,
+    PROTOTYPE_STAGE_CODES
+  );
+  const targetUsers = normalizeTargetUsersList(screeningRaw.targetUsers ?? merged.targetUsers);
+  const targetUsersOther = String(screeningRaw.targetUsersOther ?? merged.targetUsersOther ?? '').trim();
+  const ipStatus = normalizeEnumCode(screeningRaw.ipStatus ?? merged.ipStatus, IP_STATUS_CODES);
+  const ipType = normalizeEnumCode(screeningRaw.ipType ?? merged.ipType, IP_TYPE_CODES);
+  const ipApplicationNo = String(screeningRaw.ipApplicationNo ?? merged.ipApplicationNo ?? '').trim();
+  const ipFilingDate = String(screeningRaw.ipFilingDate ?? merged.ipFilingDate ?? '').trim();
+
+  const advisor = {
+    name: String(merged.advisor?.name ?? merged.advisorName ?? '').trim(),
+    affiliation: String(merged.advisor?.affiliation ?? merged.advisorAffiliation ?? '').trim(),
+    phone: String(merged.advisor?.phone ?? merged.advisorPhone ?? '').trim(),
+    email: String(merged.advisor?.email ?? merged.advisorEmail ?? '').trim()
+  };
+
+  const hasPrototypeConfirmed = Boolean(
+    merged.hasPrototypeConfirmed ??
+      merged.declarations?.hasPrototypeConfirmed ??
+      (merged.status !== 'DRAFT')
+  );
+  const ipOriginalityConfirmed = Boolean(
+    merged.ipOriginalityConfirmed ?? merged.declarations?.ipOriginalityConfirmed ?? false
+  );
+  const publicationConsentConfirmed = Boolean(
+    merged.publicationConsentConfirmed ?? merged.declarations?.publicationConsentConfirmed ?? false
+  );
+  const declarationsConfirmedAt =
+    merged.declarationsConfirmedAt ?? merged.declarations?.confirmedAt ?? null;
+
   return {
     id: String(merged.id || ''),
     userId: String(merged.userId || ''),
@@ -890,14 +1284,50 @@ export function normalizeStatusDossier(raw) {
     educationLevelNameTh,
     isRoyalTrophy,
     trophyShortTh,
-    hasPrototypeConfirmed: Boolean(
-      merged.hasPrototypeConfirmed ?? (merged.status !== 'DRAFT')
-    ),
+    hasPrototypeConfirmed,
+    ipOriginalityConfirmed,
+    publicationConsentConfirmed,
+    declarationsConfirmedAt,
+    declarations: {
+      hasPrototypeConfirmed,
+      ipOriginalityConfirmed,
+      publicationConsentConfirmed,
+      confirmedAt: declarationsConfirmedAt
+    },
     affiliation: merged.affiliation || merged.institution || 'ไม่ระบุสังกัด',
-    advisorName: merged.advisorName || '',
+    advisorName: advisor.name,
+    advisorAffiliation: advisor.affiliation,
+    advisorPhone: advisor.phone,
+    advisorEmail: advisor.email,
+    advisor,
     titleTh: merged.titleTh || 'โครงงานสิ่งประดิษฐ์และนวัตกรรม',
     titleEn: merged.titleEn || '',
     abstractTh: merged.abstractTh || 'ไม่มีรายละเอียดเพิ่มเติม',
+    developmentStatus,
+    developmentNote,
+    priorAwardStatus,
+    priorAwardDetail,
+    prototypeStage,
+    targetUsers,
+    targetUsersOther,
+    ipStatus,
+    ipType,
+    ipApplicationNo,
+    ipFilingDate,
+    screening: {
+      developmentStatus,
+      developmentNote,
+      priorAwardStatus,
+      priorAwardDetail,
+      prototypeStage,
+      targetUsers,
+      targetUsersOther,
+      ipStatus,
+      ipType,
+      ipApplicationNo,
+      ipFilingDate
+    },
+    teamSizeWarning: typeof merged.teamSizeWarning === 'boolean' ? merged.teamSizeWarning : memberDetails.length === 2,
     memberDetails,
     primaryCoordinator: {
       name: merged.primaryCoordinator?.name || preset.primaryCoordinator?.name || '',
@@ -916,6 +1346,118 @@ export function normalizeStatusDossier(raw) {
     status: merged.status || 'SUBMITTED',
     feedback: merged.feedback || 'ระบบบันทึกข้อเสนอโครงการเรียบร้อยแล้ว อยู่ระหว่างรอคณะกรรมการพิจารณา'
   };
+}
+
+export function getScreeningSummaryBadges(record) {
+  if (!record || typeof record !== 'object') return [];
+  const badges = [];
+  const screening = record.screening && typeof record.screening === 'object' ? record.screening : {};
+
+  const prototypeStage = normalizeEnumCode(
+    screening.prototypeStage ?? record.prototypeStage,
+    PROTOTYPE_STAGE_CODES
+  );
+  if (prototypeStage) {
+    const opt = PROTOTYPE_STAGE_OPTIONS.find((o) => o.value === prototypeStage);
+    const tone =
+      prototypeStage === 'READY_COMMERCIAL'
+        ? 'success'
+        : prototypeStage === 'FIELD_TESTED'
+        ? 'info'
+        : 'neutral';
+    badges.push({ label: `ต้นแบบ: ${opt.shortLabel}`, tone, detail: opt.label });
+  }
+
+  const developmentStatus = normalizeEnumCode(
+    screening.developmentStatus ?? record.developmentStatus,
+    DEVELOPMENT_STATUS_CODES
+  );
+  const developmentNote = String(screening.developmentNote ?? record.developmentNote ?? '').trim();
+  if (developmentStatus === 'NEW') {
+    badges.push({ label: 'ผลงานใหม่', tone: 'neutral' });
+  } else if (developmentStatus === 'EXTENDED') {
+    badges.push({
+      label: 'ต่อยอดจากผลงานเดิม',
+      tone: 'info',
+      ...(developmentNote ? { detail: developmentNote } : {})
+    });
+  }
+
+  const priorAwardStatus = normalizeEnumCode(
+    screening.priorAwardStatus ?? record.priorAwardStatus,
+    PRIOR_AWARD_CODES
+  );
+  const priorAwardDetail = String(screening.priorAwardDetail ?? record.priorAwardDetail ?? '').trim();
+  if (priorAwardStatus === 'NONE') {
+    badges.push({ label: 'ไม่เคยได้รับรางวัล', tone: 'neutral' });
+  } else if (priorAwardStatus === 'AWARDED') {
+    badges.push({
+      label: 'เคยได้รับรางวัล',
+      tone: 'warning',
+      ...(priorAwardDetail ? { detail: priorAwardDetail } : {})
+    });
+  }
+
+  const ipStatus = normalizeEnumCode(screening.ipStatus ?? record.ipStatus, IP_STATUS_CODES);
+  const ipType = normalizeEnumCode(screening.ipType ?? record.ipType, IP_TYPE_CODES);
+  const ipApplicationNo = String(screening.ipApplicationNo ?? record.ipApplicationNo ?? '').trim();
+  const ipFilingDate = String(screening.ipFilingDate ?? record.ipFilingDate ?? '').trim();
+  if (ipStatus) {
+    const ipTypeOpt = IP_TYPE_OPTIONS.find((o) => o.value === ipType);
+    const ipDetailParts = [
+      ipApplicationNo ? `เลขที่ ${ipApplicationNo}` : '',
+      ipFilingDate ? `วันที่ ${ipFilingDate}` : ''
+    ].filter(Boolean);
+    const ipDetail = ipDetailParts.join(' • ');
+    if (ipStatus === 'NONE') {
+      badges.push({ label: 'IP: ยังไม่ได้ยื่นจดทะเบียน', tone: 'neutral' });
+    } else if (ipStatus === 'PENDING') {
+      badges.push({
+        label: `IP: อยู่ระหว่างยื่น${ipTypeOpt ? ` (${ipTypeOpt.label})` : ''}`,
+        tone: 'info',
+        ...(ipDetail ? { detail: ipDetail } : {})
+      });
+    } else if (ipStatus === 'REGISTERED') {
+      badges.push({
+        label: `IP: จดทะเบียนแล้ว${ipTypeOpt ? ` (${ipTypeOpt.label})` : ''}`,
+        tone: 'success',
+        ...(ipDetail ? { detail: ipDetail } : {})
+      });
+    }
+  }
+
+  const targetUsers = normalizeTargetUsersList(screening.targetUsers ?? record.targetUsers);
+  const targetUsersOther = String(screening.targetUsersOther ?? record.targetUsersOther ?? '').trim();
+  if (targetUsers.length > 0) {
+    const labels = targetUsers
+      .map((code) => TARGET_USER_OPTIONS.find((o) => o.value === code)?.shortLabel)
+      .filter(Boolean);
+    if (labels.length > 0) {
+      badges.push({
+        label: `กลุ่มเป้าหมาย: ${labels.join(', ')}`,
+        tone: 'neutral',
+        ...(targetUsersOther ? { detail: targetUsersOther } : {})
+      });
+    }
+  }
+
+  const memberCount = Array.isArray(record.memberDetails)
+    ? record.memberDetails.filter((m) => String(m?.fullName || '').trim()).length
+    : Array.isArray(record.members)
+    ? record.members.filter((m) => String(typeof m === 'string' ? m : m?.fullName || '').trim()).length
+    : 0;
+  if (memberCount > 0) {
+    badges.push({ label: `สมาชิก ${memberCount} คน`, tone: 'neutral' });
+  }
+  if (memberCount === 2 || record.teamSizeWarning === true) {
+    badges.push({
+      label: 'ทีม 2 คน — โปรดตรวจเงื่อนไขกติกา',
+      tone: 'warning',
+      detail: 'กติการะบุส่งเดี่ยวหรือทีม 3–5 คน'
+    });
+  }
+
+  return badges;
 }
 
 export const DEFAULT_RUBRIC_CRITERIA = [
