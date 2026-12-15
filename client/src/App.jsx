@@ -21,6 +21,17 @@ import {
 import './App.css';
 import ArtifactUploadField from './components/ArtifactUploadField';
 import EditorialSelect from './components/EditorialSelect';
+import PublicCriteriaExplorer from './components/PublicCriteriaExplorer';
+import AdminCriteriaTreeEditor from './components/AdminCriteriaTreeEditor';
+import JudgeScoringPanel from './components/JudgeScoringPanel';
+import JudgingLeaderboardPanel from './components/JudgingLeaderboardPanel';
+import {
+  calculateCriteriaTreeScore,
+  getActiveLeavesForRound,
+  getInitialLeafScoresForRound,
+  resolveCategoryCriteriaTree,
+  validateLeafScores,
+} from './components/criteriaTreeUtils';
 import {
   matchesMultiDomainFilter,
   matchesMultiValueFilter,
@@ -51,7 +62,6 @@ import {
   isSubmissionDeadlinePassed,
   MAX_PROJECTS_PER_ACCOUNT,
   DEFAULT_RUBRIC_CRITERIA,
-  RUBRIC_SCORE_LEVELS,
   calculateWeightedRubricScore,
   validateRubricWeights,
   formatCategoryOptionLabel,
@@ -609,7 +619,11 @@ export default function App() {
   ]);
   const [selectedJudgeYear, setSelectedJudgeYear] = useState(2570);
   const [showJudgingModal, setShowJudgingModal] = useState(false);
-  const [judgingTab, setJudgingTab] = useState('queue'); // 'queue' | 'judges' | 'setup'
+  const [judgingTab, setJudgingTab] = useState('queue'); // 'queue' | 'leaderboard' | 'judges' | 'setup'
+  const [leaderboardRound, setLeaderboardRound] = useState('ROUND_1');
+  const [leaderboardRefreshKey, setLeaderboardRefreshKey] = useState(0);
+  const [categoryCriteriaTrees, setCategoryCriteriaTrees] = useState({});
+  const [criteriaTreeSaving, setCriteriaTreeSaving] = useState(false);
   const [judgeRoundFilter, setJudgeRoundFilter] = useState('ROUND_1'); // 'all' | 'SCREENING' | 'ROUND_1' | 'ROUND_2' | 'ROUND_3'
   const [judgeCategoryFilters, setJudgeCategoryFilters] = useState([]);
   const [judgeLevelFilters, setJudgeLevelFilters] = useState([]);
@@ -815,6 +829,11 @@ export default function App() {
       .then(data => {
         if (data.success) {
           setJudgingSubmissions(Array.isArray(data.data) ? data.data : []);
+          if (data.categoryCriteriaTrees && typeof data.categoryCriteriaTrees === 'object') {
+            setCategoryCriteriaTrees(data.categoryCriteriaTrees);
+          } else {
+            setCategoryCriteriaTrees({});
+          }
           const workspaceRubric = data.rubricConfig || data.rubric?.criteria;
           if (Array.isArray(workspaceRubric) && workspaceRubric.length > 0) {
             setRubricCriteria(workspaceRubric);
@@ -840,24 +859,56 @@ export default function App() {
     }
   };
 
+  const getSubmissionCriteriaTree = (sub) => {
+    if (!sub) return null;
+    const catCode = sub.categoryCode || sub.category;
+    if (catCode && categoryCriteriaTrees?.[catCode]) {
+      return categoryCriteriaTrees[catCode];
+    }
+    const matchedCat = judgeDynamicCategories.find(c => (c.code || c.id) === catCode);
+    if (matchedCat?.criteriaTree) {
+      return matchedCat.criteriaTree;
+    }
+    return resolveCategoryCriteriaTree(matchedCat || catCode, selectedJudgeYear);
+  };
+
   const openEvaluationDrawer = (sub, defaultRound = judgeRoundFilter) => {
     const targetRound = ['ROUND_1', 'ROUND_2', 'ROUND_3'].includes(defaultRound)
       ? defaultRound
       : 'ROUND_1';
+    const tree = getSubmissionCriteriaTree(sub);
     setActiveEvalSubmission(sub);
     setEvalRound(targetRound);
     const existing = Array.isArray(sub.myEvaluations)
       ? sub.myEvaluations.find(ev => ev.round === targetRound)
       : sub.myEvaluations?.[targetRound];
     if (existing && existing.scores) {
-      setEvalScores(existing.scores);
+      if (tree) {
+        const hasTreeKeys = Object.keys(existing.scores).some(k =>
+          tree.leaves?.some(l => l.code === k)
+        );
+        if (hasTreeKeys) {
+          setEvalScores({
+            ...getInitialLeafScoresForRound(tree, targetRound, 4),
+            ...existing.scores
+          });
+        } else {
+          setEvalScores(getInitialLeafScoresForRound(tree, targetRound, 4));
+        }
+      } else {
+        setEvalScores(existing.scores);
+      }
       setEvalComment(existing.comment || '');
     } else {
-      const initialScores = {};
-      for (const crit of rubricCriteria) {
-        initialScores[crit.id] = 4;
+      if (tree) {
+        setEvalScores(getInitialLeafScoresForRound(tree, targetRound, 4));
+      } else {
+        const initialScores = {};
+        for (const crit of rubricCriteria) {
+          initialScores[crit.id] = 4;
+        }
+        setEvalScores(initialScores);
       }
-      setEvalScores(initialScores);
       setEvalComment('');
     }
   };
@@ -865,6 +916,23 @@ export default function App() {
   const handleSaveEvaluation = (e) => {
     e.preventDefault();
     if (!activeEvalSubmission || evalSaving) return;
+    const activeTree = getSubmissionCriteriaTree(activeEvalSubmission);
+    let scoresPayload = evalScores;
+    if (activeTree) {
+      const leafValidation = validateLeafScores(evalScores, activeTree, evalRound);
+      if (!leafValidation.valid) {
+        setJudgingError(
+          `กรุณาให้คะแนนระดับ 0–5 ครบทุกข้อในรอบ ${evalRound} (ขาดข้อ: ${leafValidation.missingCodes.join(', ')})`
+        );
+        return;
+      }
+      const activeLeaves = getActiveLeavesForRound(activeTree, evalRound);
+      scoresPayload = {};
+      for (const leaf of activeLeaves) {
+        scoresPayload[leaf.code] = Number(evalScores[leaf.code] ?? evalScores[leaf.id]);
+      }
+    }
+
     setEvalSaving(true);
     setJudgingError('');
     setJudgingNotice('');
@@ -876,17 +944,21 @@ export default function App() {
       },
       body: JSON.stringify({
         round: evalRound,
-        scores: evalScores,
+        scores: scoresPayload,
         comment: evalComment
       })
     })
       .then(res => res.json())
       .then(data => {
         if (data.success) {
-          const savedTotal = data.data?.weightedTotal ?? data.evaluation?.weightedTotal ?? calculateWeightedRubricScore(evalScores, rubricCriteria);
+          const fallbackScore = activeTree
+            ? calculateCriteriaTreeScore(scoresPayload, activeTree, evalRound)
+            : calculateWeightedRubricScore(scoresPayload, rubricCriteria);
+          const savedTotal = data.data?.weightedTotal ?? data.evaluation?.weightedTotal ?? fallbackScore;
           setJudgingNotice(`บันทึกคะแนน ${evalRound} สำเร็จ (คะแนนรวมถ่วงน้ำหนัก ${savedTotal} / 100)`);
           setActiveEvalSubmission(null);
           fetchJudgingWorkspace(selectedJudgeYear, authToken);
+          setLeaderboardRefreshKey(prev => prev + 1);
         } else {
           setJudgingError(data.message || 'ไม่สามารถบันทึกคะแนนประเมินได้');
         }
@@ -911,6 +983,7 @@ export default function App() {
         if (data.success) {
           setJudgingNotice(successLabel || 'อัปเดตสถานะโครงการเรียบร้อยแล้ว');
           fetchJudgingWorkspace(selectedJudgeYear, authToken);
+          setLeaderboardRefreshKey(prev => prev + 1);
         } else {
           setJudgingError(data.message || 'ไม่สามารถอัปเดตสถานะโครงการได้');
         }
@@ -977,6 +1050,93 @@ export default function App() {
         }
       })
       .catch(() => setJudgingError('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้'));
+  };
+
+  const handleSaveCategoryCriteriaTree = async (categoryCode, criteriaTree) => {
+    setJudgingError('');
+    setJudgingNotice('');
+    setCriteriaTreeSaving(true);
+    try {
+      const res = await fetch(
+        `${API_BASE}/config/categories/${encodeURIComponent(categoryCode)}/criteria-tree`,
+        {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${authToken}`
+          },
+          body: JSON.stringify({
+            year: selectedJudgeYear,
+            criteriaTree
+          })
+        }
+      );
+      const data = await res.json();
+      if (data.success) {
+        const savedTree = data.criteriaTree || criteriaTree;
+        setCategoryCriteriaTrees(prev => ({
+          ...prev,
+          [categoryCode]: savedTree
+        }));
+        setJudgingNotice(
+          data.message || `บันทึกต้นไม้เกณฑ์คะแนนหมวด "${categoryCode}" ประจำปี ${selectedJudgeYear} เรียบร้อยแล้ว`
+        );
+        fetchConfigForYear(selectedJudgeYear, {
+          syncPublic: Number(selectedJudgeYear) === Number(activeCompetitionYear)
+        });
+        fetchJudgingWorkspace(selectedJudgeYear, authToken);
+        setLeaderboardRefreshKey(prev => prev + 1);
+        return true;
+      }
+      const errMsg = data.message || 'ไม่สามารถบันทึกโครงสร้างเกณฑ์คะแนนได้';
+      setJudgingError(errMsg);
+      throw new Error(errMsg);
+    } finally {
+      setCriteriaTreeSaving(false);
+    }
+  };
+
+  const handleResetCategoryCriteriaTree = async (categoryCode) => {
+    setJudgingError('');
+    setJudgingNotice('');
+    setCriteriaTreeSaving(true);
+    try {
+      const res = await fetch(
+        `${API_BASE}/config/categories/${encodeURIComponent(categoryCode)}/criteria-tree/reset`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${authToken}`
+          },
+          body: JSON.stringify({ year: selectedJudgeYear })
+        }
+      );
+      const data = await res.json();
+      if (data.success) {
+        const resetTree = data.criteriaTree;
+        if (resetTree) {
+          setCategoryCriteriaTrees(prev => ({
+            ...prev,
+            [categoryCode]: resetTree
+          }));
+        }
+        setJudgingNotice(
+          data.message || `รีเซ็ตต้นไม้เกณฑ์คะแนนหมวด "${categoryCode}" กลับเป็นค่าเริ่มต้น 2570 เรียบร้อยแล้ว`
+        );
+        fetchConfigForYear(selectedJudgeYear, {
+          syncPublic: Number(selectedJudgeYear) === Number(activeCompetitionYear)
+        });
+        fetchJudgingWorkspace(selectedJudgeYear, authToken);
+        setLeaderboardRefreshKey(prev => prev + 1);
+        return resetTree;
+      }
+      const errMsg = data.message || 'ไม่สามารถรีเซ็ตโครงสร้างเกณฑ์คะแนนได้';
+      setJudgingError(errMsg);
+      throw new Error(errMsg);
+    } finally {
+      setCriteriaTreeSaving(false);
+    }
   };
 
   const handleSaveRubricWeights = (e) => {
@@ -1696,6 +1856,8 @@ export default function App() {
     setDraftNotice('');
     setPortalTab('login');
     setShowJudgingModal(false);
+    setJudgingTab('queue');
+    setCategoryCriteriaTrees({});
     setSelectedJudgeYear(resetYear);
     setJudgeRoyalTrophyPublished(royalTrophyPublished);
     setJudgeSharedCriteria(sharedCriteria);
@@ -3349,7 +3511,7 @@ export default function App() {
                   <div className="prep-step-card">
                     <div className="prep-step-num">02</div>
                     <h3>แบบฟอร์มข้อเสนอโครงการ (PDF)</h3>
-                    <p>กรอกตามแบบฟอร์มมาตรฐานความยาวไม่เกิน 10 หน้า A4 และแปลงเป็น PDF</p>
+                    <p>กรอกตามแบบฟอร์มมาตรฐานความยาวไม่เกิน 20 หน้า A4 และแปลงเป็น PDF</p>
                     <div className="prep-download-links">
                       <a
                         href={getAssetUrl('/docs/Proposal_Template_2570.docx')}
@@ -3358,6 +3520,22 @@ export default function App() {
                       >
                         <Download className="w-3.5 h-3.5" />
                         <span>แบบฟอร์มเสนอผลงาน (.docx)</span>
+                      </a>
+                      <a
+                        href={getAssetUrl('/docs/Proposal_Template_2570.pdf')}
+                        download="Proposal_Template_2570.pdf"
+                        className="prep-download-link"
+                      >
+                        <FileText className="w-3.5 h-3.5" />
+                        <span>ตัวอย่างแบบฟอร์ม (.pdf)</span>
+                      </a>
+                      <a
+                        href={getAssetUrl('/docs/KMUTNB_Innovation_Awards_2027_Criteria_Draft_5Categories.pdf')}
+                        download="ร่างเกณฑ์การตัดสิน_พร้อมหัวข้อย่อย_5หมวด_KMUTNB_2570.pdf"
+                        className="prep-download-link"
+                      >
+                        <FileText className="w-3.5 h-3.5" />
+                        <span>ร่างเกณฑ์การตัดสิน 5 หมวด (.pdf)</span>
                       </a>
                       <a
                         href={getAssetUrl('/docs/KMUTNB_Innovation_Awards_2027_Guidelines.pdf')}
@@ -3773,7 +3951,7 @@ export default function App() {
                   <span className="standard-num-badge">01 • ข้อเสนอโครงการ</span>
                   <h3 style={{ fontSize: '1.05rem' }}>เอกสารข้อเสนอโครงการ (PDF)</h3>
                   <p style={{ fontSize: '0.9rem', color: 'var(--ink-secondary)', lineHeight: 1.7 }}>
-                    เขียนตามแบบฟอร์มที่โครงการกำหนด ความยาวเนื้อหาไม่เกิน 10 หน้ากระดาษ A4 แล้วบันทึกเป็นไฟล์ PDF
+                    เขียนตามแบบฟอร์มที่โครงการกำหนด ความยาวรวมไม่เกิน 20 หน้ากระดาษ A4 แล้วบันทึกเป็นไฟล์ PDF
                   </p>
                   <ul className="standard-req-list">
                     <li><span aria-hidden="true">•</span><span>สรุปย่อผลงานและที่มาของปัญหา</span></li>
@@ -3811,8 +3989,8 @@ export default function App() {
 
               <div className="general-rules-box" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
                 <div>
-                  <h3 style={{ fontSize: '1rem', marginBottom: '2px' }}>ดาวน์โหลดแบบฟอร์มและประกาศเกณฑ์ฉบับทางการ</h3>
-                  <p style={{ fontSize: '0.86rem', color: 'var(--ink-secondary)' }}>ใช้แบบฟอร์ม Word (.docx) เพื่อจัดทำข้อเสนอโครงการและแปลงเป็น PDF ก่อนอัปโหลด</p>
+                  <h3 style={{ fontSize: '1rem', marginBottom: '2px' }}>ดาวน์โหลดแบบฟอร์มส่งผลงาน ร่างเกณฑ์การตัดสิน และประกาศเกณฑ์</h3>
+                  <p style={{ fontSize: '0.86rem', color: 'var(--ink-secondary)' }}>เลือกดาวน์โหลดแบบฟอร์ม (.docx/.pdf) เกณฑ์ภาพรวม และร่างเกณฑ์พร้อมหัวข้อย่อยทั้ง 5 หมวด</p>
                 </div>
                 <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
                   <a
@@ -3824,48 +4002,72 @@ export default function App() {
                     <span>แบบฟอร์มเสนอผลงาน (.docx)</span>
                   </a>
                   <a
+                    href={getAssetUrl('/docs/Proposal_Template_2570.pdf')}
+                    download="Proposal_Template_2570.pdf"
+                    className="btn-outline-editorial"
+                  >
+                    <FileText className="w-4 h-4" />
+                    <span>ตัวอย่างแบบฟอร์ม (.pdf)</span>
+                  </a>
+                  <a
+                    href={getAssetUrl('/docs/KMUTNB_Innovation_Awards_2027_Criteria_Overview.pdf')}
+                    download="เกณฑ์การตัดสินภาพรวม_5หมวด_KMUTNB_2570.pdf"
+                    className="btn-outline-editorial"
+                  >
+                    <FileText className="w-4 h-4" />
+                    <span>เกณฑ์ภาพรวม 5 หมวด (.pdf)</span>
+                  </a>
+                  <a
+                    href={getAssetUrl('/docs/KMUTNB_Innovation_Awards_2027_Criteria_Draft_5Categories.pdf')}
+                    download="ร่างเกณฑ์การตัดสิน_พร้อมหัวข้อย่อย_5หมวด_KMUTNB_2570.pdf"
+                    className="btn-outline-editorial"
+                  >
+                    <FileText className="w-4 h-4" />
+                    <span>ร่างเกณฑ์พร้อมหัวข้อย่อย (.pdf)</span>
+                  </a>
+                  <a
+                    href={getAssetUrl('/docs/KMUTNB_Innovation_Awards_2027_Criteria_Draft_5Categories.docx')}
+                    download="ร่างเกณฑ์การตัดสิน_พร้อมหัวข้อย่อย_5หมวด_KMUTNB_2570.docx"
+                    className="btn-outline-editorial"
+                  >
+                    <Download className="w-4 h-4" />
+                    <span>ร่างเกณฑ์ฯ (.docx)</span>
+                  </a>
+                  <a
                     href={getAssetUrl('/docs/KMUTNB_Innovation_Awards_2027_Guidelines.pdf')}
                     download="KMUTNB_Innovation_Awards_2027_Guidelines.pdf"
                     className="btn-outline-editorial"
                   >
                     <FileText className="w-4 h-4" />
-                    <span>เกณฑ์การประกวด 2570 (.pdf)</span>
+                    <span>เกณฑ์การประกวดฉบับเต็ม 2570 (.pdf)</span>
                   </a>
                 </div>
               </div>
             </section>
 
-            {/* SUB-SECTION 5: หลักเกณฑ์การพิจารณา (100-PT WEIGHTED RUBRIC) */}
+            {/* SUB-SECTION 5: หลักเกณฑ์การพิจารณา (PER-CATEGORY EAS LEAF-WEIGHTING EXPLORER) */}
             <section id="criteria">
               <div className="section-header" style={{ marginBottom: '20px' }}>
                 <h2>5. หลักเกณฑ์การพิจารณาตัดสินและสัดส่วนคะแนน</h2>
-                <p>คณะกรรมการพิจารณาให้คะแนนจาก 5 ด้านหลัก รวม 100 คะแนนเต็ม</p>
+                <p>
+                  {Number(activeCompetitionYear) >= 2570
+                    ? 'เกณฑ์ประเมิน 5 ด้านหลักแยกน้ำหนักเฉพาะทางตามทั้ง 5 หมวดนวัตกรรม (สเกล 0–5 คะแนน • รวม 100 คะแนนเต็มทุกหมวด)'
+                    : 'คณะกรรมการพิจารณาให้คะแนนจาก 5 ด้านหลัก รวม 100 คะแนนเต็ม'}
+                </p>
               </div>
 
-              <div className="criteria-grid">
-                {rubricCriteria.map((crit, idx) => {
-                  const weight = Number(crit.weight) || 0;
-                  return (
-                    <div key={crit.id || idx} className="criteria-card">
-                      <div className="criteria-header">
-                        <h3>{crit.titleTh}</h3>
-                        <span className="criteria-score-badge">{weight}% ({weight} คะแนน)</span>
-                      </div>
-                      <div
-                        className="criteria-progress-bg"
-                        role="progressbar"
-                        aria-valuenow={weight}
-                        aria-valuemin={0}
-                        aria-valuemax={100}
-                        aria-label={`${crit.titleTh} ${weight} เปอร์เซ็นต์`}
-                      >
-                        <div className="criteria-progress-fill" style={{ width: `${Math.min(100, Math.max(0, weight))}%` }} />
-                      </div>
-                      <p>{crit.description || 'พิจารณาตามระดับคุณภาพของนวัตกรรม หลักฐานผลการทดสอบ และศักยภาพการนำไปใช้จริง'}</p>
-                    </div>
-                  );
-                })}
-              </div>
+              <PublicCriteriaExplorer
+                categories={dynamicCategories}
+                year={activeCompetitionYear}
+                royalTrophyPublished={royalTrophyPublished}
+                royalTrophyLabel={royalTrophyPublished ? ROYAL_TROPHY_SHORT_LABEL : HONORARY_TROPHY_LABEL}
+                guidelinesPdfUrl={getAssetUrl('/docs/KMUTNB_Innovation_Awards_2027_Guidelines.pdf')}
+                criteriaOverviewPdfUrl={getAssetUrl('/docs/KMUTNB_Innovation_Awards_2027_Criteria_Overview.pdf')}
+                criteriaDraftPdfUrl={getAssetUrl('/docs/KMUTNB_Innovation_Awards_2027_Criteria_Draft_5Categories.pdf')}
+                criteriaDraftDocxUrl={getAssetUrl('/docs/KMUTNB_Innovation_Awards_2027_Criteria_Draft_5Categories.docx')}
+                proposalTemplateDocxUrl={getAssetUrl('/docs/Proposal_Template_2570.docx')}
+                rubricCriteria={rubricCriteria}
+              />
             </section>
           </div>
         </main>
@@ -4454,23 +4656,6 @@ export default function App() {
 
                   <div className="contact-download-list">
                     <a
-                      href={getAssetUrl('/docs/KMUTNB_Innovation_Awards_2027_Guidelines.pdf')}
-                      download="KMUTNB_Innovation_Awards_2027_Guidelines.pdf"
-                      aria-label="ดาวน์โหลดเอกสารประกาศเกณฑ์การประกวดฉบับทางการ 2570 (PDF)"
-                      className="contact-download-item"
-                      style={{ textDecoration: 'none' }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                        <FileText className="w-5 h-5" style={{ color: 'var(--kmutnb-vermilion)' }} />
-                        <div>
-                          <div style={{ color: 'var(--ink-primary)', fontWeight: 700 }}>ประกาศเกณฑ์การประกวดฉบับทางการ 2570.pdf</div>
-                          <div style={{ fontSize: '0.78rem', color: 'var(--ink-muted)' }}>เอกสาร PDF ฉบับทางการ • คลิกเพื่อดาวน์โหลด</div>
-                        </div>
-                      </div>
-                      <Download className="w-4 h-4" style={{ color: 'var(--kmutnb-vermilion)' }} />
-                    </a>
-
-                    <a
                       href={getAssetUrl('/docs/Proposal_Template_2570.docx')}
                       download="Proposal_Template_2570.docx"
                       aria-label="ดาวน์โหลดแบบฟอร์มข้อเสนอโครงการ ประจำปี 2570 (.docx)"
@@ -4481,7 +4666,92 @@ export default function App() {
                         <FileText className="w-5 h-5" style={{ color: 'var(--kmutnb-vermilion)' }} />
                         <div>
                           <div style={{ color: 'var(--ink-primary)', fontWeight: 700 }}>แบบฟอร์มข้อเสนอโครงการ ประจำปี 2570 (.docx)</div>
-                          <div style={{ fontSize: '0.78rem', color: 'var(--ink-muted)' }}>เอกสารแบบฟอร์ม Word • คลิกเพื่อดาวน์โหลด</div>
+                          <div style={{ fontSize: '0.78rem', color: 'var(--ink-muted)' }}>เอกสารแบบฟอร์ม Word สำหรับกรอกส่งผลงาน • คลิกเพื่อดาวน์โหลด</div>
+                        </div>
+                      </div>
+                      <Download className="w-4 h-4" style={{ color: 'var(--kmutnb-vermilion)' }} />
+                    </a>
+
+                    <a
+                      href={getAssetUrl('/docs/Proposal_Template_2570.pdf')}
+                      download="Proposal_Template_2570.pdf"
+                      aria-label="ดาวน์โหลดตัวอย่างแบบฟอร์มข้อเสนอโครงการ ประจำปี 2570 (.pdf)"
+                      className="contact-download-item"
+                      style={{ textDecoration: 'none' }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                        <FileText className="w-5 h-5" style={{ color: 'var(--kmutnb-vermilion)' }} />
+                        <div>
+                          <div style={{ color: 'var(--ink-primary)', fontWeight: 700 }}>ตัวอย่างแบบฟอร์มข้อเสนอโครงการ ประจำปี 2570 (.pdf)</div>
+                          <div style={{ fontSize: '0.78rem', color: 'var(--ink-muted)' }}>ไฟล์ PDF ดูตัวอย่างหัวข้อและรูปแบบเอกสาร • คลิกเพื่อดาวน์โหลด</div>
+                        </div>
+                      </div>
+                      <Download className="w-4 h-4" style={{ color: 'var(--kmutnb-vermilion)' }} />
+                    </a>
+
+                    <a
+                      href={getAssetUrl('/docs/KMUTNB_Innovation_Awards_2027_Criteria_Overview.pdf')}
+                      download="เกณฑ์การตัดสินภาพรวม_5หมวด_KMUTNB_2570.pdf"
+                      aria-label="ดาวน์โหลดเกณฑ์การตัดสินภาพรวม 5 หมวด ประจำปี 2570 (PDF)"
+                      className="contact-download-item"
+                      style={{ textDecoration: 'none' }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                        <FileText className="w-5 h-5" style={{ color: 'var(--kmutnb-vermilion)' }} />
+                        <div>
+                          <div style={{ color: 'var(--ink-primary)', fontWeight: 700 }}>เกณฑ์การตัดสินภาพรวม 5 หมวด (4 หน้า .pdf)</div>
+                          <div style={{ fontSize: '0.78rem', color: 'var(--ink-muted)' }}>สรุปสัดส่วนคะแนน 5 ด้านหลักแยกตามหมวดสำหรับผู้สมัคร • คลิกเพื่อดาวน์โหลด</div>
+                        </div>
+                      </div>
+                      <Download className="w-4 h-4" style={{ color: 'var(--kmutnb-vermilion)' }} />
+                    </a>
+
+                    <a
+                      href={getAssetUrl('/docs/KMUTNB_Innovation_Awards_2027_Criteria_Draft_5Categories.pdf')}
+                      download="ร่างเกณฑ์การตัดสิน_พร้อมหัวข้อย่อย_5หมวด_KMUTNB_2570.pdf"
+                      aria-label="ดาวน์โหลดร่างเกณฑ์การตัดสินพร้อมหัวข้อย่อย 5 หมวด ประจำปี 2570 (PDF)"
+                      className="contact-download-item"
+                      style={{ textDecoration: 'none' }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                        <FileText className="w-5 h-5" style={{ color: 'var(--kmutnb-vermilion)' }} />
+                        <div>
+                          <div style={{ color: 'var(--ink-primary)', fontWeight: 700 }}>ร่างเกณฑ์การตัดสินพร้อมหัวข้อย่อย 5 หมวด (7 หน้า .pdf)</div>
+                          <div style={{ fontSize: '0.78rem', color: 'var(--ink-muted)' }}>รายละเอียดหัวข้อย่อย 49 ข้อ แยก 1 หมวดต่อ 1 หน้า • คลิกเพื่อดาวน์โหลด</div>
+                        </div>
+                      </div>
+                      <Download className="w-4 h-4" style={{ color: 'var(--kmutnb-vermilion)' }} />
+                    </a>
+
+                    <a
+                      href={getAssetUrl('/docs/KMUTNB_Innovation_Awards_2027_Criteria_Draft_5Categories.docx')}
+                      download="ร่างเกณฑ์การตัดสิน_พร้อมหัวข้อย่อย_5หมวด_KMUTNB_2570.docx"
+                      aria-label="ดาวน์โหลดร่างเกณฑ์การตัดสินพร้อมหัวข้อย่อย 5 หมวด ประจำปี 2570 (.docx)"
+                      className="contact-download-item"
+                      style={{ textDecoration: 'none' }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                        <FileText className="w-5 h-5" style={{ color: 'var(--kmutnb-vermilion)' }} />
+                        <div>
+                          <div style={{ color: 'var(--ink-primary)', fontWeight: 700 }}>ร่างเกณฑ์การตัดสินพร้อมหัวข้อย่อย 5 หมวด (.docx)</div>
+                          <div style={{ fontSize: '0.78rem', color: 'var(--ink-muted)' }}>ไฟล์ Word สำหรับคณะทำงานแก้ไขและปรับน้ำหนัก • คลิกเพื่อดาวน์โหลด</div>
+                        </div>
+                      </div>
+                      <Download className="w-4 h-4" style={{ color: 'var(--kmutnb-vermilion)' }} />
+                    </a>
+
+                    <a
+                      href={getAssetUrl('/docs/KMUTNB_Innovation_Awards_2027_Guidelines.pdf')}
+                      download="KMUTNB_Innovation_Awards_2027_Guidelines.pdf"
+                      aria-label="ดาวน์โหลดเอกสารประกาศเกณฑ์การประกวดฉบับทางการ 2570 (PDF)"
+                      className="contact-download-item"
+                      style={{ textDecoration: 'none' }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                        <FileText className="w-5 h-5" style={{ color: 'var(--kmutnb-vermilion)' }} />
+                        <div>
+                          <div style={{ color: 'var(--ink-primary)', fontWeight: 700 }}>ประกาศเกณฑ์การประกวดฉบับเต็ม 2570 (22 หน้า .pdf)</div>
+                          <div style={{ fontSize: '0.78rem', color: 'var(--ink-muted)' }}>เอกสารหลักเกณฑ์ฉบับสมบูรณ์รวมตาราง TRL / SRL • คลิกเพื่อดาวน์โหลด</div>
                         </div>
                       </div>
                       <Download className="w-4 h-4" style={{ color: 'var(--kmutnb-vermilion)' }} />
@@ -5526,7 +5796,7 @@ export default function App() {
                           year={String(activeCompetitionYear || '2570')}
                           resolveUrl={getAssetUrl}
                         >
-                          <div style={{ marginTop: '8px' }}>
+                          <div style={{ marginTop: '8px', display: 'flex', flexWrap: 'wrap', gap: '12px' }}>
                             <a
                               href={getAssetUrl('/docs/Proposal_Template_2570.docx')}
                               download="Proposal_Template_2570.docx"
@@ -5534,6 +5804,22 @@ export default function App() {
                             >
                               <Download className="w-3.5 h-3.5" />
                               <span>ยังไม่มีแบบฟอร์ม? ดาวน์โหลดแบบฟอร์มข้อเสนอโครงการ (.docx)</span>
+                            </a>
+                            <a
+                              href={getAssetUrl('/docs/Proposal_Template_2570.pdf')}
+                              download="Proposal_Template_2570.pdf"
+                              className="prep-download-link"
+                            >
+                              <FileText className="w-3.5 h-3.5" />
+                              <span>ตัวอย่างแบบฟอร์ม (.pdf)</span>
+                            </a>
+                            <a
+                              href={getAssetUrl('/docs/KMUTNB_Innovation_Awards_2027_Criteria_Draft_5Categories.pdf')}
+                              download="ร่างเกณฑ์การตัดสิน_พร้อมหัวข้อย่อย_5หมวด_KMUTNB_2570.pdf"
+                              className="prep-download-link"
+                            >
+                              <FileText className="w-3.5 h-3.5" />
+                              <span>ร่างเกณฑ์การตัดสิน 5 หมวด (.pdf)</span>
                             </a>
                           </div>
                         </ArtifactUploadField>
@@ -6646,7 +6932,7 @@ export default function App() {
             aria-modal="true"
             tabIndex={-1}
             aria-labelledby="judging-modal-title"
-            style={{ maxWidth: '1080px', width: '95vw' }}
+            style={{ maxWidth: '1160px', width: '95vw' }}
           >
             <div className="modal-scroll-body">
             <div className="modal-header-bar">
@@ -6712,6 +6998,15 @@ export default function App() {
               >
                 <FileText className="w-4 h-4" />
                 <span>ประเมินและคัดกรองผลงาน ({judgingSubmissions.length})</span>
+              </button>
+              <button
+                type="button"
+                className={judgingTab === 'leaderboard' ? 'btn-solid-primary' : 'btn-outline-editorial'}
+                style={{ padding: '8px 14px', fontSize: '0.84rem' }}
+                onClick={() => setJudgingTab('leaderboard')}
+              >
+                <TrophyChaliceMark className="w-4 h-4" />
+                <span>ตารางจัดอันดับคะแนน (Leaderboard)</span>
               </button>
               {user?.role === 'ADMIN' && (
                 <>
@@ -6807,105 +7102,88 @@ export default function App() {
                 </div>
 
                 {/* Active Weighted Rubric Evaluative Drawer */}
-                {activeEvalSubmission && (
-                  <form
-                    onSubmit={handleSaveEvaluation}
-                    className="admin-panel-section"
-                    style={{ background: '#FFFDFB', borderColor: 'var(--kmutnb-vermilion)', marginBottom: '18px' }}
-                  >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap', marginBottom: '12px' }}>
-                      <div>
-                        <span className="badge-category" style={{ marginRight: '8px' }}>{activeEvalSubmission.trackingCode}</span>
-                        <strong style={{ color: 'var(--ink-primary)', fontSize: '1rem' }}>{activeEvalSubmission.titleTh}</strong>
-                      </div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                        <EditorialSelect
-                          size="compact"
-                          ariaLabel="เลือกรอบการประเมิน"
-                          style={{ width: 'auto', minWidth: '230px' }}
-                          value={evalRound}
-                          onChange={val => openEvaluationDrawer(activeEvalSubmission, val)}
-                          options={[
-                            { value: 'ROUND_1', label: 'รอบที่ 1 (คัดเลือกเอกสาร)' },
-                            { value: 'ROUND_2', label: 'รอบที่ 2 (ออนไลน์ + POSTER)' },
-                            { value: 'ROUND_3', label: 'รอบที่ 3 (รอบชิงชนะเลิศ)' },
-                          ]}
-                        />
-                        <span style={{ padding: '6px 12px', borderRadius: '999px', background: 'var(--status-success-bg)', border: '1px solid var(--status-success-border)', color: 'var(--status-success-ink)', fontWeight: 700, fontSize: '0.88rem' }}>
-                          คะแนนรวมถ่วงน้ำหนัก: {calculateWeightedRubricScore(evalScores, rubricCriteria)} / 100
-                        </span>
-                      </div>
-                    </div>
+                {activeEvalSubmission && (() => {
+                  const activeEvalTree = getSubmissionCriteriaTree(activeEvalSubmission);
+                  const activeEvalCatCode = activeEvalSubmission.categoryCode || activeEvalSubmission.category;
+                  const activeEvalCatObj = judgeDynamicCategories.find(
+                    c => (c.code || c.id) === activeEvalCatCode
+                  );
+                  const activeEvalCatName =
+                    activeEvalSubmission.categoryNameTh || activeEvalCatObj?.nameTh || activeEvalCatCode || '';
+                  const activeEvalTotal = activeEvalTree
+                    ? calculateCriteriaTreeScore(evalScores, activeEvalTree, evalRound)
+                    : calculateWeightedRubricScore(evalScores, rubricCriteria);
 
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '14px' }}>
-                      {rubricCriteria.map(crit => (
-                        <div
-                          key={crit.id}
-                          style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-hairline)', borderRadius: '10px', padding: '12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}
-                        >
-                          <div style={{ flex: 1, minWidth: '240px' }}>
-                            <div style={{ fontWeight: 700, color: 'var(--ink-primary)', fontSize: '0.9rem' }}>
-                              {crit.titleTh} <span style={{ color: 'var(--kmutnb-vermilion)', fontFamily: 'var(--font-mono)' }}>(น้ำหนัก {crit.weight}%)</span>
-                            </div>
-                            {crit.description && (
-                              <div style={{ fontSize: '0.8rem', color: 'var(--ink-secondary)', marginTop: '2px' }}>{crit.description}</div>
-                            )}
-                          </div>
-                          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                            {RUBRIC_SCORE_LEVELS.map(lvl => {
-                              const selected = Number(evalScores[crit.id]) === lvl.score;
-                              return (
-                                <button
-                                  key={lvl.score}
-                                  type="button"
-                                  onClick={() => setEvalScores(prev => ({ ...prev, [crit.id]: lvl.score }))}
-                                  style={{
-                                    padding: '6px 10px',
-                                    minHeight: '44px',
-                                    borderRadius: '8px',
-                                    border: selected ? '1px solid var(--kmutnb-vermilion)' : '1px solid var(--border-strong)',
-                                    background: selected ? 'var(--kmutnb-vermilion)' : 'var(--bg-surface)',
-                                    color: selected ? '#FFFFFF' : 'var(--ink-secondary)',
-                                    fontWeight: selected ? 700 : 500,
-                                    fontSize: '0.8rem',
-                                    cursor: 'pointer'
-                                  }}
-                                >
-                                  {lvl.score} ({lvl.label || lvl.labelTh})
-                                </button>
-                              );
-                            })}
-                          </div>
+                  return (
+                    <form
+                      onSubmit={handleSaveEvaluation}
+                      className="admin-panel-section"
+                      style={{ background: '#FFFDFB', borderColor: 'var(--kmutnb-vermilion)', marginBottom: '18px' }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap', marginBottom: '12px' }}>
+                        <div>
+                          <span className="badge-category" style={{ marginRight: '8px' }}>{activeEvalSubmission.trackingCode}</span>
+                          <strong style={{ color: 'var(--ink-primary)', fontSize: '1rem' }}>{activeEvalSubmission.titleTh}</strong>
                         </div>
-                      ))}
-                    </div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                          <EditorialSelect
+                            size="compact"
+                            ariaLabel="เลือกรอบการประเมิน"
+                            style={{ width: 'auto', minWidth: '230px' }}
+                            value={evalRound}
+                            onChange={val => openEvaluationDrawer(activeEvalSubmission, val)}
+                            options={[
+                              { value: 'ROUND_1', label: 'รอบที่ 1 (คัดเลือกเอกสาร)' },
+                              { value: 'ROUND_2', label: 'รอบที่ 2 (ออนไลน์ + POSTER)' },
+                              { value: 'ROUND_3', label: 'รอบที่ 3 (รอบชิงชนะเลิศ)' },
+                            ]}
+                          />
+                          <span className="eas-num" style={{ padding: '6px 12px', borderRadius: '999px', background: 'var(--status-success-bg)', border: '1px solid var(--status-success-border)', color: 'var(--status-success-ink)', fontWeight: 700, fontSize: '0.88rem' }}>
+                            คะแนนรวมถ่วงน้ำหนัก: {Number(activeEvalTotal).toFixed(2)} / 100
+                          </span>
+                        </div>
+                      </div>
 
-                    <div className="form-group" style={{ marginBottom: '12px' }}>
-                      <label className="form-label" style={{ fontSize: '0.82rem' }}>ข้อเสนอแนะจากกรรมการ (Feedback / Comment)</label>
-                      <textarea
-                        className="form-input"
-                        rows={2}
-                        placeholder="ระบุจุดเด่นหรือข้อเสนอแนะเพื่อพัฒนาผลงาน..."
-                        value={evalComment}
-                        onChange={e => setEvalComment(e.target.value)}
-                      />
-                    </div>
+                      <div style={{ marginBottom: '14px' }}>
+                        <JudgeScoringPanel
+                          criteriaTree={activeEvalTree}
+                          round={evalRound}
+                          scores={evalScores}
+                          onChange={setEvalScores}
+                          rubricCriteria={rubricCriteria}
+                          categoryNameTh={activeEvalCatName}
+                          showLivePreview={true}
+                          disabled={evalSaving}
+                        />
+                      </div>
 
-                    <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end' }}>
-                      <button
-                        type="button"
-                        className="btn-outline-editorial"
-                        onClick={() => setActiveEvalSubmission(null)}
-                      >
-                        ยกเลิก
-                      </button>
-                      <button type="submit" className="btn-solid-primary" disabled={evalSaving}>
-                        <Save className="w-4 h-4" />
-                        <span>{evalSaving ? 'กำลังบันทึกคะแนน...' : 'ยืนยันการบันทึกคะแนนรูบริก'}</span>
-                      </button>
-                    </div>
-                  </form>
-                )}
+                      <div className="form-group" style={{ marginBottom: '12px' }}>
+                        <label className="form-label" style={{ fontSize: '0.82rem' }}>ข้อเสนอแนะจากกรรมการ (Feedback / Comment)</label>
+                        <textarea
+                          className="form-input"
+                          rows={2}
+                          placeholder="ระบุจุดเด่นหรือข้อเสนอแนะเพื่อพัฒนาผลงาน..."
+                          value={evalComment}
+                          onChange={e => setEvalComment(e.target.value)}
+                        />
+                      </div>
+
+                      <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end' }}>
+                        <button
+                          type="button"
+                          className="btn-outline-editorial"
+                          onClick={() => setActiveEvalSubmission(null)}
+                        >
+                          ยกเลิก
+                        </button>
+                        <button type="submit" className="btn-solid-primary" disabled={evalSaving}>
+                          <Save className="w-4 h-4" />
+                          <span>{evalSaving ? 'กำลังบันทึกคะแนน...' : 'ยืนยันการบันทึกคะแนน'}</span>
+                        </button>
+                      </div>
+                    </form>
+                  );
+                })()}
 
                 {/* Submission Cards List */}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
@@ -6971,12 +7249,35 @@ export default function App() {
                             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '8px' }}>
                               <div style={{ textAlign: 'right', fontSize: '0.82rem', color: 'var(--ink-secondary)' }}>
                                 <div>
-                                  ค่าเฉลี่ย {activeSummaryRound}:{' '}
-                                  <strong style={{ color: 'var(--honor-gold)', fontSize: '0.98rem' }}>
-                                    {roundAvg !== null ? `${roundAvg} / 100` : 'ยังไม่มีผลประเมิน'}
+                                  Mean ({activeSummaryRound}):{' '}
+                                  <strong className="eas-num" style={{ color: 'var(--honor-gold)', fontSize: '0.98rem' }}>
+                                    {roundAvg !== null ? `${Number(roundAvg).toFixed(2)} / 100` : 'ยังไม่มีผลประเมิน'}
                                   </strong>{' '}
                                   ({rawStats.count || 0} กรรมการ)
                                 </div>
+                                {(rawStats.count || 0) > 1 && (
+                                  <div className="eas-queue-stats-row eas-num">
+                                    <span>
+                                      SD:{' '}
+                                      <strong>
+                                        {rawStats.sd !== null && rawStats.sd !== undefined
+                                          ? Number(rawStats.sd).toFixed(2)
+                                          : '—'}
+                                      </strong>
+                                    </span>
+                                    <span>•</span>
+                                    <span>
+                                      Trimmed Mean:{' '}
+                                      <strong>
+                                        {(rawStats.count || 0) >= 3 &&
+                                        rawStats.trimmedMean !== null &&
+                                        rawStats.trimmedMean !== undefined
+                                          ? Number(rawStats.trimmedMean).toFixed(2)
+                                          : '— (≥3 กรรมการ)'}
+                                      </strong>
+                                    </span>
+                                  </div>
+                                )}
                               </div>
 
                               <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
@@ -6987,7 +7288,7 @@ export default function App() {
                                   onClick={() => openEvaluationDrawer(sub, activeSummaryRound)}
                                 >
                                   <CheckSquare className="w-3.5 h-3.5" />
-                                  <span>ให้คะแนนรูบริก (1-5)</span>
+                                  <span>{getSubmissionCriteriaTree(sub) ? 'ให้คะแนน (0–5)' : 'ให้คะแนนรูบริก (1-5)'}</span>
                                 </button>
 
                                 {user?.role === 'ADMIN' && (
@@ -7049,6 +7350,29 @@ export default function App() {
                     })}
                 </div>
               </div>
+            )}
+
+            {/* TAB 1B: JUDGING LEADERBOARD & TIE-AWARE RANKING */}
+            {judgingTab === 'leaderboard' && (
+              <JudgingLeaderboardPanel
+                year={Number(selectedJudgeYear)}
+                categories={judgeDynamicCategories}
+                educationLevels={judgeDynamicLevels}
+                round={leaderboardRound}
+                onRoundChange={setLeaderboardRound}
+                apiBase={API_BASE}
+                authToken={authToken}
+                refreshKey={leaderboardRefreshKey}
+                onSelectSubmission={(entry) => {
+                  const matched = judgingSubmissions.find(
+                    s => s.id === entry.submissionId || s.trackingCode === entry.trackingCode
+                  );
+                  if (matched) {
+                    setJudgingTab('queue');
+                    openEvaluationDrawer(matched, leaderboardRound);
+                  }
+                }}
+              />
             )}
 
             {/* TAB 2: ADMIN JUDGE MANAGEMENT & CATEGORY ASSIGNMENT */}
@@ -7244,7 +7568,22 @@ export default function App() {
                   </div>
                 </form>
 
-                {/* 1. Rubric Weights Editor */}
+                {/* 1A. Per-Category EAS Criteria Tree Editor (2570+) */}
+                <AdminCriteriaTreeEditor
+                  categories={judgeDynamicCategories.map(cat => {
+                    const code = cat.code || cat.id;
+                    return {
+                      ...cat,
+                      criteriaTree: categoryCriteriaTrees[code] || cat.criteriaTree || null
+                    };
+                  })}
+                  year={Number(selectedJudgeYear)}
+                  onSave={handleSaveCategoryCriteriaTree}
+                  onReset={handleResetCategoryCriteriaTree}
+                  saving={criteriaTreeSaving}
+                />
+
+                {/* 1. Rubric Weights Editor (Legacy < 2570 Fallback) */}
                 <form onSubmit={handleSaveRubricWeights} className="admin-panel-section">
                   {(() => {
                     const totalRubricWeight = rubricCriteria.reduce((sum, c) => sum + (Number(c.weight) || 0), 0);
