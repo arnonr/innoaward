@@ -14,6 +14,7 @@ import {
   CATEGORIES_2569_LEGACY,
   DEFAULT_SHARED_CRITERIA_2570,
 } from '../src/modules/config/competition-defaults';
+import { getDefaultCriteriaTree2570 } from '../src/modules/config/criteria-2570-defaults';
 import { DEFAULT_RUBRIC_CONFIG } from '../src/modules/judging/rubric-utils';
 
 const prisma = new PrismaClient();
@@ -228,6 +229,16 @@ async function main() {
 
       for (const catSpec of CATEGORIES_2570_DEFAULTS) {
         const cat = categoryMap.get(catSpec.code);
+        const defaultCriteriaTree = getDefaultCriteriaTree2570(catSpec.code);
+        const existingYearCat = await prisma.competitionYearCategory.findUnique({
+          where: {
+            competitionYearId_categoryId: {
+              competitionYearId: createdYear.id,
+              categoryId: cat.id,
+            },
+          },
+          select: { criteriaTree: true },
+        });
         const guideFields = {
           customNameEn: catSpec.nameEn,
           summaryTh: catSpec.summaryTh,
@@ -250,11 +261,15 @@ async function main() {
             customNameTh: null,
             customDescription: null,
             ...guideFields,
+            ...(existingYearCat?.criteriaTree == null && defaultCriteriaTree
+              ? { criteriaTree: defaultCriteriaTree as any }
+              : {}),
           },
           create: {
             competitionYearId: createdYear.id,
             categoryId: cat.id,
             ...guideFields,
+            ...(defaultCriteriaTree ? { criteriaTree: defaultCriteriaTree as any } : {}),
           },
         });
       }
