@@ -384,4 +384,8 @@ test('PublicCriteriaExplorer, AdminCriteriaTreeEditor, JudgeScoringPanel, and Ju
   assert.match(lbSrc, /activeRound === 'ROUND_1' \? 60 : 6/);
   assert.match(lbSrc, /scope="col"/);
   assert.match(lbSrc, /Tie-Break/);
+  assert.doesNotMatch(lbSrc, /below_higher_education/);
+  assert.doesNotMatch(lbSrc, /ในรอบ \{ROUND_META/);
+  assert.match(lbSrc, /perTierRankMap/);
+  assert.match(lbSrc, /hasRank && !isWithinCutoff/);
 });

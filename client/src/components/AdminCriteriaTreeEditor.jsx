@@ -377,17 +377,20 @@ export default function AdminCriteriaTreeEditor({
       return;
     }
 
-    if (!apiBase || !authToken) return;
+    if (!apiBase) return;
     setInternalSaving(true);
     try {
+      const headers = {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+      };
+      if (authToken) headers.Authorization = `Bearer ${authToken}`;
       const res = await fetch(
         `${apiBase}/config/categories/${encodeURIComponent(activeCode)}/criteria-tree`,
         {
           method: 'PUT',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${authToken}`,
-          },
+          credentials: 'include',
+          headers,
           body: JSON.stringify({ year, criteriaTree: normalized }),
         }
       );
@@ -449,7 +452,7 @@ export default function AdminCriteriaTreeEditor({
       return;
     }
 
-    if (!apiBase || !authToken) {
+    if (!apiBase) {
       const fallback = getDefaultCriteriaTree2570(activeCode);
       if (fallback) {
         updateActiveTree(() => fallback);
@@ -459,14 +462,17 @@ export default function AdminCriteriaTreeEditor({
 
     setInternalSaving(true);
     try {
+      const headers = {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+      };
+      if (authToken) headers.Authorization = `Bearer ${authToken}`;
       const res = await fetch(
         `${apiBase}/config/categories/${encodeURIComponent(activeCode)}/criteria-tree/reset`,
         {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${authToken}`,
-          },
+          credentials: 'include',
+          headers,
           body: JSON.stringify({ year }),
         }
       );

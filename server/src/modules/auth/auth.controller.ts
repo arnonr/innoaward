@@ -252,4 +252,29 @@ export const authController = new Elysia({ prefix: '/api/auth' })
         educationLevel: currentUser.educationLevel,
       },
     };
+  })
+
+  // Non-erroring session probe for unauthenticated guests (avoids 401 console noise)
+  .get('/session', async ({ currentUser }) => {
+    if (!currentUser) {
+      return {
+        success: true,
+        authenticated: false,
+        user: null,
+      };
+    }
+
+    return {
+      success: true,
+      authenticated: true,
+      user: {
+        id: currentUser.id,
+        email: currentUser.email,
+        fullName: currentUser.fullName,
+        phone: currentUser.phone,
+        institution: currentUser.institution,
+        role: currentUser.role,
+        educationLevel: currentUser.educationLevel,
+      },
+    };
   });

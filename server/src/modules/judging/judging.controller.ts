@@ -52,10 +52,14 @@ function resolveCategoryCriteriaTree(
 }
 
 async function resolveCompetitionYear(yearParam?: string | number) {
-  const yearNum = yearParam !== undefined ? Number(yearParam) : NaN;
-  if (Number.isInteger(yearNum) && yearNum > 2000) {
-    const found = await prisma.competitionYear.findUnique({ where: { year: yearNum } });
-    if (found) return found;
+  const hasExplicitYear =
+    yearParam !== undefined && yearParam !== null && String(yearParam).trim() !== '';
+  if (hasExplicitYear) {
+    const yearNum = Number(yearParam);
+    if (!Number.isInteger(yearNum) || yearNum <= 2000) {
+      return null;
+    }
+    return prisma.competitionYear.findUnique({ where: { year: yearNum } });
   }
   return prisma.competitionYear.findFirst({ where: { isCurrent: true } });
 }
@@ -403,8 +407,10 @@ export const judgingController = new Elysia({ prefix: '/api/judging' })
 
       const whereClause: any = {
         competitionYearId: compYear.id,
-        status: { not: SubmissionStatus.DRAFT },
       };
+      if (currentUser.role !== Role.ADMIN) {
+        whereClause.status = { not: SubmissionStatus.DRAFT };
+      }
 
       if (currentUser.role === Role.JUDGE) {
         whereClause.categoryId = { in: assignedCategoryIds };
@@ -737,7 +743,7 @@ export const judgingController = new Elysia({ prefix: '/api/judging' })
 
       const whereClause: any = {
         competitionYearId: compYear.id,
-        status: { not: SubmissionStatus.DRAFT },
+        status: { notIn: [SubmissionStatus.DRAFT, SubmissionStatus.REJECTED] },
       };
 
       if (currentUser.role === Role.JUDGE) {
@@ -932,7 +938,10 @@ export const judgingController = new Elysia({ prefix: '/api/judging' })
         return { success: false, message: 'กรุณาระบุรอบที่ต้องการประกาศผล (ROUND_1, ROUND_2, ROUND_3)' };
       }
 
-      let whereQualifying: any = { competitionYearId: compYear.id };
+      let whereQualifying: any = {
+        competitionYearId: compYear.id,
+        status: { notIn: [SubmissionStatus.DRAFT, SubmissionStatus.REJECTED] },
+      };
       let annType: AnnouncementType = AnnouncementType.GENERAL;
       let badgeText = `ประกาศผลรอบที่ 1 • ${compYear.year}`;
       let badgeClass = 'announcement-badge-general';

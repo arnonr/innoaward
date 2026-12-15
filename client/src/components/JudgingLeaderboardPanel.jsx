@@ -31,6 +31,15 @@ function formatMetric(value) {
   return num.toFixed(2);
 }
 
+const getCompactTierLabel = (entry) => {
+  const code = entry?.educationLevelCode || entry?.educationLevel || '';
+  if (code === 'general_public') return 'บุคคลทั่วไป';
+  if (code === 'higher_education') return 'อุดมศึกษา';
+  if (code === 'below_higher') return 'ต่ำกว่าอุดมศึกษา';
+  const raw = String(entry?.educationLevelNameTh || code || '—');
+  return raw.replace(/^ระดับ/, '').trim();
+};
+
 /**
  * Judging Leaderboard & Tie-Aware Ranking Panel for Rounds 1, 2, and 3.
  * Displays tied competition ranks (1, 1, 3), Mean, Sample SD, Trimmed Mean (when >= 3 judges),
@@ -80,7 +89,7 @@ export default function JudgingLeaderboardPanel({
   };
 
   const fetchLeaderboard = useCallback(async () => {
-    if (Array.isArray(controlledEntries) || !apiBase || !authToken) return;
+    if (Array.isArray(controlledEntries) || !apiBase) return;
     setLoading(true);
     setError('');
     try {
@@ -90,8 +99,11 @@ export default function JudgingLeaderboardPanel({
         educationLevel: activeLevel || 'all',
         category: activeCategory || 'all',
       });
+      const headers = { 'X-Requested-With': 'XMLHttpRequest' };
+      if (authToken) headers.Authorization = `Bearer ${authToken}`;
       const res = await fetch(`${apiBase}/judging/leaderboard?${params.toString()}`, {
-        headers: { Authorization: `Bearer ${authToken}` },
+        credentials: 'include',
+        headers,
       });
       const data = await res.json();
       if (data.success) {
@@ -135,7 +147,7 @@ export default function JudgingLeaderboardPanel({
         : [
             { code: 'general_public', nameTh: 'บุคคลทั่วไป' },
             { code: 'higher_education', nameTh: 'อุดมศึกษา' },
-            { code: 'below_higher_education', nameTh: 'ต่ำกว่าอุดมศึกษา (มัธยมศึกษา/อาชีวศึกษา)' },
+            { code: 'below_higher', nameTh: 'ต่ำกว่าอุดมศึกษา (มัธยมศึกษา/อาชีวศึกษา)' },
           ];
     return [
       { value: 'all', label: 'ทุกประเภทการแข่งขัน (All Tiers)' },
@@ -166,12 +178,75 @@ export default function JudgingLeaderboardPanel({
   const banner = ROUND_ADVANCEMENT_BANNERS[activeRound] || ROUND_ADVANCEMENT_BANNERS.ROUND_1;
   const scoredCount = displayEntries.filter((e) => e.avgScore !== null && e.avgScore !== undefined).length;
   const cutoffRank = activeRound === 'ROUND_1' ? 60 : 6;
+  const isPerTierAllView =
+    (activeRound === 'ROUND_2' || activeRound === 'ROUND_3') && activeLevel === 'all';
   const cutoffSummaryLabel =
     activeRound === 'ROUND_1'
       ? 'เส้นตัดรอบที่ 1: อันดับ 1–60 (จัดสรรโควตาตามสัดส่วนผลงานที่ผ่านเกณฑ์ของแต่ละประเภท)'
-      : activeRound === 'ROUND_2'
-        ? 'เส้นตัดรอบที่ 2: อันดับ 1–6 ต่อประเภท (ผ่านเข้ารอบชิงชนะเลิศ รวม 18 ทีม)'
-        : 'เส้นตัดรอบชิงชนะเลิศ: อันดับ 1–6 ต่อประเภท (18 รางวัลจากคะแนนรอบ 3 ล้วนๆ 100%)';
+      : isPerTierAllView
+        ? 'เกณฑ์รอบนี้: อันดับ 1–6 ของแต่ละประเภท (รวม 18 ทีม) — เลือกกรองประเภทเพื่อดูเส้นตัดรายระดับ'
+        : activeRound === 'ROUND_2'
+          ? 'เส้นตัดรอบที่ 2: อันดับ 1–6 ต่อประเภท (ผ่านเข้ารอบชิงชนะเลิศ รวม 18 ทีม)'
+          : 'เส้นตัดรอบชิงชนะเลิศ: อันดับ 1–6 ต่อประเภท (18 รางวัลจากคะแนนรอบ 3 ล้วนๆ 100%)';
+
+  const perTierRankMap = useMemo(() => {
+    const map = new Map();
+    if (!isPerTierAllView) return map;
+    const byTier = new Map();
+    for (const item of displayEntries) {
+      const tierKey = item.educationLevelCode || item.educationLevel || '__unknown__';
+      const bucket = byTier.get(tierKey) || [];
+      bucket.push(item);
+      byTier.set(tierKey, bucket);
+    }
+    for (const bucket of byTier.values()) {
+      for (const ranked of assignTiedRanks(bucket, 'avgScore')) {
+        const key = ranked.submissionId || ranked.id || ranked.trackingCode;
+        if (key && ranked.rank !== null && ranked.rank !== undefined) {
+          map.set(key, ranked.rank);
+        }
+      }
+    }
+    return map;
+  }, [displayEntries, isPerTierAllView]);
+
+  const entryRows = useMemo(() => {
+    return displayEntries.map((entry, idx) => {
+      const judgeCount = Number(entry.judgeCount) || 0;
+      const key = entry.submissionId || entry.id || entry.trackingCode;
+      const hasRank = entry.rank !== null && entry.rank !== undefined;
+      const effectiveRank = isPerTierAllView ? perTierRankMap.get(key) : entry.rank;
+      const isWithinCutoff =
+        hasRank &&
+        effectiveRank !== null &&
+        effectiveRank !== undefined &&
+        effectiveRank <= cutoffRank;
+
+      const prevEntry = idx > 0 ? displayEntries[idx - 1] : null;
+      const prevWithinCutoff =
+        prevEntry &&
+        prevEntry.rank !== null &&
+        prevEntry.rank !== undefined &&
+        prevEntry.rank <= cutoffRank;
+      const showCutoffDivider =
+        !isPerTierAllView && idx > 0 && prevWithinCutoff && hasRank && !isWithinCutoff;
+
+      const trimmedDisplay =
+        judgeCount >= 3 && entry.trimmedMean !== null && entry.trimmedMean !== undefined
+          ? formatMetric(entry.trimmedMean)
+          : '—';
+
+      return {
+        entry,
+        key,
+        judgeCount,
+        hasRank,
+        isWithinCutoff,
+        showCutoffDivider,
+        trimmedDisplay,
+      };
+    });
+  }, [cutoffRank, displayEntries, isPerTierAllView, perTierRankMap]);
 
   return (
     <div className="eas-leaderboard-panel">
@@ -286,8 +361,8 @@ export default function JudgingLeaderboardPanel({
         </div>
       )}
 
-      {/* Leaderboard Table */}
-      <div className="eas-table-scroll">
+      {/* Leaderboard Table (Desktop/Tablet) */}
+      <div className="eas-table-scroll eas-lb-desktop-only">
         <table className="eas-leaderboard-table">
           <caption className="sr-only">
             ตารางจัดอันดับคะแนน {ROUND_META[activeRound]?.shortNameTh || activeRound} ประจำปี พ.ศ. {year}
@@ -312,33 +387,16 @@ export default function JudgingLeaderboardPanel({
                   กำลังโหลดตารางจัดอันดับคะแนน...
                 </td>
               </tr>
-            ) : displayEntries.length === 0 ? (
+            ) : entryRows.length === 0 ? (
               <tr>
                 <td colSpan={9} className="eas-table-empty">
-                  ยังไม่มีผลงานที่ตรงกับตัวกรองในรอบ {ROUND_META[activeRound]?.shortNameTh || activeRound}
+                  ยังไม่มีผลงานที่ตรงกับตัวกรองใน{ROUND_META[activeRound]?.shortNameTh || activeRound}
                 </td>
               </tr>
             ) : (
-              displayEntries.map((entry, idx) => {
-                const judgeCount = Number(entry.judgeCount) || 0;
-                const hasRank = entry.rank !== null && entry.rank !== undefined;
-                const isWithinCutoff = hasRank && entry.rank <= cutoffRank;
-                const prevEntry = idx > 0 ? displayEntries[idx - 1] : null;
-                const prevWithinCutoff =
-                  prevEntry &&
-                  prevEntry.rank !== null &&
-                  prevEntry.rank !== undefined &&
-                  prevEntry.rank <= cutoffRank;
-                const showCutoffDivider =
-                  idx > 0 && prevWithinCutoff && !isWithinCutoff;
-
-                const trimmedDisplay =
-                  judgeCount >= 3 && entry.trimmedMean !== null && entry.trimmedMean !== undefined
-                    ? formatMetric(entry.trimmedMean)
-                    : '—';
-
+              entryRows.map(({ entry, key, judgeCount, hasRank, isWithinCutoff, showCutoffDivider, trimmedDisplay }) => {
                 return (
-                  <React.Fragment key={entry.submissionId || entry.id || entry.trackingCode}>
+                  <React.Fragment key={key}>
                     {showCutoffDivider && (
                       <tr className="eas-cutoff-divider-row">
                         <td
@@ -405,9 +463,9 @@ export default function JudgingLeaderboardPanel({
                         </span>
                       </td>
                       <td>
-                        <span className="eas-lb-tier-pill">
+                        <span className="eas-lb-tier-pill" title={entry.educationLevelNameTh || entry.educationLevelCode || ''}>
                           <LaurelMedalMark className="w-3.5 h-3.5" />
-                          <span>{entry.educationLevelNameTh || entry.educationLevelCode || '—'}</span>
+                          <span>{getCompactTierLabel(entry)}</span>
                         </span>
                       </td>
                       <td style={{ textAlign: 'right' }}>
@@ -442,6 +500,88 @@ export default function JudgingLeaderboardPanel({
             )}
           </tbody>
         </table>
+      </div>
+
+      {/* Mobile Leaderboard Cards (< 640px) */}
+      <div className="eas-lb-mobile-cards">
+        {loading && displayEntries.length === 0 ? (
+          <div className="eas-table-empty">กำลังโหลดตารางจัดอันดับคะแนน...</div>
+        ) : entryRows.length === 0 ? (
+          <div className="eas-table-empty">
+            ยังไม่มีผลงานที่ตรงกับตัวกรองใน{ROUND_META[activeRound]?.shortNameTh || activeRound}
+          </div>
+        ) : (
+          entryRows.map(({ entry, key, judgeCount, hasRank, isWithinCutoff, showCutoffDivider, trimmedDisplay }) => {
+            return (
+              <React.Fragment key={`mob-${key}`}>
+                {showCutoffDivider && (
+                  <div className="eas-lb-mobile-cutoff">▲ {cutoffSummaryLabel} ▲</div>
+                )}
+                <div className={`eas-lb-mobile-card ${isWithinCutoff ? 'is-top-tier' : ''}`}>
+                  <div className="eas-lb-mobile-card-top">
+                    <div className="eas-rank-cell">
+                      {hasRank ? (
+                        <>
+                          <span className={`eas-rank-badge eas-num rubric-weight-val ${isWithinCutoff ? 'is-top' : ''}`}>
+                            #{entry.rank}
+                          </span>
+                          {entry.isTied && <span className="eas-tied-tag">ร่วม</span>}
+                        </>
+                      ) : (
+                        <span className="eas-rank-pending">—</span>
+                      )}
+                      <span className="badge-category eas-num rubric-weight-val">{entry.trackingCode}</span>
+                    </div>
+                    <span className="eas-lb-tier-pill">
+                      <LaurelMedalMark className="w-3.5 h-3.5" />
+                      <span>{getCompactTierLabel(entry)}</span>
+                    </span>
+                  </div>
+
+                  <div className="eas-lb-title">
+                    {typeof onSelectSubmission === 'function' ? (
+                      <button
+                        type="button"
+                        className="eas-lb-title-link"
+                        onClick={() => onSelectSubmission(entry)}
+                      >
+                        {entry.titleTh}
+                      </button>
+                    ) : (
+                      entry.titleTh
+                    )}
+                  </div>
+                  <div className="eas-lb-sub">
+                    {entry.teamName}
+                    {entry.affiliation ? ` • ${entry.affiliation}` : ''}
+                  </div>
+                  <div className="eas-lb-cat-text" style={{ marginTop: '4px' }}>
+                    {entry.categoryNameTh || entry.categoryCode || '—'}
+                  </div>
+
+                  <div className="eas-lb-mobile-metrics">
+                    <div>
+                      <span>Mean</span>
+                      <strong className="eas-lb-mean eas-num rubric-weight-val">{formatMetric(entry.avgScore)}</strong>
+                    </div>
+                    <div>
+                      <span>SD</span>
+                      <strong className="eas-num rubric-weight-val">{formatMetric(entry.sd)}</strong>
+                    </div>
+                    <div>
+                      <span>Trimmed</span>
+                      <strong className="eas-num rubric-weight-val">{trimmedDisplay}</strong>
+                    </div>
+                    <div>
+                      <span>กรรมการ</span>
+                      <strong className="eas-num rubric-weight-val">{judgeCount}</strong>
+                    </div>
+                  </div>
+                </div>
+              </React.Fragment>
+            );
+          })
+        )}
       </div>
     </div>
   );

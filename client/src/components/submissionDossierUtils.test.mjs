@@ -201,6 +201,14 @@ test('normalizeStatusDossier preserves id, userId, and canEditArtifacts for owne
   assert.equal(pubDossier.userId, 'user-owner-1');
   assert.equal(pubDossier.canEditArtifacts, false);
 
+  const redactedPubDossier = normalizeStatusDossier({
+    id: 'sub-778',
+    trackingCode: 'KMUTNB-2570-0078',
+    canEditArtifacts: false,
+    feedback: '',
+  });
+  assert.equal(redactedPubDossier.feedback, '');
+
   const ownerDossier = normalizeStatusDossier({
     id: 'sub-777',
     userId: 'user-owner-1',
@@ -1128,7 +1136,7 @@ test('isValidEmailFormat, isValidThaiPhone, and validateSubmissionStep reject in
   );
 });
 
-test('App.jsx and ArtifactUploadField.jsx enforce cookie auth, CSRF header, /auth/me sync, /auth/logout, idCard stripping, and safe URL sanitization', () => {
+test('App.jsx and ArtifactUploadField.jsx enforce cookie auth, CSRF header, /auth/session sync, /auth/logout, idCard stripping, and safe URL sanitization', () => {
   const appPath = path.resolve(__dirname, '../App.jsx');
   const appSrc = fs.readFileSync(appPath, 'utf8');
   const uploadPath = path.resolve(__dirname, './ArtifactUploadField.jsx');
@@ -1138,7 +1146,7 @@ test('App.jsx and ArtifactUploadField.jsx enforce cookie auth, CSRF header, /aut
   assert.doesNotMatch(appSrc, /localStorage\.getItem\(['"]innoaward_token['"]/);
   assert.match(appSrc, /credentials:\s*'include'/);
   assert.match(appSrc, /'X-Requested-With':\s*'XMLHttpRequest'/);
-  assert.match(appSrc, /\/auth\/me/);
+  assert.match(appSrc, /\/auth\/session/);
   assert.match(appSrc, /\/auth\/logout/);
   assert.match(appSrc, /localStorage\.removeItem\('kmutnb_submissions_history'\)/);
   assert.match(appSrc, /stripIdCardsForStorage/);

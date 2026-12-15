@@ -150,13 +150,20 @@ export default function PublicCriteriaExplorer({
       ? royalTrophyLabel
       : 'ถ้วยรางวัลเกียรติยศ';
 
-  // Matrix rows: normalize sections 1..5 across categories (must precede early return)
+  // Matrix rows: normalize sections 1..5 across categories with domain-neutral labels
   const matrixSectionCodes = useMemo(() => {
+    const NEUTRAL_TITLES = {
+      '1': 'ความแปลกใหม่ ความคิดสร้างสรรค์ และโจทย์ปัญหา',
+      '2': 'ความถูกต้องทางวิชาการ เทคโนโลยี และความเป็นไปได้',
+      '3': 'ศักยภาพการนำไปใช้ประโยชน์ เชิงพาณิชย์ และความยั่งยืน',
+      '4': 'คุณภาพชิ้นงานต้นแบบ ความปลอดภัย มาตรฐาน และผลทดสอบ',
+      '5': 'ความสมบูรณ์ของเอกสาร การสื่อสาร และการนำเสนอผลงาน',
+    };
     const firstTree = categoriesWithTrees[0]?.criteriaTree;
     if (!firstTree) return [];
     return firstTree.sections.map((s) => ({
       code: s.code,
-      title: s.title,
+      title: NEUTRAL_TITLES[String(s.code)] || s.title,
     }));
   }, [categoriesWithTrees]);
 
@@ -313,6 +320,9 @@ export default function PublicCriteriaExplorer({
             </div>
           </div>
 
+          <div className="eas-matrix-scroll-hint" aria-hidden="true">
+            ← เลื่อนตารางซ้าย-ขวาเพื่อดูครบทั้ง {categoriesWithTrees.length} หมวด →
+          </div>
           <div className="eas-table-scroll">
             <table className="eas-matrix-table">
               <caption className="sr-only">
@@ -320,9 +330,9 @@ export default function PublicCriteriaExplorer({
               </caption>
               <thead>
                 <tr>
-                  <th scope="col" style={{ minWidth: '220px' }}>ด้านที่ / หัวข้อเกณฑ์หลัก</th>
+                  <th scope="col" style={{ minWidth: '180px' }}>ด้านที่ / หัวข้อเกณฑ์หลัก</th>
                   {categoriesWithTrees.map((cat, idx) => (
-                    <th key={cat.code} scope="col" style={{ minWidth: '150px', textAlign: 'center' }}>
+                    <th key={cat.code} scope="col" style={{ minWidth: '125px', textAlign: 'center' }}>
                       <button
                         type="button"
                         className="eas-matrix-cat-btn"

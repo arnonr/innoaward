@@ -605,4 +605,185 @@ describe("Judging, Weighted Rubric Evaluation & Result Publishing (/api/judging)
       });
     }
   });
+
+  test("Status demotion resets round/award fields, publish/leaderboard exclude REJECTED/DRAFT, and unknown explicit year returns 404", async () => {
+    // 1) Unknown explicit year must return 404 instead of falling back to current year 2570
+    const unknownYearJudgesRes = await app.handle(
+      new Request("http://localhost/api/judging/judges?year=9999", {
+        headers: { Authorization: `Bearer ${adminToken}` },
+      })
+    );
+    expect(unknownYearJudgesRes.status).toBe(404);
+
+    const unknownYearPubRes = await app.handle(
+      new Request("http://localhost/api/judging/publish-results", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({ year: 9999, stage: "ROUND_1" }),
+      })
+    );
+    expect(unknownYearPubRes.status).toBe(404);
+
+    // 2) Create dedicated submission -> advance to AWARDED -> demote to REJECTED / DRAFT / UNDER_REVIEW
+    const year2570Before = await prisma.competitionYear.findUnique({ where: { year: 2570 } });
+    const createRes = await app.handle(
+      new Request("http://localhost/api/submissions", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${contestantToken}`,
+        },
+        body: JSON.stringify({
+          titleTh: "นวัตกรรมทดสอบการปรับสถานะถอยหลัง",
+          titleEn: "Status Demotion Regression Project",
+          category: "engineering_ai",
+          educationLevel: "higher_education",
+          teamName: "DemoteGuard Team",
+          abstractTh: "ทดสอบการล้างสถานะรอบและรางวัลเมื่อปรับสถานะถอยหลัง",
+          proposalPdfUrl: "https://drive.google.com/demote-test.pdf",
+          videoUrl: "https://youtube.com/watch?v=demote123",
+          hasPrototypeConfirmed: true,
+          ipOriginalityConfirmed: true,
+          publicationConsentConfirmed: true,
+        }),
+      })
+    );
+    expect(createRes.status).toBe(200);
+    const createdJson: any = await createRes.json();
+    const subId = createdJson.data.id;
+    let r1AnnId = "";
+
+    try {
+      // Promote to AWARDED
+      const awardRes = await app.handle(
+        new Request(`http://localhost/api/submissions/${subId}/status`, {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${adminToken}`,
+          },
+          body: JSON.stringify({
+            status: "AWARDED",
+            round1Status: "PASSED",
+            round2Status: "PASSED",
+            round3Status: "PASSED",
+            awardTier: "GRAND_WINNER",
+            prizeDetails: "เงินรางวัล 20,000 บาท",
+            feedback: "ยอดเยี่ยม",
+          }),
+        })
+      );
+      expect(awardRes.status).toBe(200);
+
+      // Demote to REJECTED -> rounds must not stay PASSED and award fields must clear
+      const rejectRes = await app.handle(
+        new Request(`http://localhost/api/submissions/${subId}/status`, {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${adminToken}`,
+          },
+          body: JSON.stringify({
+            status: "REJECTED",
+            feedback: "ข้อมูลไม่ตรงตามคุณสมบัติ",
+          }),
+        })
+      );
+      expect(rejectRes.status).toBe(200);
+      const rejectDb = await prisma.submission.findUnique({ where: { id: subId } });
+      expect(rejectDb?.status).toBe("REJECTED");
+      expect(rejectDb?.round1Status).toBe(RoundStatus.FAILED);
+      expect(rejectDb?.round2Status).toBe(RoundStatus.FAILED);
+      expect(rejectDb?.round3Status).toBe(RoundStatus.FAILED);
+      expect(rejectDb?.awardTier).toBeNull();
+      expect(rejectDb?.awardNameTh).toBe("");
+      expect(rejectDb?.round3Result).toBe("");
+      expect(rejectDb?.prizeDetails).toBe("");
+      expect(rejectDb?.feedback).toBe("ข้อมูลไม่ตรงตามคุณสมบัติ");
+
+      // REJECTED submission must NOT appear in leaderboard or ROUND_1 publish roster
+      const lbRes = await app.handle(
+        new Request("http://localhost/api/judging/leaderboard?year=2570&round=ROUND_1", {
+          headers: { Authorization: `Bearer ${adminToken}` },
+        })
+      );
+      const lbJson: any = await lbRes.json();
+      expect(lbJson.entries.some((e: any) => e.submissionId === subId)).toBe(false);
+
+      const pubR1Res = await app.handle(
+        new Request("http://localhost/api/judging/publish-results", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${adminToken}`,
+          },
+          body: JSON.stringify({ year: 2570, stage: "ROUND_1" }),
+        })
+      );
+      expect(pubR1Res.status).toBe(200);
+      const pubR1Json: any = await pubR1Res.json();
+      r1AnnId = pubR1Json.data.announcementId;
+      const annR1 = await prisma.announcement.findUnique({
+        where: { id: r1AnnId },
+        include: { roster: true },
+      });
+      expect(annR1?.roster.some((r) => r.submissionId === subId)).toBe(false);
+
+      // Re-promote to FINALIST then demote to DRAFT -> rounds reset to PENDING, visible to ADMIN queue, hidden from JUDGE queue
+      await app.handle(
+        new Request(`http://localhost/api/submissions/${subId}/status`, {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${adminToken}`,
+          },
+          body: JSON.stringify({ status: "FINALIST" }),
+        })
+      );
+      const draftRes = await app.handle(
+        new Request(`http://localhost/api/submissions/${subId}/status`, {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${adminToken}`,
+          },
+          body: JSON.stringify({ status: "DRAFT", feedback: "กรุณาแก้ไขไฟล์ PDF" }),
+        })
+      );
+      expect(draftRes.status).toBe(200);
+      const draftDb = await prisma.submission.findUnique({ where: { id: subId } });
+      expect(draftDb?.status).toBe("DRAFT");
+      expect(draftDb?.round1Status).toBe(RoundStatus.PENDING);
+      expect(draftDb?.round2Status).toBe(RoundStatus.PENDING);
+      expect(draftDb?.round3Status).toBe(RoundStatus.PENDING);
+
+      const adminQueueRes = await app.handle(
+        new Request("http://localhost/api/judging/submissions?year=2570", {
+          headers: { Authorization: `Bearer ${adminToken}` },
+        })
+      );
+      const adminQueueJson: any = await adminQueueRes.json();
+      expect(adminQueueJson.data.some((s: any) => s.id === subId)).toBe(true);
+
+      const judgeQueueRes = await app.handle(
+        new Request("http://localhost/api/judging/submissions?year=2570", {
+          headers: { Authorization: `Bearer ${judgeToken}` },
+        })
+      );
+      const judgeQueueJson: any = await judgeQueueRes.json();
+      expect(judgeQueueJson.data.some((s: any) => s.id === subId)).toBe(false);
+    } finally {
+      if (r1AnnId) await prisma.announcement.deleteMany({ where: { id: r1AnnId } });
+      if (year2570Before) {
+        await prisma.competitionYear.update({
+          where: { id: year2570Before.id },
+          data: { status: year2570Before.status },
+        });
+      }
+      await prisma.submission.deleteMany({ where: { id: subId } });
+    }
+  });
 });

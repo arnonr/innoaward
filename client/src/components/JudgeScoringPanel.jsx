@@ -69,24 +69,59 @@ export default function JudgeScoringPanel({
 
   const handleScoreSelect = (key, value) => {
     if (disabled || typeof onChange !== 'function') return;
-    onChange({
-      ...scores,
+    onChange((prev) => ({
+      ...(prev && typeof prev === 'object' ? prev : {}),
       [key]: value,
-    });
+    }));
   };
 
   const missingLeafSet = useMemo(() => {
-    const next = new Set(Array.isArray(missingLeafCodes) ? missingLeafCodes : []);
-    if (showValidation && criteriaTree) {
-      for (const code of scoreValidation.missingCodes) {
-        next.add(code);
+    const next = new Set();
+    if (criteriaTree) {
+      const liveMissing = new Set([
+        ...scoreValidation.missingCodes,
+        ...scoreValidation.invalidCodes,
+      ]);
+      if (showValidation) {
+        for (const code of liveMissing) {
+          next.add(code);
+        }
+      } else if (Array.isArray(missingLeafCodes)) {
+        for (const code of missingLeafCodes) {
+          if (liveMissing.has(code)) next.add(code);
+        }
       }
-      for (const code of scoreValidation.invalidCodes) {
-        next.add(code);
+      return next;
+    }
+    const legacyList =
+      Array.isArray(rubricCriteria) && rubricCriteria.length > 0
+        ? rubricCriteria
+        : DEFAULT_RUBRIC_CRITERIA;
+    const isValidLegacy = (critId) => {
+      const raw = scores?.[critId];
+      if (raw === null || raw === undefined || raw === '') return false;
+      const v = Number(raw);
+      return Number.isInteger(v) && v >= 1 && v <= 5;
+    };
+    if (showValidation) {
+      for (const crit of legacyList) {
+        if (!isValidLegacy(crit.id)) next.add(crit.id);
+      }
+    } else if (Array.isArray(missingLeafCodes)) {
+      for (const critId of missingLeafCodes) {
+        if (!isValidLegacy(critId)) next.add(critId);
       }
     }
     return next;
-  }, [criteriaTree, missingLeafCodes, scoreValidation.invalidCodes, scoreValidation.missingCodes, showValidation]);
+  }, [
+    criteriaTree,
+    missingLeafCodes,
+    rubricCriteria,
+    scoreValidation.invalidCodes,
+    scoreValidation.missingCodes,
+    scores,
+    showValidation,
+  ]);
 
   const handleRadioKeyDown = (event, itemKey, levels, currentIndex) => {
     if (disabled) return;

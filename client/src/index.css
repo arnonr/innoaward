@@ -425,6 +425,10 @@ svg.lucide-check-circle-2 {
   white-space: nowrap;
 }
 
+.pro-header-actions.header-has-admin .user-name-label {
+  max-width: 88px;
+}
+
 .user-logout-btn {
   display: inline-flex;
   align-items: center;
@@ -622,6 +626,15 @@ a.btn-outline-editorial {
 .mobile-nav-item:hover {
   background: var(--bg-subtle);
   color: var(--kmutnb-vermilion);
+}
+
+.mobile-nav-actions .btn-ghost-auth {
+  display: inline-flex;
+  justify-content: center;
+  width: 100%;
+  min-height: 44px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 10px;
 }
 
 .mobile-nav-actions {
@@ -1470,7 +1483,8 @@ a.btn-outline-editorial {
 }
 
 .domain-card-content {
-  position: static;
+  position: relative;
+  z-index: 2;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -3249,11 +3263,17 @@ a.btn-outline-editorial {
 }
 
 .modal-header-bar {
+  position: relative;
+  flex-shrink: 0;
+  z-index: 15;
+  background: var(--bg-surface);
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
-  margin-bottom: 14px;
+  margin: 0;
+  padding: 20px 32px 14px;
+  border-bottom: 1px solid var(--border-hairline);
 }
 
 .modal-header-main {
@@ -3602,6 +3622,11 @@ textarea.form-input {
   background: var(--bg-canvas);
   border: 1px solid var(--border-hairline);
   font-size: 0.86rem;
+}
+
+.dossier-round-row strong {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .dossier-artifact-list {
@@ -4019,22 +4044,15 @@ textarea.form-input {
   }
 }
 
-.pro-header-actions.header-has-admin .header-btn-status {
-  padding: 0;
-  width: 44px;
-}
-
-.pro-header-actions.header-has-admin .header-btn-status span {
-  display: none;
-}
-
 @media (max-width: 1319px) and (min-width: 1120px) {
-  .header-btn-status {
+  .header-btn-status,
+  .pro-header-actions.header-has-admin .header-btn-status {
     padding: 0;
     width: 44px;
   }
 
-  .header-btn-status span {
+  .header-btn-status span,
+  .pro-header-actions.header-has-admin .header-btn-status span {
     display: none;
   }
 
@@ -4104,10 +4122,10 @@ textarea.form-input {
 
 @media (max-width: 1119px) {
   .pro-nav,
-  .header-btn-status,
-  .header-btn-admin,
-  .btn-ghost-auth,
-  .user-profile-pill {
+  .pro-header-actions .header-btn-status,
+  .pro-header-actions .header-btn-admin,
+  .pro-header-actions .btn-ghost-auth,
+  .pro-header-actions .user-profile-pill {
     display: none;
   }
 
@@ -4273,6 +4291,9 @@ textarea.form-input {
   }
 
   .modal-header-bar {
+    position: relative;
+    margin: 0;
+    padding: 14px 18px 10px;
     gap: 12px;
   }
 
@@ -4292,7 +4313,13 @@ textarea.form-input {
     position: relative;
     flex-wrap: wrap;
     align-items: flex-start;
-    gap: 12px;
+    padding: 12px 16px 10px;
+    gap: 10px;
+  }
+
+  .modal-header-bar h2 {
+    font-size: 1.04rem !important;
+    line-height: 1.35;
   }
 
   .modal-header-main {
@@ -4314,8 +4341,8 @@ textarea.form-input {
 
   .modal-header-bar .modal-close-btn {
     position: absolute;
-    top: 0;
-    right: 0;
+    top: 14px;
+    right: 18px;
   }
 
   .hero-cinema-stage-top {

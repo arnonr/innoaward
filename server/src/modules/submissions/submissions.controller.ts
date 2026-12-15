@@ -895,14 +895,73 @@ export const submissionsController = new Elysia({ prefix: '/api/submissions' })
         }
       }
 
-      const toRoundStatus = (val?: RoundStatus) => val;
+      const nextStatus = body.status ?? existing.status;
 
-      const nextAwardTier = body.awardTier ?? existing.awardTier;
+      let nextRound1Status = body.round1Status ?? existing.round1Status;
+      let nextRound2Status = body.round2Status ?? existing.round2Status;
+      let nextRound3Status = body.round3Status ?? existing.round3Status;
 
+      let nextAwardTier: AwardTier | null = body.awardTier ?? existing.awardTier;
       let resolvedRound3Result = body.round3Result ?? existing.round3Result;
       let resolvedAwardNameTh = body.awardNameTh ?? existing.awardNameTh;
+      let resolvedAwardNameEn = body.awardNameEn ?? existing.awardNameEn;
+      let resolvedAwardBadgeText = body.awardBadgeText ?? existing.awardBadgeText;
+      let resolvedPrizeDetails = body.prizeDetails ?? existing.prizeDetails;
 
-      if (body.awardTier === AwardTier.GRAND_WINNER) {
+      const clearAwards = () => {
+        nextAwardTier = null;
+        resolvedRound3Result = '';
+        resolvedAwardNameTh = '';
+        resolvedAwardNameEn = '';
+        resolvedAwardBadgeText = '';
+        resolvedPrizeDetails = '';
+      };
+
+      if (body.status !== undefined) {
+        if (
+          nextStatus === SubmissionStatus.DRAFT ||
+          nextStatus === SubmissionStatus.SUBMITTED ||
+          nextStatus === SubmissionStatus.UNDER_REVIEW
+        ) {
+          nextRound1Status = body.round1Status ?? RoundStatus.PENDING;
+          nextRound2Status = body.round2Status ?? RoundStatus.PENDING;
+          nextRound3Status = body.round3Status ?? RoundStatus.PENDING;
+          clearAwards();
+        } else if (nextStatus === SubmissionStatus.REJECTED) {
+          nextRound1Status =
+            body.round1Status ??
+            (existing.round1Status === RoundStatus.PASSED
+              ? RoundStatus.FAILED
+              : existing.round1Status);
+          nextRound2Status =
+            body.round2Status ??
+            (existing.round2Status === RoundStatus.PASSED
+              ? RoundStatus.FAILED
+              : RoundStatus.PENDING);
+          nextRound3Status =
+            body.round3Status ??
+            (existing.round3Status === RoundStatus.PASSED
+              ? RoundStatus.FAILED
+              : RoundStatus.PENDING);
+          clearAwards();
+        } else if (nextStatus === SubmissionStatus.PASSED_FIRST_ROUND) {
+          nextRound1Status = body.round1Status ?? RoundStatus.PASSED;
+          nextRound2Status = body.round2Status ?? RoundStatus.PENDING;
+          nextRound3Status = body.round3Status ?? RoundStatus.PENDING;
+          clearAwards();
+        } else if (nextStatus === SubmissionStatus.FINALIST) {
+          nextRound1Status = body.round1Status ?? RoundStatus.PASSED;
+          nextRound2Status = body.round2Status ?? RoundStatus.PASSED;
+          nextRound3Status = body.round3Status ?? RoundStatus.PENDING;
+          clearAwards();
+        } else if (nextStatus === SubmissionStatus.AWARDED) {
+          nextRound1Status = body.round1Status ?? RoundStatus.PASSED;
+          nextRound2Status = body.round2Status ?? RoundStatus.PASSED;
+          nextRound3Status = body.round3Status ?? RoundStatus.PASSED;
+        }
+      }
+
+      if (nextStatus === SubmissionStatus.AWARDED && body.awardTier === AwardTier.GRAND_WINNER) {
         const existingYearLevel =
           existing.competitionYearLevel ??
           (await prisma.competitionYearLevel.findUnique({
@@ -938,17 +997,17 @@ export const submissionsController = new Elysia({ prefix: '/api/submissions' })
       const updated = await prisma.submission.update({
         where: { id: params.id },
         data: {
-          status: body.status ?? existing.status,
-          round1Status: toRoundStatus(body.round1Status) ?? existing.round1Status,
-          round2Status: toRoundStatus(body.round2Status) ?? existing.round2Status,
-          round3Status: toRoundStatus(body.round3Status) ?? existing.round3Status,
+          status: nextStatus,
+          round1Status: nextRound1Status,
+          round2Status: nextRound2Status,
+          round3Status: nextRound3Status,
           round3Result: resolvedRound3Result,
           feedback: body.feedback ?? existing.feedback,
           awardTier: nextAwardTier,
           awardNameTh: resolvedAwardNameTh,
-          awardNameEn: body.awardNameEn ?? existing.awardNameEn,
-          awardBadgeText: body.awardBadgeText ?? existing.awardBadgeText,
-          prizeDetails: body.prizeDetails ?? existing.prizeDetails,
+          awardNameEn: resolvedAwardNameEn,
+          awardBadgeText: resolvedAwardBadgeText,
+          prizeDetails: resolvedPrizeDetails,
         },
         include: submissionRelationsInclude,
       });

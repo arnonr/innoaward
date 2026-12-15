@@ -1380,7 +1380,12 @@ export function normalizeStatusDossier(raw) {
     rounds,
     artifacts,
     status: merged.status || 'SUBMITTED',
-    feedback: merged.feedback || 'ระบบบันทึกข้อเสนอโครงการเรียบร้อยแล้ว อยู่ระหว่างรอคณะกรรมการพิจารณา'
+    feedback:
+      merged.feedback !== undefined &&
+      merged.feedback !== null &&
+      (merged.feedback !== '' || merged.canEditArtifacts === false)
+        ? merged.feedback
+        : 'ระบบบันทึกข้อเสนอโครงการเรียบร้อยแล้ว อยู่ระหว่างรอคณะกรรมการพิจารณา'
   };
 }
 
