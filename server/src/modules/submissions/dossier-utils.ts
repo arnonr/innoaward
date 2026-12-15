@@ -4,10 +4,257 @@ import {
   resolvePublicTrophyFields,
 } from '../config/competition-defaults';
 
+export const MAX_TEAM_MEMBERS = 5;
+
+export const MEMBER_STATUS_VALUES = ['FACULTY', 'STUDENT', 'GENERAL'] as const;
+export const DEVELOPMENT_STATUS_VALUES = ['NEW', 'EXTENDED'] as const;
+export const PRIOR_AWARD_VALUES = ['NONE', 'AWARDED'] as const;
+export const PROTOTYPE_STAGE_VALUES = [
+  'LAB_SIMULATED',
+  'FIELD_TESTED',
+  'READY_COMMERCIAL',
+] as const;
+export const TARGET_USER_VALUES = [
+  'GOVERNMENT',
+  'PRIVATE_INDUSTRY',
+  'COMMUNITY_SOCIAL',
+  'EDUCATION_OTHER',
+] as const;
+export const IP_STATUS_VALUES = ['NONE', 'PENDING', 'REGISTERED'] as const;
+export const IP_TYPE_VALUES = [
+  'PATENT',
+  'PETTY_PATENT',
+  'DESIGN_PATENT',
+  'COPYRIGHT_OTHER',
+] as const;
+
+const MEMBER_STATUS_TH_MAP: Record<string, (typeof MEMBER_STATUS_VALUES)[number]> = {
+  อาจารย์: 'FACULTY',
+  'นักเรียน/นักศึกษา': 'STUDENT',
+  นักเรียน: 'STUDENT',
+  นักศึกษา: 'STUDENT',
+  บุคคลทั่วไป: 'GENERAL',
+};
+
 export interface NormalizedMember {
   fullName: string;
   role: string;
   idCard: string;
+  memberStatus: string;
+}
+
+export interface NormalizedScreeningFields {
+  developmentStatus: string;
+  developmentNote: string;
+  priorAwardStatus: string;
+  priorAwardDetail: string;
+  prototypeStage: string;
+  targetUsers: string[];
+  targetUsersOther: string;
+  ipStatus: string;
+  ipType: string;
+  ipApplicationNo: string;
+  ipFilingDate: string;
+}
+
+export function normalizeMemberStatus(raw: unknown): {
+  valid: boolean;
+  value: string;
+  error?: string;
+} {
+  if (raw === undefined || raw === null) {
+    return { valid: true, value: '' };
+  }
+  const trimmed = String(raw).trim();
+  if (!trimmed) {
+    return { valid: true, value: '' };
+  }
+
+  const upper = trimmed.toUpperCase();
+  if ((MEMBER_STATUS_VALUES as readonly string[]).includes(upper)) {
+    return { valid: true, value: upper };
+  }
+
+  const mapped = MEMBER_STATUS_TH_MAP[trimmed];
+  if (mapped) {
+    return { valid: true, value: mapped };
+  }
+
+  return {
+    valid: false,
+    value: trimmed,
+    error: 'สถานภาพสมาชิกทีมไม่ถูกต้อง กรุณาเลือก อาจารย์ นักเรียน/นักศึกษา หรือ บุคคลทั่วไป',
+  };
+}
+
+function normalizeOptionalEnum(
+  raw: unknown,
+  allowed: readonly string[],
+  errorMessage: string
+): { valid: boolean; value: string; error?: string } {
+  const trimmed = typeof raw === 'string' ? raw.trim() : raw == null ? '' : String(raw).trim();
+  if (!trimmed) {
+    return { valid: true, value: '' };
+  }
+  const upper = trimmed.toUpperCase();
+  if (allowed.includes(upper)) {
+    return { valid: true, value: upper };
+  }
+  return { valid: false, value: trimmed, error: errorMessage };
+}
+
+export function validateAndNormalizeScreeningInput(
+  payload: Record<string, unknown>,
+  isDraft: boolean
+): { valid: boolean; error?: string; data: NormalizedScreeningFields } {
+  const devRes = normalizeOptionalEnum(
+    payload.developmentStatus,
+    DEVELOPMENT_STATUS_VALUES,
+    'สถานะการพัฒนาผลงานไม่ถูกต้อง'
+  );
+  if (!devRes.valid) {
+    return { valid: false, error: devRes.error, data: emptyScreeningFields() };
+  }
+
+  let developmentNote = String(payload.developmentNote || '').trim();
+  if (devRes.value === 'NEW') {
+    developmentNote = '';
+  } else if (!isDraft && devRes.value === 'EXTENDED' && !developmentNote) {
+    return {
+      valid: false,
+      error: 'กรุณาระบุส่วนที่ปรับปรุงหรือพัฒนาเพิ่มเติมสำหรับผลงานที่พัฒนาต่อยอด',
+      data: emptyScreeningFields(),
+    };
+  }
+
+  const awardRes = normalizeOptionalEnum(
+    payload.priorAwardStatus,
+    PRIOR_AWARD_VALUES,
+    'ข้อมูลประวัติการรับรางวัลไม่ถูกต้อง'
+  );
+  if (!awardRes.valid) {
+    return { valid: false, error: awardRes.error, data: emptyScreeningFields() };
+  }
+
+  let priorAwardDetail = String(payload.priorAwardDetail || '').trim();
+  if (awardRes.value === 'NONE') {
+    priorAwardDetail = '';
+  } else if (!isDraft && awardRes.value === 'AWARDED' && !priorAwardDetail) {
+    return {
+      valid: false,
+      error: 'กรุณาระบุชื่อรางวัล หน่วยงานผู้จัด และปี พ.ศ. ที่เคยได้รับ',
+      data: emptyScreeningFields(),
+    };
+  }
+
+  const protoRes = normalizeOptionalEnum(
+    payload.prototypeStage,
+    PROTOTYPE_STAGE_VALUES,
+    'ระดับความพร้อมของชิ้นงานต้นแบบไม่ถูกต้อง'
+  );
+  if (!protoRes.valid) {
+    return { valid: false, error: protoRes.error, data: emptyScreeningFields() };
+  }
+
+  let targetUsers: string[] = [];
+  if (payload.targetUsers !== undefined && payload.targetUsers !== null) {
+    if (!Array.isArray(payload.targetUsers)) {
+      return {
+        valid: false,
+        error: 'รูปแบบข้อมูลกลุ่มเป้าหมายผู้ใช้ประโยชน์ไม่ถูกต้อง',
+        data: emptyScreeningFields(),
+      };
+    }
+    const deduped = new Set<string>();
+    for (const item of payload.targetUsers) {
+      const code = String(item || '').trim().toUpperCase();
+      if (!code) continue;
+      if (!(TARGET_USER_VALUES as readonly string[]).includes(code)) {
+        return {
+          valid: false,
+          error: 'กลุ่มเป้าหมายผู้ใช้ประโยชน์ที่เลือกไม่ถูกต้อง',
+          data: emptyScreeningFields(),
+        };
+      }
+      deduped.add(code);
+    }
+    targetUsers = Array.from(deduped);
+  }
+
+  const targetUsersOther = targetUsers.includes('EDUCATION_OTHER')
+    ? String(payload.targetUsersOther || '').trim()
+    : '';
+
+  const ipStatusRes = normalizeOptionalEnum(
+    payload.ipStatus,
+    IP_STATUS_VALUES,
+    'สถานภาพทรัพย์สินทางปัญญาไม่ถูกต้อง'
+  );
+  if (!ipStatusRes.valid) {
+    return { valid: false, error: ipStatusRes.error, data: emptyScreeningFields() };
+  }
+
+  const ipTypeRes = normalizeOptionalEnum(
+    payload.ipType,
+    IP_TYPE_VALUES,
+    'ประเภททรัพย์สินทางปัญญาไม่ถูกต้อง'
+  );
+  if (!ipTypeRes.valid) {
+    return { valid: false, error: ipTypeRes.error, data: emptyScreeningFields() };
+  }
+
+  let ipType = ipTypeRes.value;
+  let ipApplicationNo = String(payload.ipApplicationNo || '').trim();
+  let ipFilingDate = String(payload.ipFilingDate || '').trim();
+
+  if (ipStatusRes.value === 'NONE') {
+    ipType = '';
+    ipApplicationNo = '';
+    ipFilingDate = '';
+  } else if (
+    !isDraft &&
+    (ipStatusRes.value === 'PENDING' || ipStatusRes.value === 'REGISTERED') &&
+    !ipType
+  ) {
+    return {
+      valid: false,
+      error: 'กรุณาเลือกประเภททรัพย์สินทางปัญญา',
+      data: emptyScreeningFields(),
+    };
+  }
+
+  return {
+    valid: true,
+    data: {
+      developmentStatus: devRes.value,
+      developmentNote,
+      priorAwardStatus: awardRes.value,
+      priorAwardDetail,
+      prototypeStage: protoRes.value,
+      targetUsers,
+      targetUsersOther,
+      ipStatus: ipStatusRes.value,
+      ipType,
+      ipApplicationNo,
+      ipFilingDate,
+    },
+  };
+}
+
+function emptyScreeningFields(): NormalizedScreeningFields {
+  return {
+    developmentStatus: '',
+    developmentNote: '',
+    priorAwardStatus: '',
+    priorAwardDetail: '',
+    prototypeStage: '',
+    targetUsers: [],
+    targetUsersOther: '',
+    ipStatus: '',
+    ipType: '',
+    ipApplicationNo: '',
+    ipFilingDate: '',
+  };
 }
 
 const INVALID_VIDEO_URL_MESSAGE =
@@ -108,16 +355,19 @@ export function normalizeMembersInput(
             fullName: trimmed,
             role: idx === 0 ? 'หัวหน้าทีม' : 'สมาชิก',
             idCard: '',
+            memberStatus: '',
           });
         }
       } else if (item && typeof item === 'object') {
         const obj = item as Record<string, unknown>;
         const fullName = String(obj.fullName || obj.name || '').trim();
         if (fullName) {
+          const statusRes = normalizeMemberStatus(obj.memberStatus);
           result.push({
             fullName,
             role: String(obj.role || (idx === 0 ? 'หัวหน้าทีม' : 'สมาชิก')).trim(),
             idCard: String(obj.idCard || '').trim(),
+            memberStatus: statusRes.valid ? statusRes.value : String(obj.memberStatus || '').trim(),
           });
         }
       }
@@ -132,6 +382,7 @@ export function normalizeMembersInput(
           fullName: name,
           role: idx === 0 ? 'หัวหน้าทีม' : 'สมาชิก',
           idCard: '',
+          memberStatus: '',
         });
       });
   }
@@ -141,6 +392,7 @@ export function normalizeMembersInput(
       fullName: fallbackName || 'หัวหน้าทีม',
       role: 'หัวหน้าทีม',
       idCard: '',
+      memberStatus: '',
     });
   }
 
@@ -154,8 +406,41 @@ export function formatDossierResponse(found: any, isOwnerOrAdmin: boolean) {
     orderIndex: m.orderIndex || idx + 1,
     fullName: m.fullName,
     role: m.role || (idx === 0 ? 'หัวหน้าทีม' : 'สมาชิก'),
+    memberStatus: m.memberStatus || '',
     idCard: isOwnerOrAdmin ? m.idCard || '' : maskIdCard(m.idCard),
   }));
+
+  const advisorName = found.advisorName || '';
+  const advisorAffiliation = found.advisorAffiliation || '';
+  const advisorPhone = isOwnerOrAdmin
+    ? found.advisorPhone || ''
+    : maskPhone(found.advisorPhone);
+  const advisorEmail = isOwnerOrAdmin
+    ? found.advisorEmail || ''
+    : maskEmail(found.advisorEmail);
+
+  const targetUsers = Array.isArray(found.targetUsers)
+    ? found.targetUsers.map((v: unknown) => String(v || '').trim()).filter(Boolean)
+    : [];
+
+  const screening = {
+    developmentStatus: found.developmentStatus || '',
+    developmentNote: found.developmentNote || '',
+    priorAwardStatus: found.priorAwardStatus || '',
+    priorAwardDetail: found.priorAwardDetail || '',
+    prototypeStage: found.prototypeStage || '',
+    targetUsers,
+    targetUsersOther: found.targetUsersOther || '',
+    ipStatus: found.ipStatus || '',
+    ipType: found.ipType || '',
+    ipApplicationNo: found.ipApplicationNo || '',
+    ipFilingDate: found.ipFilingDate || '',
+  };
+
+  const hasPrototypeConfirmed = Boolean(found.hasPrototypeConfirmed);
+  const ipOriginalityConfirmed = Boolean(found.ipOriginalityConfirmed);
+  const publicationConsentConfirmed = Boolean(found.publicationConsentConfirmed);
+  const declarationsConfirmedAt = found.declarationsConfirmedAt || null;
 
   const proposalPdfUrl = found.proposalPdfUrl || found.documentUrl || '';
   const videoUrl = found.videoUrl || '';
@@ -216,7 +501,29 @@ export function formatDossierResponse(found: any, isOwnerOrAdmin: boolean) {
     teamName: found.teamName,
     affiliation: found.affiliation || found.institution || '',
     institution: found.institution || found.affiliation || '',
-    advisorName: found.advisorName || '',
+    advisorName,
+    advisorAffiliation,
+    advisorPhone,
+    advisorEmail,
+    advisor: {
+      name: advisorName,
+      affiliation: advisorAffiliation,
+      phone: advisorPhone,
+      email: advisorEmail,
+    },
+    ...screening,
+    screening,
+    hasPrototypeConfirmed,
+    ipOriginalityConfirmed,
+    publicationConsentConfirmed,
+    declarationsConfirmedAt,
+    declarations: {
+      hasPrototypeConfirmed,
+      ipOriginalityConfirmed,
+      publicationConsentConfirmed,
+      confirmedAt: declarationsConfirmedAt,
+    },
+    teamSizeWarning: memberDetails.length === 2,
     abstractTh: found.abstractTh || '',
     abstractEn: found.abstractEn || '',
     status: found.status,

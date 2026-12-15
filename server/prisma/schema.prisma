@@ -224,6 +224,9 @@ model Submission {
   teamName                  String                   @default("ทีมสร้างสรรค์นวัตกรรม")
   affiliation               String?                  @default("")
   advisorName               String?                  @default("")
+  advisorAffiliation        String?                  @default("")
+  advisorPhone              String?                  @default("")
+  advisorEmail              String?                  @default("")
   abstractTh                String                   @db.Text
   abstractEn                String?                  @db.Text @default("")
   
@@ -242,6 +245,23 @@ model Submission {
   secondaryCoordIdCard      String?                  @default("")
   secondaryCoordPhone       String?                  @default("")
   secondaryCoordEmail       String?                  @default("")
+
+  // 2570 Screening & Declarations (Approach B)
+  developmentStatus           String?   @default("")
+  developmentNote             String?   @db.Text @default("")
+  priorAwardStatus            String?   @default("")
+  priorAwardDetail            String?   @db.Text @default("")
+  prototypeStage              String?   @default("")
+  targetUsers                 Json?
+  targetUsersOther            String?   @default("")
+  ipStatus                    String?   @default("")
+  ipType                      String?   @default("")
+  ipApplicationNo             String?   @default("")
+  ipFilingDate                String?   @default("")
+  hasPrototypeConfirmed       Boolean   @default(false)
+  ipOriginalityConfirmed      Boolean   @default(false)
+  publicationConsentConfirmed Boolean   @default(false)
+  declarationsConfirmedAt     DateTime?
 
   status                    SubmissionStatus         @default(DRAFT)
   round1Status              RoundStatus              @default(PENDING)
@@ -281,6 +301,7 @@ model TeamMember {
   submission   Submission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
   fullName     String
   role         String     @default("สมาชิก")
+  memberStatus String?    @default("")
   idCard       String?    @default("")
   orderIndex   Int        @default(0)
   createdAt    DateTime   @default(now())

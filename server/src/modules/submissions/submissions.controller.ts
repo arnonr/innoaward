@@ -3,14 +3,18 @@ import { prisma } from '../../lib/prisma';
 import { authPlugin } from '../../middlewares/auth.middleware';
 import { generateTrackingCode } from '../../lib/tracking';
 import {
+  reassignCategorySchema,
   submissionPayloadSchema,
   updateArtifactsSchema,
   updateStatusSchema,
 } from './submissions.schema';
 import {
+  MAX_TEAM_MEMBERS,
   formatDossierResponse,
   maskSubmissionRecordForApi,
+  normalizeMemberStatus,
   normalizeMembersInput,
+  validateAndNormalizeScreeningInput,
   validateVideoUrl,
 } from './dossier-utils';
 import {
@@ -221,6 +225,22 @@ export const submissionsController = new Elysia({ prefix: '/api/submissions' })
         };
       }
 
+      if (!isDraft && payload.ipOriginalityConfirmed === false) {
+        set.status = 400;
+        return {
+          success: false,
+          message: 'กรุณายืนยันคำรับรองด้านทรัพย์สินทางปัญญาและสิทธิ์การประกวด',
+        };
+      }
+
+      if (!isDraft && payload.publicationConsentConfirmed === false) {
+        set.status = 400;
+        return {
+          success: false,
+          message: 'กรุณายืนยันความยินยอมในการเผยแพร่ผลงานเพื่อประโยชน์ทางวิชาการและประชาสัมพันธ์',
+        };
+      }
+
       if (
         !isDraft &&
         educationLevel.code === 'below_higher' &&
@@ -231,6 +251,38 @@ export const submissionsController = new Elysia({ prefix: '/api/submissions' })
           success: false,
           message:
             'ประเภทต่ำกว่าอุดมศึกษา (มัธยมศึกษา/อาชีวศึกษา) กรุณาระบุชื่ออาจารย์ที่ปรึกษาอย่างน้อย 1 ท่าน',
+        };
+      }
+
+      const hasAdvisorContactFields =
+        payload.advisorAffiliation !== undefined ||
+        payload.advisorPhone !== undefined ||
+        payload.advisorEmail !== undefined;
+      if (
+        !isDraft &&
+        educationLevel.code === 'below_higher' &&
+        hasAdvisorContactFields &&
+        (!String(payload.advisorAffiliation || '').trim() ||
+          !String(payload.advisorPhone || '').trim() ||
+          !String(payload.advisorEmail || '').trim())
+      ) {
+        set.status = 400;
+        return {
+          success: false,
+          message:
+            'ประเภทต่ำกว่าอุดมศึกษา กรุณากรอกข้อมูลอาจารย์ที่ปรึกษาให้ครบทั้งชื่อ-สกุล สังกัด เบอร์โทรศัพท์ และอีเมล',
+        };
+      }
+
+      const screeningValidation = validateAndNormalizeScreeningInput(
+        payload as Record<string, unknown>,
+        isDraft
+      );
+      if (!screeningValidation.valid) {
+        set.status = 400;
+        return {
+          success: false,
+          message: screeningValidation.error,
         };
       }
 
@@ -263,6 +315,26 @@ export const submissionsController = new Elysia({ prefix: '/api/submissions' })
         payload.members,
         payload.authorName || currentUser?.fullName || 'หัวหน้าทีม'
       );
+
+      if (normalizedMembers.length > MAX_TEAM_MEMBERS) {
+        set.status = 400;
+        return {
+          success: false,
+          message: 'จำนวนสมาชิกในทีมต้องไม่เกิน 5 คน (ส่งเดี่ยวหรือทีม 3–5 คน)',
+        };
+      }
+
+      for (const member of normalizedMembers) {
+        const statusRes = normalizeMemberStatus(member.memberStatus);
+        if (!statusRes.valid) {
+          set.status = 400;
+          return {
+            success: false,
+            message: statusRes.error,
+          };
+        }
+        member.memberStatus = statusRes.value;
+      }
 
       // Extract Coordinator & File fields
       const affiliation = payload.affiliation || payload.institution || '';
@@ -297,6 +369,20 @@ export const submissionsController = new Elysia({ prefix: '/api/submissions' })
         affiliation,
         institution: affiliation,
         advisorName: payload.advisorName || '',
+        advisorAffiliation: String(payload.advisorAffiliation || '').trim(),
+        advisorPhone: String(payload.advisorPhone || '').trim(),
+        advisorEmail: String(payload.advisorEmail || '').trim(),
+        ...screeningValidation.data,
+        hasPrototypeConfirmed: isDraft
+          ? Boolean(payload.hasPrototypeConfirmed)
+          : (payload.hasPrototypeConfirmed ?? true),
+        ipOriginalityConfirmed: isDraft
+          ? Boolean(payload.ipOriginalityConfirmed)
+          : (payload.ipOriginalityConfirmed ?? true),
+        publicationConsentConfirmed: isDraft
+          ? Boolean(payload.publicationConsentConfirmed)
+          : (payload.publicationConsentConfirmed ?? true),
+        declarationsConfirmedAt: isDraft ? null : new Date(),
         abstractTh: payload.abstractTh || '',
         abstractEn: payload.abstractEn || '',
         proposalPdfUrl,
@@ -355,6 +441,7 @@ export const submissionsController = new Elysia({ prefix: '/api/submissions' })
                 submissionId: submission.id,
                 fullName: member.fullName,
                 role: member.role,
+                memberStatus: member.memberStatus,
                 idCard: member.idCard,
                 orderIndex: i + 1,
               },
@@ -403,6 +490,7 @@ export const submissionsController = new Elysia({ prefix: '/api/submissions' })
               create: normalizedMembers.map((m, idx) => ({
                 fullName: m.fullName,
                 role: m.role,
+                memberStatus: m.memberStatus,
                 idCard: m.idCard,
                 orderIndex: idx + 1,
               })),
@@ -642,6 +730,108 @@ export const submissionsController = new Elysia({ prefix: '/api/submissions' })
     },
     {
       body: updateStatusSchema,
+    }
+  )
+
+  // Admin Category Reassignment (with evaluation safety guard)
+  .patch(
+    '/:id/category',
+    async ({ params, body, currentUser, set }) => {
+      if (!currentUser) {
+        set.status = 401;
+        return { success: false, message: 'กรุณาเข้าสู่ระบบก่อนดำเนินการ (Unauthorized)' };
+      }
+
+      if (currentUser.role !== Role.ADMIN) {
+        set.status = 403;
+        return { success: false, message: 'เฉพาะผู้ดูแลระบบเท่านั้นที่สามารถย้ายหมวดหมู่ได้' };
+      }
+
+      const existing = await prisma.submission.findUnique({
+        where: { id: params.id },
+        include: submissionRelationsInclude,
+      });
+      if (!existing) {
+        set.status = 404;
+        return { success: false, message: 'ไม่พบผลงานที่ระบุ' };
+      }
+
+      const rawCategory = String(body.category || '').trim();
+      const targetCategory = rawCategory
+        ? await prisma.category.findFirst({
+            where: {
+              OR: [{ code: rawCategory }, { id: rawCategory }],
+            },
+          })
+        : null;
+
+      const targetYearCategory = targetCategory
+        ? await prisma.competitionYearCategory.findUnique({
+            where: {
+              competitionYearId_categoryId: {
+                competitionYearId: existing.competitionYearId,
+                categoryId: targetCategory.id,
+              },
+            },
+          })
+        : null;
+
+      if (!targetCategory || !targetYearCategory || !targetYearCategory.isActive) {
+        set.status = 400;
+        return {
+          success: false,
+          message: 'หมวดหมู่เป้าหมายไม่ถูกต้องหรือไม่ได้เปิดใช้งานในปีการแข่งขันนี้',
+        };
+      }
+
+      if (targetCategory.id === existing.categoryId) {
+        return {
+          success: true,
+          unchanged: true,
+          clearedEvaluationsCount: 0,
+          data: formatDossierResponse(existing, true),
+        };
+      }
+
+      const evalCount = await prisma.submissionEvaluation.count({
+        where: { submissionId: existing.id },
+      });
+
+      if (evalCount > 0 && body.forceClearEvaluations !== true) {
+        set.status = 409;
+        return {
+          success: false,
+          requiresConfirmation: true,
+          evaluationsCount: evalCount,
+          message: `ผลงานนี้มีผลการประเมินจากกรรมการแล้ว ${evalCount} รายการ การย้ายหมวดหมู่จะล้างคะแนนเดิมทั้งหมด ยืนยันการดำเนินการหรือไม่`,
+        };
+      }
+
+      const updated = await prisma.$transaction(async (tx) => {
+        if (evalCount > 0) {
+          await tx.submissionEvaluation.deleteMany({
+            where: { submissionId: existing.id },
+          });
+        }
+        return tx.submission.update({
+          where: { id: existing.id },
+          data: {
+            categoryId: targetCategory.id,
+            competitionYearCategoryId: targetYearCategory.id,
+          },
+          include: submissionRelationsInclude,
+        });
+      });
+
+      return {
+        success: true,
+        clearedEvaluationsCount: evalCount,
+        message: 'ย้ายหมวดหมู่ผลงานเรียบร้อยแล้ว',
+        data: formatDossierResponse(updated, true),
+      };
+    },
+    {
+      body: reassignCategorySchema,
     }
   )
 

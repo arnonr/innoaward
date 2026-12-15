@@ -3,6 +3,7 @@ import { Elysia } from "elysia";
 import { submissionsController } from "../src/modules/submissions/submissions.controller";
 import { authController } from "../src/modules/auth/auth.controller";
 import { prisma } from "../src/lib/prisma";
+import { EvaluationRound, Role } from "@prisma/client";
 
 describe("Submissions & Tracking Module (/api/submissions)", () => {
   const app = new Elysia()
@@ -14,6 +15,9 @@ describe("Submissions & Tracking Module (/api/submissions)", () => {
   const otherEmail = `other-${ts}@kmutnb.ac.th`;
   const gateEmail = `gate-tester-${ts}@kmutnb.ac.th`;
   const guardEmail = `guard-tester-${ts}@kmutnb.ac.th`;
+  const syncEmail = `sync-2570-${ts}@kmutnb.ac.th`;
+  const adminCatEmail = `admin-cat-${ts}@kmutnb.ac.th`;
+  const judgeCatEmail = `judge-cat-${ts}@kmutnb.ac.th`;
 
   let contestantToken = "";
   let createdTrackingCode = "";
@@ -35,7 +39,17 @@ describe("Submissions & Tracking Module (/api/submissions)", () => {
     }
     await prisma.user.deleteMany({
       where: {
-        email: { in: [freshEmail, otherEmail, gateEmail, guardEmail] },
+        email: {
+          in: [
+            freshEmail,
+            otherEmail,
+            gateEmail,
+            guardEmail,
+            syncEmail,
+            adminCatEmail,
+            judgeCatEmail,
+          ],
+        },
       },
     });
   });
@@ -853,5 +867,428 @@ describe("Submissions & Tracking Module (/api/submissions)", () => {
     expect(goodPatchJson.data.artifacts.videoUrl).toBe(
       "https://drive.google.com/file/d/abc123/view"
     );
+  });
+
+  test("2570 submission form sync: persists screening, memberStatus, advisor PDPA masking, 2-member warning, and clears stale conditional details on update", async () => {
+    const regRes = await app.handle(
+      new Request("http://localhost/api/auth/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: syncEmail,
+          password: "Contestant2026!",
+          fullName: "ผู้สมัคร ซิงค์ 2570",
+          educationLevel: "below_higher",
+        }),
+      })
+    );
+    expect(regRes.status).toBe(200);
+    const syncRegJson: any = await regRes.json();
+    const syncToken = syncRegJson.token;
+
+    const adminReg = await app.handle(
+      new Request("http://localhost/api/auth/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: adminCatEmail,
+          password: "AdminPassword2027!",
+          fullName: "Admin Category Tester",
+          educationLevel: "general_public",
+        }),
+      })
+    );
+    const adminRegJson: any = await adminReg.json();
+    await prisma.user.update({
+      where: { id: adminRegJson.user.id },
+      data: { role: Role.ADMIN },
+    });
+    const adminToken = adminRegJson.token;
+
+    const judgeReg = await app.handle(
+      new Request("http://localhost/api/auth/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: judgeCatEmail,
+          password: "JudgePassword2027!",
+          fullName: "Judge Category Tester",
+          educationLevel: "general_public",
+        }),
+      })
+    );
+    const judgeRegJson: any = await judgeReg.json();
+    await prisma.user.update({
+      where: { id: judgeRegJson.user.id },
+      data: { role: Role.JUDGE },
+    });
+    const judgeToken = judgeRegJson.token;
+    const judgeUserId = judgeRegJson.user.id;
+
+    // 1. Draft save leaves declarationsConfirmedAt null
+    const draftRes = await app.handle(
+      new Request("http://localhost/api/submissions", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${syncToken}`,
+        },
+        body: JSON.stringify({
+          year: 2570,
+          titleTh: "ร่างผลงาน 2570",
+          category: "engineering_ai",
+          educationLevel: "below_higher",
+          teamName: "SyncTeam2570",
+          developmentStatus: "EXTENDED",
+          developmentNote: "",
+          hasPrototypeConfirmed: false,
+          ipOriginalityConfirmed: false,
+          publicationConsentConfirmed: false,
+          isDraft: true,
+        }),
+      })
+    );
+    expect(draftRes.status).toBe(200);
+    const draftJson: any = await draftRes.json();
+    const subId = draftJson.data.id;
+    const subTrackingCode = draftJson.data.trackingCode;
+    cleanupSubmissionIds.push(subId);
+    expect(draftJson.data.declarationsConfirmedAt).toBeNull();
+
+    // 2. Final update with full 2570 payload (2 members => teamSizeWarning: true)
+    const submitRes = await app.handle(
+      new Request("http://localhost/api/submissions", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${syncToken}`,
+        },
+        body: JSON.stringify({
+          id: subId,
+          year: 2570,
+          titleTh: "ผลงาน 2570 ฉบับสมบูรณ์",
+          category: "engineering_ai",
+          educationLevel: "below_higher",
+          teamName: "SyncTeam2570",
+          affiliation: "โรงเรียนสาธิต มจพ.",
+          advisorName: "อ.ที่ปรึกษา ตัวอย่าง",
+          advisorAffiliation: "สาขาอิเล็กทรอนิกส์",
+          advisorPhone: "089-111-2222",
+          advisorEmail: "advisor-2570@kmutnb.ac.th",
+          abstractTh: "สรุปผลงาน 3-5 บรรทัด",
+          developmentStatus: "EXTENDED",
+          developmentNote: "ต่อยอดจากโครงงานเดิมปี 2569",
+          priorAwardStatus: "AWARDED",
+          priorAwardDetail: "รางวัลชมเชย ระดับภาค 2569",
+          prototypeStage: "FIELD_TESTED",
+          targetUsers: ["GOVERNMENT", "EDUCATION_OTHER", "GOVERNMENT"],
+          targetUsersOther: "โรงเรียนอาชีวะ",
+          ipStatus: "PENDING",
+          ipType: "PETTY_PATENT",
+          ipApplicationNo: "2503009999",
+          ipFilingDate: "01/11/2569",
+          members: [
+            { fullName: "นาย ก หนึ่ง", role: "หัวหน้าทีม", memberStatus: "STUDENT" },
+            { fullName: "น.ส. ข สอง", role: "สมาชิก", memberStatus: "นักเรียน/นักศึกษา" },
+          ],
+          primaryCoordinator: {
+            name: "นาย ก หนึ่ง",
+            phone: "081-999-8888",
+            email: "lead2570@kmutnb.ac.th",
+          },
+          hasPrototypeConfirmed: true,
+          ipOriginalityConfirmed: true,
+          publicationConsentConfirmed: true,
+          isDraft: false,
+        }),
+      })
+    );
+    expect(submitRes.status).toBe(200);
+    const submitJson: any = await submitRes.json();
+    expect(submitJson.data.teamSizeWarning).toBe(true);
+    expect(submitJson.data.memberDetails[0].memberStatus).toBe("STUDENT");
+    expect(submitJson.data.memberDetails[1].memberStatus).toBe("STUDENT");
+    expect(submitJson.data.advisor.name).toBe("อ.ที่ปรึกษา ตัวอย่าง");
+    expect(submitJson.data.advisor.affiliation).toBe("สาขาอิเล็กทรอนิกส์");
+    expect(submitJson.data.advisor.phone).toBe("089-111-2222");
+    expect(submitJson.data.advisor.email).toBe("advisor-2570@kmutnb.ac.th");
+    expect(submitJson.data.screening.targetUsers).toEqual(["GOVERNMENT", "EDUCATION_OTHER"]);
+    expect(submitJson.data.screening.targetUsersOther).toBe("โรงเรียนอาชีวะ");
+    expect(submitJson.data.declarations.hasPrototypeConfirmed).toBe(true);
+    expect(submitJson.data.declarations.ipOriginalityConfirmed).toBe(true);
+    expect(submitJson.data.declarations.publicationConsentConfirmed).toBe(true);
+    expect(submitJson.data.declarationsConfirmedAt).toBeTruthy();
+
+    // 3. Public lookup masks advisorPhone & advisorEmail while owner/ADMIN/JUDGE see full values
+    const pubStatusRes = await app.handle(
+      new Request(`http://localhost/api/submissions/status/${subTrackingCode}`)
+    );
+    expect(pubStatusRes.status).toBe(200);
+    const pubStatusJson: any = await pubStatusRes.json();
+    expect(pubStatusJson.data.advisorPhone).toBe("089-XXX-2222");
+    expect(pubStatusJson.data.advisorEmail).toBe("a***@kmutnb.ac.th");
+    expect(pubStatusJson.data.advisor.phone).toBe("089-XXX-2222");
+    expect(pubStatusJson.data.advisor.email).toBe("a***@kmutnb.ac.th");
+
+    const pubByIdRes = await app.handle(
+      new Request(`http://localhost/api/submissions/${subId}`)
+    );
+    expect(pubByIdRes.status).toBe(200);
+    const pubByIdJson: any = await pubByIdRes.json();
+    expect(pubByIdJson.data.advisor.phone).toBe("089-XXX-2222");
+    expect(pubByIdJson.data.advisor.email).toBe("a***@kmutnb.ac.th");
+
+    const adminStatusRes = await app.handle(
+      new Request(`http://localhost/api/submissions/status/${subTrackingCode}`, {
+        headers: { Authorization: `Bearer ${adminToken}` },
+      })
+    );
+    const adminStatusJson: any = await adminStatusRes.json();
+    expect(adminStatusJson.data.advisor.phone).toBe("089-111-2222");
+    expect(adminStatusJson.data.advisor.email).toBe("advisor-2570@kmutnb.ac.th");
+
+    // 4. Review Focus #1: Switching EXTENDED -> NEW, AWARDED -> NONE, PENDING -> NONE, and unchecking EDUCATION_OTHER clears stale DB fields
+    const clearUpdateRes = await app.handle(
+      new Request("http://localhost/api/submissions", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${syncToken}`,
+        },
+        body: JSON.stringify({
+          id: subId,
+          year: 2570,
+          titleTh: "ผลงาน 2570 ฉบับสมบูรณ์",
+          category: "engineering_ai",
+          educationLevel: "below_higher",
+          teamName: "SyncTeam2570",
+          advisorName: "อ.ที่ปรึกษา ตัวอย่าง",
+          advisorAffiliation: "สาขาอิเล็กทรอนิกส์",
+          advisorPhone: "089-111-2222",
+          advisorEmail: "advisor-2570@kmutnb.ac.th",
+          abstractTh: "สรุปผลงาน",
+          developmentStatus: "NEW",
+          developmentNote: "ข้อความเก่าที่ต้องถูกล้าง",
+          priorAwardStatus: "NONE",
+          priorAwardDetail: "รางวัลเก่าที่ต้องถูกล้าง",
+          prototypeStage: "READY_COMMERCIAL",
+          targetUsers: ["PRIVATE_INDUSTRY"],
+          targetUsersOther: "ข้อความอื่นที่ต้องถูกล้าง",
+          ipStatus: "NONE",
+          ipType: "PATENT",
+          ipApplicationNo: "999999",
+          ipFilingDate: "01/01/2570",
+          members: [
+            { fullName: "นาย ก หนึ่ง", role: "หัวหน้าทีม", memberStatus: "STUDENT" },
+            { fullName: "น.ส. ข สอง", role: "สมาชิก", memberStatus: "STUDENT" },
+            { fullName: "นาย ค สาม", role: "สมาชิก", memberStatus: "STUDENT" },
+          ],
+          hasPrototypeConfirmed: true,
+          ipOriginalityConfirmed: true,
+          publicationConsentConfirmed: true,
+          isDraft: false,
+        }),
+      })
+    );
+    expect(clearUpdateRes.status).toBe(200);
+    const clearUpdateJson: any = await clearUpdateRes.json();
+    expect(clearUpdateJson.data.teamSizeWarning).toBe(false);
+    expect(clearUpdateJson.data.screening).toEqual({
+      developmentStatus: "NEW",
+      developmentNote: "",
+      priorAwardStatus: "NONE",
+      priorAwardDetail: "",
+      prototypeStage: "READY_COMMERCIAL",
+      targetUsers: ["PRIVATE_INDUSTRY"],
+      targetUsersOther: "",
+      ipStatus: "NONE",
+      ipType: "",
+      ipApplicationNo: "",
+      ipFilingDate: "",
+    });
+
+    // 5. Validation rejections (400)
+    const baseValid = {
+      year: 2570,
+      titleTh: "ทดสอบ Validation",
+      category: "agri_food",
+      educationLevel: "below_higher",
+      teamName: "ValTeam",
+      advisorName: "อ.ทดสอบ",
+      advisorAffiliation: "สาขาวิชา",
+      advisorPhone: "081-111-1111",
+      advisorEmail: "val@kmutnb.ac.th",
+      abstractTh: "บทคัดย่อ",
+      developmentStatus: "NEW",
+      priorAwardStatus: "NONE",
+      prototypeStage: "LAB_SIMULATED",
+      targetUsers: ["GOVERNMENT"],
+      ipStatus: "NONE",
+      hasPrototypeConfirmed: true,
+      ipOriginalityConfirmed: true,
+      publicationConsentConfirmed: true,
+      isDraft: false,
+    };
+
+    const rejectCases = [
+      {
+        ...baseValid,
+        members: ["คนที่ 1", "คนที่ 2", "คนที่ 3", "คนที่ 4", "คนที่ 5", "คนที่ 6"],
+      },
+      { ...baseValid, developmentStatus: "EXTENDED", developmentNote: "" },
+      { ...baseValid, priorAwardStatus: "AWARDED", priorAwardDetail: "" },
+      { ...baseValid, ipStatus: "PENDING", ipType: "" },
+      { ...baseValid, members: [{ fullName: "คนที่ 1", memberStatus: "ALIEN" }] },
+      { ...baseValid, advisorAffiliation: "" }, // 4-field advisor rule when contact key is present
+      { ...baseValid, advisorPhone: "  " },
+      { ...baseValid, ipOriginalityConfirmed: false },
+      { ...baseValid, publicationConsentConfirmed: false },
+    ];
+
+    for (const badBody of rejectCases) {
+      const badRes = await app.handle(
+        new Request("http://localhost/api/submissions", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${syncToken}`,
+          },
+          body: JSON.stringify(badBody),
+        })
+      );
+      expect(badRes.status).toBe(400);
+    }
+
+    // 6. PATCH /api/submissions/:id/category (Review Focus #5)
+    // 401 unauthenticated
+    const unauthCatRes = await app.handle(
+      new Request(`http://localhost/api/submissions/${subId}/category`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ category: "agri_food" }),
+      })
+    );
+    expect(unauthCatRes.status).toBe(401);
+
+    // 403 contestant & judge
+    for (const token of [syncToken, judgeToken]) {
+      const forbiddenRes = await app.handle(
+        new Request(`http://localhost/api/submissions/${subId}/category`, {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ category: "agri_food" }),
+        })
+      );
+      expect(forbiddenRes.status).toBe(403);
+    }
+
+    // 404 missing submission
+    const missingSubRes = await app.handle(
+      new Request("http://localhost/api/submissions/non-existent-sub-id/category", {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({ category: "agri_food" }),
+      })
+    );
+    expect(missingSubRes.status).toBe(404);
+
+    // 400 inactive or non-existent category
+    for (const badCat of ["medical_device", "unknown_category_xyz"]) {
+      const badCatRes = await app.handle(
+        new Request(`http://localhost/api/submissions/${subId}/category`, {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${adminToken}`,
+          },
+          body: JSON.stringify({ category: badCat }),
+        })
+      );
+      expect(badCatRes.status).toBe(400);
+    }
+
+    // Create a SubmissionEvaluation row to test same-category no-op preservation & 409 -> 200 atomic clear
+    await prisma.submissionEvaluation.create({
+      data: {
+        submissionId: subId,
+        judgeId: judgeUserId,
+        round: EvaluationRound.ROUND_1,
+        scores: { C1: 80 },
+        weightedTotal: 80,
+        comment: "คะแนนรอบ 1 เดิม",
+      },
+    });
+
+    // 200 same-category no-op preserves existing evaluation
+    const sameCatRes = await app.handle(
+      new Request(`http://localhost/api/submissions/${subId}/category`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({ category: "engineering_ai" }),
+      })
+    );
+    expect(sameCatRes.status).toBe(200);
+    const sameCatJson: any = await sameCatRes.json();
+    expect(sameCatJson.unchanged).toBe(true);
+    expect(sameCatJson.clearedEvaluationsCount).toBe(0);
+    expect(
+      await prisma.submissionEvaluation.count({ where: { submissionId: subId } })
+    ).toBe(1);
+
+    // 409 Conflict when evaluations exist and forceClearEvaluations is omitted
+    const conflictRes = await app.handle(
+      new Request(`http://localhost/api/submissions/${subId}/category`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({ category: "agri_food" }),
+      })
+    );
+    expect(conflictRes.status).toBe(409);
+    const conflictJson: any = await conflictRes.json();
+    expect(conflictJson.success).toBe(false);
+    expect(conflictJson.requiresConfirmation).toBe(true);
+    expect(conflictJson.evaluationsCount).toBe(1);
+    expect(
+      await prisma.submissionEvaluation.count({ where: { submissionId: subId } })
+    ).toBe(1);
+
+    // 200 with forceClearEvaluations: true atomically clears evaluations and updates categoryId & competitionYearCategoryId
+    const forceRes = await app.handle(
+      new Request(`http://localhost/api/submissions/${subId}/category`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({ category: "agri_food", forceClearEvaluations: true }),
+      })
+    );
+    expect(forceRes.status).toBe(200);
+    const forceJson: any = await forceRes.json();
+    expect(forceJson.success).toBe(true);
+    expect(forceJson.clearedEvaluationsCount).toBe(1);
+    expect(forceJson.data.category).toBe("agri_food");
+
+    expect(
+      await prisma.submissionEvaluation.count({ where: { submissionId: subId } })
+    ).toBe(0);
+    const updatedDbSub = await prisma.submission.findUnique({
+      where: { id: subId },
+      include: { category: true, competitionYearCategory: true },
+    });
+    expect(updatedDbSub?.category.code).toBe("agri_food");
+    expect(updatedDbSub?.competitionYearCategory?.categoryId).toBe(updatedDbSub?.categoryId);
   });
 });

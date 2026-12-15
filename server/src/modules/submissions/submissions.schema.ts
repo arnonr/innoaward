@@ -3,6 +3,7 @@ import { t } from 'elysia';
 const memberObjectSchema = t.Object({
   fullName: t.String(),
   role: t.Optional(t.String()),
+  memberStatus: t.Optional(t.String()),
   idCard: t.Optional(t.String()),
 });
 
@@ -33,6 +34,9 @@ export const submissionPayloadSchema = t.Object({
   affiliation: t.Optional(t.String()),
   institution: t.Optional(t.String()),
   advisorName: t.Optional(t.String()),
+  advisorAffiliation: t.Optional(t.String()),
+  advisorPhone: t.Optional(t.String()),
+  advisorEmail: t.Optional(t.String()),
   members: t.Optional(
     t.Union([t.Array(t.String()), t.Array(memberObjectSchema), t.String()])
   ),
@@ -52,8 +56,26 @@ export const submissionPayloadSchema = t.Object({
   round2Status: t.Optional(t.String()),
   round3Status: t.Optional(t.String()),
   round3Result: t.Optional(t.String()),
+  developmentStatus: t.Optional(t.String()),
+  developmentNote: t.Optional(t.String()),
+  priorAwardStatus: t.Optional(t.String()),
+  priorAwardDetail: t.Optional(t.String()),
+  prototypeStage: t.Optional(t.String()),
+  targetUsers: t.Optional(t.Array(t.String())),
+  targetUsersOther: t.Optional(t.String()),
+  ipStatus: t.Optional(t.String()),
+  ipType: t.Optional(t.String()),
+  ipApplicationNo: t.Optional(t.String()),
+  ipFilingDate: t.Optional(t.String()),
   hasPrototypeConfirmed: t.Optional(t.Boolean()),
+  ipOriginalityConfirmed: t.Optional(t.Boolean()),
+  publicationConsentConfirmed: t.Optional(t.Boolean()),
   isDraft: t.Optional(t.Boolean()),
+});
+
+export const reassignCategorySchema = t.Object({
+  category: t.String(),
+  forceClearEvaluations: t.Optional(t.Boolean()),
 });
 
 export const updateArtifactsSchema = t.Object({
