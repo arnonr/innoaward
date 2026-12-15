@@ -1,39 +1,77 @@
 import React, { useMemo, useState } from 'react';
 import {
   BarChart3,
-  ChevronDown,
-  ChevronRight,
   Download,
-  FileText,
-  Layers,
   Scale,
   Table2,
 } from 'lucide-react';
 import {
   CATEGORY_META_2570,
-  EAS_SCORE_LEVELS,
   GUIDELINES_SUMMARY_2570,
-  ROUND_META,
-  getActiveLeavesForRound,
   getRoundWeightSums,
   getSectionRollups,
   resolveCategoryCriteriaTree,
 } from './criteriaTreeUtils';
 
+const DISPLAY_ROUND = 'ROUND_1';
+
+const SECTION_OVERVIEW_BY_CATEGORY = {
+  agriculture_food: {
+    1: 'ความสำคัญของปัญหาภาคเกษตร/อาหาร ความแปลกใหม่ และความต่างจากผลงานเดิม (Prior Art / IP)',
+    2: 'ต้นแบบเครื่องจักร/ผลิตภัณฑ์อาหารทำงานและผลิตได้จริง ถูกต้องตามหลักวิชาการ มีผลทดสอบและสุขลักษณะ/ความปลอดภัยผู้บริโภค',
+    3: 'ผลลัพธ์เชิงประจักษ์ (เพิ่มผลผลิต ลดต้นทุน ยืดอายุ เพิ่มมูลค่าวัสดุเหลือทิ้ง) คุ้มค่าและใช้งานจริงสะดวก',
+    4: 'โอกาสขยายผลเชิงพาณิชย์/อุตสาหกรรม ยกระดับรายได้ชุมชนเกษตร ความมั่นคงทางอาหาร และเป็นมิตรต่อระบบนิเวศ',
+    5: 'ความครบถ้วนของข้อเสนอโครงการ คลิปวิดีโอ 2–3 นาที โปสเตอร์ และการนำเสนอพร้อมสาธิตชิ้นงานและตอบข้อซักถาม',
+  },
+  health_medical: {
+    1: 'ความจำเป็นเร่งด่วนของปัญหาสาธารณสุข/ผู้ป่วย ความแปลกใหม่ และข้อได้เปรียบเทียบกับเทคโนโลยีการแพทย์เดิม',
+    2: 'ต้นแบบถูกต้องตามหลักการแพทย์/ชีวการแพทย์ มีผลทดสอบความแม่นยำและความเสถียร (Lab/Pilot) คำนึงถึงความปลอดภัย มาตรฐาน (อย./ISO) และจริยธรรมวิจัย',
+    3: 'ช่วยป้องกัน วินิจฉัย รักษา ฟื้นฟู หรือลดภาระบุคลากร ใช้งานง่าย (Usability) คุ้มค่า และประชาชน/สถานพยาบาลเข้าถึงได้',
+    4: 'แผนต่อยอดสู่การรับรองมาตรฐาน การผลิตเชิงพาณิชย์ หรือการขยายผลในระบบสาธารณสุข',
+    5: 'ความครบถ้วนของข้อเสนอโครงการ คลิปวิดีโอ โปสเตอร์ และการนำเสนอพร้อมสาธิตต้นแบบและตอบข้อซักถามเชิงวิชาการ',
+  },
+  engineering_ai: {
+    1: 'ความชัดเจนของปัญหาและจุดคอขวดในอุตสาหกรรม/บริการ/ดิจิทัล ความแปลกใหม่ของเทคโนโลยีหรืออัลกอริทึมเหนือโซลูชันเดิม',
+    2: 'คุณภาพการออกแบบฮาร์ดแวร์/ซอฟต์แวร์/AI/IoT ความเสถียรและความปลอดภัย พร้อมผลทดสอบสมรรถนะเชิงปริมาณ (Benchmark / Accuracy / Speed)',
+    3: 'ผลกระทบเชิงประจักษ์ด้านการเพิ่มประสิทธิภาพ ลดต้นทุน/เวลา/ความผิดพลาด ความพร้อมบูรณาการเข้ากับระบบจริง และคุ้มค่าการลงทุน',
+    4: 'รองรับการขยายขนาดการผลิต/ผู้ใช้ แนวทางบำรุงรักษา แผนต่อยอดเชิงพาณิชย์/อุตสาหกรรม และคุ้มครองทรัพย์สินทางปัญญา',
+    5: 'แผนภาพสถาปัตยกรรม ข้อเสนอโครงการ คลิปวิดีโอ โปสเตอร์ และการสาธิตระบบจริงพร้อมตอบข้อซักถามเชิงเทคนิค',
+  },
+  energy_bcg: {
+    1: 'ความสำคัญของปัญหามลพิษ พลังงาน ขยะ หรือข้อจำกัดวัสดุเดิม ความแปลกใหม่ของสูตรวัสดุหรือเทคโนโลยีสะอาด',
+    2: 'ต้นแบบระบบพลังงาน/บำบัดหรือตัวอย่างวัสดุถูกต้องตามหลักวิทยาศาสตร์-วิศวกรรม พร้อมผลทดสอบสมบัติวัสดุ/ประสิทธิภาพพลังงาน/ความปลอดภัย',
+    3: 'ตัวชี้วัดประหยัดพลังงาน ลดของเสีย/มลพิษ/คาร์บอน หรือหมุนเวียนทรัพยากร (BCG) ต้นทุนแข่งขันได้ และไม่ก่อมลพิษทุติยภูมิ',
+    4: 'แผนขยายกำลังการผลิต ห่วงโซ่วัตถุดิบยั่งยืน การลดการพึ่งพาวัสดุนำเข้า และโมเดลธุรกิจสีเขียวระยะยาว',
+    5: 'ความครบถ้วนของข้อเสนอโครงการ คลิปวิดีโอสาธิต โปสเตอร์ผลทดสอบ/BCG และการนำเสนอชิ้นงานจริงพร้อมตอบข้อซักถาม',
+  },
+  quality_life_soft_power: {
+    1: 'ความเข้าใจโจทย์ผู้ใช้/ชุมชน/อุตสาหกรรมสร้างสรรค์ 11 สาขา ความโดดเด่นของงานออกแบบ อัตลักษณ์วัฒนธรรม และภูมิปัญญา',
+    2: 'ความประณีตและคุณภาพของชิ้นงานต้นแบบ/สื่อ/บริการที่ทดลองใช้ได้จริง พร้อมผลทดลองใช้และความพึงพอใจจากกลุ่มเป้าหมาย',
+    3: 'คุณค่าที่วัดผลได้ต่อคุณภาพชีวิต ชุมชน การเรียนรู้ หรือท่องเที่ยว/บริการ ต้นทุนเหมาะสม และกลุ่มเป้าหมายเข้าถึงได้จริง',
+    4: 'ศักยภาพสร้างแบรนด์/รายได้ ขยายสู่ตลาดประเทศหรือสากล การมีส่วนร่วมของชุมชน และการสืบสานทุนวัฒนธรรมอย่างยั่งยืน',
+    5: 'ความครบถ้วนของข้อเสนอโครงการ คลิปวิดีโอ โปสเตอร์ และการนำเสนอ (Storytelling) พร้อมสาธิตชิ้นงาน/บริการจริง',
+  },
+};
+
+const DEFAULT_SECTION_OVERVIEW = {
+  1: 'ความสำคัญของโจทย์ปัญหา ความคิดริเริ่มสร้างสรรค์ และความแปลกใหม่เหนือผลงานหรือแนวทางเดิม',
+  2: 'ความสมบูรณ์ของชิ้นงานต้นแบบ ความถูกต้องตามหลักวิชาการ ผลทดสอบเชิงประจักษ์ และความปลอดภัย',
+  3: 'ผลกระทบที่วัดผลได้จริงเมื่อนำไปใช้งานกับกลุ่มเป้าหมายและความคุ้มค่าเชิงปฏิบัติ',
+  4: 'ศักยภาพการต่อยอดเชิงพาณิชย์ สังคม ความยั่งยืน และการขยายผลในวงกว้าง',
+  5: 'ความครบถ้วนและชัดเจนของข้อเสนอโครงการ คลิปวิดีโอสาธิต โปสเตอร์ และการนำเสนอผลงาน',
+};
+
 /**
- * Public per-category EAS criteria explorer for the #criteria section.
- * Displays 5-category selector tabs, R1-2 vs R3 toggle, 5-section summary bars,
- * expandable leaf table with evidenceGuide and 0-5 rubric guides, and a 5-category comparison matrix.
+ * Public 5-dimension criteria overview explorer for the #criteria section.
+ * Displays 5-category selector tabs, 5-section summary overview bars with weights,
+ * and a clean 5-category comparison matrix (no round breakdowns, no sub-items, no rubric).
  */
 export default function PublicCriteriaExplorer({
   categories = [],
   year = 2570,
   royalTrophyPublished = false,
   royalTrophyLabel = '',
-  guidelinesPdfUrl = GUIDELINES_SUMMARY_2570.pdfUrl,
   criteriaOverviewPdfUrl = '/docs/KMUTNB_Innovation_Awards_2027_Criteria_Overview.pdf',
-  criteriaDraftPdfUrl = '/docs/KMUTNB_Innovation_Awards_2027_Criteria_Draft_5Categories.pdf',
-  criteriaDraftDocxUrl = '/docs/KMUTNB_Innovation_Awards_2027_Criteria_Draft_5Categories.docx',
   proposalTemplateDocxUrl = '/docs/Proposal_Template_2570.docx',
   rubricCriteria = [],
 }) {
@@ -66,8 +104,6 @@ export default function PublicCriteriaExplorer({
     () => normalizedCategories[0]?.code || CATEGORY_META_2570[0].code
   );
   const [viewMode, setViewMode] = useState('detail'); // 'detail' | 'matrix'
-  const [roundMode, setRoundMode] = useState('ROUND_1'); // 'ROUND_1' (R1-2) | 'ROUND_3'
-  const [expandedLeaves, setExpandedLeaves] = useState(() => new Set());
 
   const activeCategory = useMemo(() => {
     return (
@@ -79,38 +115,13 @@ export default function PublicCriteriaExplorer({
 
   const activeTree = activeCategory?.criteriaTree || null;
   const activeRollups = useMemo(
-    () => (activeTree ? getSectionRollups(activeTree, roundMode) : []),
-    [activeTree, roundMode]
-  );
-  const activeWeightSums = useMemo(
-    () => (activeTree ? getRoundWeightSums(activeTree) : { ROUND_1: 0, ROUND_2: 0, ROUND_3: 0 }),
+    () => (activeTree ? getSectionRollups(activeTree, DISPLAY_ROUND) : []),
     [activeTree]
   );
-  const activeLeavesCount = useMemo(
-    () => (activeTree ? getActiveLeavesForRound(activeTree, roundMode).length : 0),
-    [activeTree, roundMode]
+  const activeTotalWeight = useMemo(
+    () => (activeTree ? getRoundWeightSums(activeTree)[DISPLAY_ROUND] || 100 : 100),
+    [activeTree]
   );
-
-  const toggleLeaf = (code) => {
-    setExpandedLeaves((prev) => {
-      const next = new Set(prev);
-      if (next.has(code)) {
-        next.delete(code);
-      } else {
-        next.add(code);
-      }
-      return next;
-    });
-  };
-
-  const expandAllLeaves = () => {
-    if (!activeTree) return;
-    setExpandedLeaves(new Set(activeTree.leaves.map((l) => l.code)));
-  };
-
-  const collapseAllLeaves = () => {
-    setExpandedLeaves(new Set());
-  };
 
   const trophyDisplay =
     royalTrophyPublished && royalTrophyLabel
@@ -167,27 +178,21 @@ export default function PublicCriteriaExplorer({
 
   return (
     <div className="eas-explorer">
-      {/* Executive Guidelines & 3-Round Rule Banner */}
+      {/* Executive Guidelines Overview Banner */}
       <div className="eas-guidelines-banner">
         <div className="eas-guidelines-banner-main">
           <div className="eas-guidelines-kicker">
             <Scale className="w-4 h-4" />
             <span>
-              เกณฑ์การให้คะแนนมาตรฐาน EAS (สเกล 0–5 คะแนน • เต็ม 100 คะแนนทุกหมวด) • ปี พ.ศ. {year}
+              เกณฑ์การพิจารณาตัดสิน 5 ด้านหลัก (คะแนนเต็ม 100 คะแนนเท่ากันทุกหมวด) • ปี พ.ศ. {year}
             </span>
           </div>
           <div className="eas-guidelines-pills">
             <span className="eas-stat-pill">
-              เงินรางวัลรวม {GUIDELINES_SUMMARY_2570.totalPrizePool.toLocaleString()} บาท (18 รางวัล • {trophyDisplay} และถ้วยรางวัล มจพ.)
-            </span>
-            <span className="eas-stat-pill">
-              รอบที่ 1: คัดเลือกสูงสุด {GUIDELINES_SUMMARY_2570.round1MaxTeams} ทีม (ตามสัดส่วนประเภท)
-            </span>
-            <span className="eas-stat-pill">
-              รอบที่ 2: คัดเหลือประเภทละ {GUIDELINES_SUMMARY_2570.round2PerTierTeams} ทีม (รวม {GUIDELINES_SUMMARY_2570.round2TotalTeams} ทีม)
+              คะแนนเต็ม 100 คะแนนเท่ากันทุกหมวด (แยกสัดส่วนตามลักษณะเฉพาะ {categoriesWithTrees.length} หมวด)
             </span>
             <span className="eas-stat-pill is-accent">
-              รอบที่ 3: ตัดสินจากคะแนนรอบ 3 ล้วนๆ {GUIDELINES_SUMMARY_2570.round3PureScorePercent}%
+              เงินรางวัลรวม {GUIDELINES_SUMMARY_2570.totalPrizePool.toLocaleString()} บาท (18 รางวัล • {trophyDisplay} และถ้วยรางวัล มจพ.)
             </span>
           </div>
         </div>
@@ -202,24 +207,6 @@ export default function PublicCriteriaExplorer({
             <span>เกณฑ์ภาพรวม 5 หมวด (.pdf)</span>
           </a>
           <a
-            href={criteriaDraftPdfUrl}
-            download="ร่างเกณฑ์การตัดสิน_พร้อมหัวข้อย่อย_5หมวด_KMUTNB_2570.pdf"
-            className="btn-outline-editorial"
-            style={{ whiteSpace: 'nowrap', minHeight: '42px', fontSize: '0.84rem', padding: '8px 13px' }}
-          >
-            <FileText className="w-4 h-4" />
-            <span>ร่างเกณฑ์ฯ พร้อมหัวข้อย่อย (.pdf)</span>
-          </a>
-          <a
-            href={criteriaDraftDocxUrl}
-            download="ร่างเกณฑ์การตัดสิน_พร้อมหัวข้อย่อย_5หมวด_KMUTNB_2570.docx"
-            className="btn-outline-editorial"
-            style={{ whiteSpace: 'nowrap', minHeight: '42px', fontSize: '0.84rem', padding: '8px 13px' }}
-          >
-            <Download className="w-4 h-4" />
-            <span>ร่างเกณฑ์ฯ (.docx)</span>
-          </a>
-          <a
             href={proposalTemplateDocxUrl}
             download="Proposal_Template_2570.docx"
             className="btn-outline-editorial"
@@ -228,44 +215,12 @@ export default function PublicCriteriaExplorer({
             <Download className="w-4 h-4" />
             <span>แบบฟอร์มส่งผลงาน (.docx)</span>
           </a>
-          <a
-            href={guidelinesPdfUrl}
-            download="KMUTNB_Innovation_Awards_2027_Guidelines.pdf"
-            className="btn-outline-editorial"
-            style={{ whiteSpace: 'nowrap', minHeight: '42px', fontSize: '0.84rem', padding: '8px 13px' }}
-          >
-            <FileText className="w-4 h-4" />
-            <span>เกณฑ์ฉบับเต็ม (.pdf)</span>
-          </a>
         </div>
       </div>
 
-      {/* Controls Bar: Round Toggle + View Mode Switch */}
+      {/* Controls Bar: View Mode Switch */}
       <div className="eas-controls-bar">
-        <div className="eas-round-toggle-group" role="group" aria-label="เลือกรอบการพิจารณาคะแนน">
-          <button
-            type="button"
-            className={roundMode === 'ROUND_1' ? 'btn-solid-primary' : 'btn-outline-editorial'}
-            style={{ minHeight: '44px', fontSize: '0.84rem', padding: '8px 14px' }}
-            onClick={() => setRoundMode('ROUND_1')}
-            aria-pressed={roundMode === 'ROUND_1'}
-          >
-            <FileText className="w-4 h-4" />
-            <span>รอบที่ 1–2 (เอกสาร + วิดีโอ + โปสเตอร์)</span>
-          </button>
-          <button
-            type="button"
-            className={roundMode === 'ROUND_3' ? 'btn-solid-primary' : 'btn-outline-editorial'}
-            style={{ minHeight: '44px', fontSize: '0.84rem', padding: '8px 14px' }}
-            onClick={() => setRoundMode('ROUND_3')}
-            aria-pressed={roundMode === 'ROUND_3'}
-          >
-            <Layers className="w-4 h-4" />
-            <span>รอบที่ 3 (รอบชิงชนะเลิศ • สาธิตต้นแบบ + Pitching)</span>
-          </button>
-        </div>
-
-        <div className="eas-view-toggle-group" role="group" aria-label="รูปแบบการแสดงผลเกณฑ์">
+        <div className="eas-view-toggle-group" role="group" aria-label="เลือกรูปแบบการแสดงผล">
           <button
             type="button"
             className={viewMode === 'detail' ? 'btn-solid-primary' : 'btn-outline-editorial'}
@@ -284,20 +239,9 @@ export default function PublicCriteriaExplorer({
             aria-pressed={viewMode === 'matrix'}
           >
             <Table2 className="w-4 h-4" />
-            <span>ตารางเปรียบเทียบ 5 หมวด</span>
+            <span>ตารางเปรียบเทียบ {categoriesWithTrees.length} หมวด</span>
           </button>
         </div>
-      </div>
-
-      {/* Active Round Explanation Strip */}
-      <div className="eas-round-info-strip">
-        <strong>{ROUND_META[roundMode]?.nameTh}:</strong>{' '}
-        <span>{ROUND_META[roundMode]?.advancementRule}</span>
-        {roundMode === 'ROUND_1' && (
-          <span className="eas-round-note">
-            {' '}• ข้อ 5.2 (Pitching และสาธิตชิ้นงานจริง) จะเปิดประเมินเฉพาะรอบที่ 3 (น้ำหนัก 15%)
-          </span>
-        )}
       </div>
 
       {/* VIEW A: 5-CATEGORY COMPARISON MATRIX */}
@@ -306,11 +250,10 @@ export default function PublicCriteriaExplorer({
           <div className="eas-matrix-header">
             <div>
               <h3>
-                ตารางเปรียบเทียบน้ำหนัก 5 ด้านหลักข้ามทั้ง {categoriesWithTrees.length} หมวดนวัตกรรม (
-                {roundMode === 'ROUND_3' ? 'รอบที่ 3: รอบชิงชนะเลิศ' : 'รอบที่ 1–2'})
+                ตารางเปรียบเทียบสัดส่วนคะแนน 5 ด้านหลัก ของทั้ง {categoriesWithTrees.length} หมวดนวัตกรรม
               </h3>
               <p>
-                ทุกหมวดมีคะแนนเต็มรวม 100% เท่ากัน แต่ปรับสัดส่วนตามธรรมชาติของศาสตร์ (คลิกชื่อหมวดเพื่อดูข้อย่อยและรูบริก 0–5)
+                ทุกหมวดมีคะแนนเต็มรวม 100% เท่ากัน โดยปรับสัดส่วนน้ำหนักตามลักษณะเฉพาะของแต่ละหมวด (คลิกชื่อหมวดเพื่อดูรายละเอียดรายหมวด)
               </p>
             </div>
           </div>
@@ -319,7 +262,7 @@ export default function PublicCriteriaExplorer({
             <table className="eas-matrix-table">
               <thead>
                 <tr>
-                  <th style={{ minWidth: '220px' }}>ด้านหลัก (Section 1–5)</th>
+                  <th style={{ minWidth: '220px' }}>ด้านที่ / หัวข้อเกณฑ์หลัก</th>
                   {categoriesWithTrees.map((cat, idx) => (
                     <th key={cat.code} style={{ minWidth: '150px', textAlign: 'center' }}>
                       <button
@@ -347,14 +290,12 @@ export default function PublicCriteriaExplorer({
                       </div>
                     </td>
                     {categoriesWithTrees.map((cat) => {
-                      const rollups = getSectionRollups(cat.criteriaTree, roundMode);
+                      const rollups = getSectionRollups(cat.criteriaTree, DISPLAY_ROUND);
                       const matched = rollups.find((r) => r.section.code === secMeta.code);
                       const w = matched ? matched.weight : 0;
-                      const leafCount = matched ? matched.activeLeaves.length : 0;
                       return (
                         <td key={cat.code} style={{ textAlign: 'center' }}>
                           <div className="eas-matrix-weight eas-num rubric-weight-val">{w}%</div>
-                          <div className="eas-matrix-leaf-count">({leafCount} ข้อประเมิน)</div>
                         </td>
                       );
                     })}
@@ -368,14 +309,12 @@ export default function PublicCriteriaExplorer({
                   </td>
                   {categoriesWithTrees.map((cat) => {
                     const sums = getRoundWeightSums(cat.criteriaTree);
-                    const total = sums[roundMode] || 0;
-                    const count = getActiveLeavesForRound(cat.criteriaTree, roundMode).length;
+                    const total = sums[DISPLAY_ROUND] || 0;
                     return (
                       <td key={cat.code} style={{ textAlign: 'center' }}>
                         <strong className="eas-num rubric-weight-val" style={{ color: 'var(--kmutnb-vermilion)' }}>
                           {total}%
                         </strong>
-                        <div className="eas-matrix-leaf-count">รวม {count} ข้อย่อย</div>
                       </td>
                     );
                   })}
@@ -385,13 +324,13 @@ export default function PublicCriteriaExplorer({
           </div>
         </div>
       ) : (
-        /* VIEW B: PER-CATEGORY SELECTOR TABS + 5-SECTION SUMMARY BARS + EXPANDABLE LEAF TABLE */
+        /* VIEW B: PER-CATEGORY SELECTOR TABS + 5-SECTION OVERVIEW BARS */
         <div className="eas-detail-view">
           {/* 5 Category Tabs */}
           <div className="eas-cat-tabs" role="tablist" aria-label="เลือกหมวดนวัตกรรมเพื่อดูเกณฑ์คะแนน">
             {categoriesWithTrees.map((cat, idx) => {
               const isSelected = activeCategory?.code === cat.code;
-              const activeCount = getActiveLeavesForRound(cat.criteriaTree, roundMode).length;
+              const catTotal = getRoundWeightSums(cat.criteriaTree)?.[DISPLAY_ROUND] || 100;
               return (
                 <button
                   key={cat.code}
@@ -403,7 +342,7 @@ export default function PublicCriteriaExplorer({
                 >
                   <span className="eas-cat-tab-index">0{idx + 1}</span>
                   <span className="eas-cat-tab-name">{cat.nameTh}</span>
-                  <span className="eas-cat-tab-meta">{activeCount} ข้อ • 100%</span>
+                  <span className="eas-cat-tab-meta">เต็ม {catTotal}%</span>
                 </button>
               );
             })}
@@ -420,186 +359,57 @@ export default function PublicCriteriaExplorer({
                 </div>
                 <div className="eas-category-summary-badges">
                   <span className="criteria-score-badge">
-                    {roundMode === 'ROUND_3' ? 'รอบ 3' : 'รอบ 1–2'}: {activeLeavesCount} ข้อประเมิน • รวม {activeWeightSums[roundMode]}%
+                    เกณฑ์ภาพรวม {activeRollups.length} ด้านหลัก • รวม {activeTotalWeight}%
                   </span>
                 </div>
               </div>
 
-              {/* 5-Section Summary Progress Bars */}
+              {/* 5-Section Overview Summary Cards */}
               <div className="eas-section-bars-grid">
-                {activeRollups.map((rollup) => (
-                  <div key={rollup.section.code} className="eas-section-bar-card">
-                    <div className="eas-section-bar-top">
-                      <span className="eas-section-bar-title">
-                        ด้านที่ {rollup.section.code}: {rollup.section.title}
-                      </span>
-                      <span className="eas-section-bar-weight eas-num rubric-weight-val">
-                        {rollup.weight}%
-                      </span>
-                    </div>
-                    <div
-                      className="criteria-progress-bg"
-                      role="progressbar"
-                      aria-valuenow={rollup.weight}
-                      aria-valuemin={0}
-                      aria-valuemax={100}
-                      aria-label={`ด้านที่ ${rollup.section.code} ${rollup.weight} เปอร์เซ็นต์`}
-                    >
-                      <div
-                        className="criteria-progress-fill"
-                        style={{ width: `${Math.min(100, Math.max(0, rollup.weight))}%` }}
-                      />
-                    </div>
-                    <div className="eas-section-bar-meta">
-                      <span>
-                        รอบ 1–2: {rollup.roundWeights.ROUND_1}% • รอบ 3: {rollup.roundWeights.ROUND_3}%
-                      </span>
-                      <span>
-                        ใช้งาน {rollup.activeLeaves.length}/{rollup.leaves.length} ข้อ
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
+                {activeRollups.map((rollup) => {
+                  const secNum = Number(rollup.section.code);
+                  const overviewText =
+                    SECTION_OVERVIEW_BY_CATEGORY[activeCategory.code]?.[secNum] ||
+                    rollup.section.description ||
+                    DEFAULT_SECTION_OVERVIEW[secNum] ||
+                    'พิจารณาตามความเหมาะสม คุณภาพผลงานต้นแบบ และหลักฐานผลทดสอบเชิงประจักษ์';
 
-              {/* Expandable Leaf Criteria Table */}
-              <div className="eas-leaf-section-header">
-                <div>
-                  <h4>รายละเอียดข้อประเมินย่อย (Leaf Criteria) และเกณฑ์ระดับคะแนน 0–5</h4>
-                  <p>คลิกที่แต่ละข้อเพื่อดูแนวทางหลักฐานและคำอธิบายเกณฑ์ระดับ 0–5 คะแนน</p>
-                </div>
-                <div className="eas-leaf-expand-actions">
-                  <button
-                    type="button"
-                    className="btn-outline-editorial"
-                    style={{ minHeight: '44px', fontSize: '0.8rem', padding: '6px 12px' }}
-                    onClick={expandAllLeaves}
-                  >
-                    ขยายดูเกณฑ์ 0–5 ทั้งหมด
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-outline-editorial"
-                    style={{ minHeight: '44px', fontSize: '0.8rem', padding: '6px 12px' }}
-                    onClick={collapseAllLeaves}
-                  >
-                    ย่อทั้งหมด
-                  </button>
-                </div>
-              </div>
-
-              <div className="eas-leaf-sections-list">
-                {activeRollups.map((rollup) => (
-                  <div key={rollup.section.code} className="eas-leaf-section-group">
-                    <div className="eas-leaf-section-group-head">
-                      <div>
-                        <span className="eas-sec-badge">ด้านที่ {rollup.section.code}</span>
-                        <strong>{rollup.section.title}</strong>
+                  return (
+                    <div key={rollup.section.code} className="eas-section-bar-card">
+                      <div className="eas-section-bar-top">
+                        <span className="eas-section-bar-title">
+                          ด้านที่ {rollup.section.code}: {rollup.section.title}
+                        </span>
+                        <span className="eas-section-bar-weight eas-num rubric-weight-val">
+                          {rollup.weight}%
+                        </span>
                       </div>
-                      <span className="criteria-score-badge">
-                        รวมด้านนี้: {rollup.weight}%
-                      </span>
+                      <div
+                        className="criteria-progress-bg"
+                        role="progressbar"
+                        aria-valuenow={rollup.weight}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-label={`ด้านที่ ${rollup.section.code} ${rollup.weight} เปอร์เซ็นต์`}
+                      >
+                        <div
+                          className="criteria-progress-fill"
+                          style={{ width: `${Math.min(100, Math.max(0, rollup.weight))}%` }}
+                        />
+                      </div>
+                      <p
+                        style={{
+                          margin: '8px 0 0',
+                          fontSize: '0.84rem',
+                          lineHeight: 1.5,
+                          color: 'var(--ink-secondary)',
+                        }}
+                      >
+                        {overviewText}
+                      </p>
                     </div>
-
-                    <div className="eas-table-scroll">
-                      <table className="eas-leaf-table">
-                        <thead>
-                          <tr>
-                            <th style={{ width: '76px' }}>รหัส</th>
-                            <th>เกณฑ์ประเมินย่อย &amp; แนวทางหลักฐาน (Evidence Guide)</th>
-                            <th style={{ width: '96px', textAlign: 'center' }}>รอบ 1–2</th>
-                            <th style={{ width: '96px', textAlign: 'center' }}>รอบ 3</th>
-                            <th style={{ width: '132px', textAlign: 'right' }}>รูบริก 0–5</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {rollup.leaves.map((leaf) => {
-                            const isExpanded = expandedLeaves.has(leaf.code);
-                            const activeWeight = Number(leaf.roundWeights?.[roundMode]) || 0;
-                            const isR3Only =
-                              Number(leaf.roundWeights?.ROUND_1) === 0 &&
-                              Number(leaf.roundWeights?.ROUND_2) === 0 &&
-                              Number(leaf.roundWeights?.ROUND_3) > 0;
-                            const isInactiveInRound = activeWeight <= 0;
-
-                            return (
-                              <React.Fragment key={leaf.code}>
-                                <tr className={isInactiveInRound ? 'is-inactive-round' : ''}>
-                                  <td className="eas-num rubric-weight-val" style={{ fontWeight: 800 }}>
-                                    {leaf.code}
-                                  </td>
-                                  <td>
-                                    <div className="eas-leaf-title">
-                                      {leaf.title}
-                                      {isR3Only && (
-                                        <span className="eas-r3-only-badge">
-                                          เฉพาะรอบ 3 (Pitching / สาธิตจริง)
-                                        </span>
-                                      )}
-                                    </div>
-                                    {leaf.evidenceGuide && (
-                                      <div className="eas-leaf-evidence">
-                                        <strong>หลักฐานที่พิจารณา:</strong> {leaf.evidenceGuide}
-                                      </div>
-                                    )}
-                                  </td>
-                                  <td style={{ textAlign: 'center' }} className="eas-num rubric-weight-val">
-                                    <span className={roundMode === 'ROUND_1' ? 'eas-weight-highlight' : ''}>
-                                      {leaf.roundWeights?.ROUND_1 ?? 0}%
-                                    </span>
-                                  </td>
-                                  <td style={{ textAlign: 'center' }} className="eas-num rubric-weight-val">
-                                    <span className={roundMode === 'ROUND_3' ? 'eas-weight-highlight' : ''}>
-                                      {leaf.roundWeights?.ROUND_3 ?? 0}%
-                                    </span>
-                                  </td>
-                                  <td style={{ textAlign: 'right' }}>
-                                    <button
-                                      type="button"
-                                      className="eas-rubric-toggle-btn"
-                                      aria-expanded={isExpanded}
-                                      onClick={() => toggleLeaf(leaf.code)}
-                                    >
-                                      {isExpanded ? (
-                                        <ChevronDown className="w-4 h-4" />
-                                      ) : (
-                                        <ChevronRight className="w-4 h-4" />
-                                      )}
-                                      <span>{isExpanded ? 'ซ่อนรูบริก' : 'ดูรูบริก 0–5'}</span>
-                                    </button>
-                                  </td>
-                                </tr>
-                                {isExpanded && (
-                                  <tr className="eas-rubric-drawer-row">
-                                    <td colSpan={5}>
-                                      <div className="eas-rubric-grid">
-                                        {EAS_SCORE_LEVELS.map((lvl) => (
-                                          <div key={lvl.score} className="eas-rubric-level-card">
-                                            <div className="eas-rubric-level-head">
-                                              <span className="eas-rubric-score-num eas-num rubric-weight-val">
-                                                {lvl.score}
-                                              </span>
-                                              <span className="eas-rubric-score-label">
-                                                {lvl.labelTh}
-                                              </span>
-                                            </div>
-                                            <p className="eas-rubric-level-desc">
-                                              {leaf.rubricGuide?.[String(lvl.score)] || '—'}
-                                            </p>
-                                          </div>
-                                        ))}
-                                      </div>
-                                    </td>
-                                  </tr>
-                                )}
-                              </React.Fragment>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           )}

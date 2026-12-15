@@ -3530,20 +3530,12 @@ export default function App() {
                         <span>ตัวอย่างแบบฟอร์ม (.pdf)</span>
                       </a>
                       <a
-                        href={getAssetUrl('/docs/KMUTNB_Innovation_Awards_2027_Criteria_Draft_5Categories.pdf')}
-                        download="ร่างเกณฑ์การตัดสิน_พร้อมหัวข้อย่อย_5หมวด_KMUTNB_2570.pdf"
+                        href={getAssetUrl('/docs/KMUTNB_Innovation_Awards_2027_Criteria_Overview.pdf')}
+                        download="เกณฑ์การตัดสินภาพรวม_5หมวด_KMUTNB_2570.pdf"
                         className="prep-download-link"
                       >
                         <FileText className="w-3.5 h-3.5" />
-                        <span>ร่างเกณฑ์การตัดสิน 5 หมวด (.pdf)</span>
-                      </a>
-                      <a
-                        href={getAssetUrl('/docs/KMUTNB_Innovation_Awards_2027_Guidelines.pdf')}
-                        download="KMUTNB_Innovation_Awards_2027_Guidelines.pdf"
-                        className="prep-download-link"
-                      >
-                        <FileText className="w-3.5 h-3.5" />
-                        <span>ประกาศเกณฑ์ประกวด 2570 (.pdf)</span>
+                        <span>เกณฑ์ภาพรวม 5 หมวด (.pdf)</span>
                       </a>
                     </div>
                   </div>
@@ -3989,8 +3981,8 @@ export default function App() {
 
               <div className="general-rules-box" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
                 <div>
-                  <h3 style={{ fontSize: '1rem', marginBottom: '2px' }}>ดาวน์โหลดแบบฟอร์มส่งผลงาน ร่างเกณฑ์การตัดสิน และประกาศเกณฑ์</h3>
-                  <p style={{ fontSize: '0.86rem', color: 'var(--ink-secondary)' }}>เลือกดาวน์โหลดแบบฟอร์ม (.docx/.pdf) เกณฑ์ภาพรวม และร่างเกณฑ์พร้อมหัวข้อย่อยทั้ง 5 หมวด</p>
+                  <h3 style={{ fontSize: '1rem', marginBottom: '2px' }}>ดาวน์โหลดแบบฟอร์มส่งผลงาน และเกณฑ์ภาพรวม</h3>
+                  <p style={{ fontSize: '0.86rem', color: 'var(--ink-secondary)' }}>เลือกดาวน์โหลดแบบฟอร์ม (.docx/.pdf) และเกณฑ์การตัดสินภาพรวมทั้ง 5 หมวด</p>
                 </div>
                 <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
                   <a
@@ -4017,30 +4009,6 @@ export default function App() {
                     <FileText className="w-4 h-4" />
                     <span>เกณฑ์ภาพรวม 5 หมวด (.pdf)</span>
                   </a>
-                  <a
-                    href={getAssetUrl('/docs/KMUTNB_Innovation_Awards_2027_Criteria_Draft_5Categories.pdf')}
-                    download="ร่างเกณฑ์การตัดสิน_พร้อมหัวข้อย่อย_5หมวด_KMUTNB_2570.pdf"
-                    className="btn-outline-editorial"
-                  >
-                    <FileText className="w-4 h-4" />
-                    <span>ร่างเกณฑ์พร้อมหัวข้อย่อย (.pdf)</span>
-                  </a>
-                  <a
-                    href={getAssetUrl('/docs/KMUTNB_Innovation_Awards_2027_Criteria_Draft_5Categories.docx')}
-                    download="ร่างเกณฑ์การตัดสิน_พร้อมหัวข้อย่อย_5หมวด_KMUTNB_2570.docx"
-                    className="btn-outline-editorial"
-                  >
-                    <Download className="w-4 h-4" />
-                    <span>ร่างเกณฑ์ฯ (.docx)</span>
-                  </a>
-                  <a
-                    href={getAssetUrl('/docs/KMUTNB_Innovation_Awards_2027_Guidelines.pdf')}
-                    download="KMUTNB_Innovation_Awards_2027_Guidelines.pdf"
-                    className="btn-outline-editorial"
-                  >
-                    <FileText className="w-4 h-4" />
-                    <span>เกณฑ์การประกวดฉบับเต็ม 2570 (.pdf)</span>
-                  </a>
                 </div>
               </div>
             </section>
@@ -4051,7 +4019,7 @@ export default function App() {
                 <h2>5. หลักเกณฑ์การพิจารณาตัดสินและสัดส่วนคะแนน</h2>
                 <p>
                   {Number(activeCompetitionYear) >= 2570
-                    ? 'เกณฑ์ประเมิน 5 ด้านหลักแยกน้ำหนักเฉพาะทางตามทั้ง 5 หมวดนวัตกรรม (สเกล 0–5 คะแนน • รวม 100 คะแนนเต็มทุกหมวด)'
+                    ? 'เกณฑ์พิจารณา 5 ด้านหลักแยกสัดส่วนน้ำหนักตามลักษณะเฉพาะของทั้ง 5 หมวดนวัตกรรม (รวม 100 คะแนนเต็มทุกหมวด)'
                     : 'คณะกรรมการพิจารณาให้คะแนนจาก 5 ด้านหลัก รวม 100 คะแนนเต็ม'}
                 </p>
               </div>
@@ -4061,10 +4029,7 @@ export default function App() {
                 year={activeCompetitionYear}
                 royalTrophyPublished={royalTrophyPublished}
                 royalTrophyLabel={royalTrophyPublished ? ROYAL_TROPHY_SHORT_LABEL : HONORARY_TROPHY_LABEL}
-                guidelinesPdfUrl={getAssetUrl('/docs/KMUTNB_Innovation_Awards_2027_Guidelines.pdf')}
                 criteriaOverviewPdfUrl={getAssetUrl('/docs/KMUTNB_Innovation_Awards_2027_Criteria_Overview.pdf')}
-                criteriaDraftPdfUrl={getAssetUrl('/docs/KMUTNB_Innovation_Awards_2027_Criteria_Draft_5Categories.pdf')}
-                criteriaDraftDocxUrl={getAssetUrl('/docs/KMUTNB_Innovation_Awards_2027_Criteria_Draft_5Categories.docx')}
                 proposalTemplateDocxUrl={getAssetUrl('/docs/Proposal_Template_2570.docx')}
                 rubricCriteria={rubricCriteria}
               />
@@ -4651,7 +4616,7 @@ export default function App() {
                 <div>
                   <h2 style={{ fontSize: '1.3rem', marginBottom: '8px' }}>เอกสารประกอบการสมัคร</h2>
                   <p style={{ fontSize: '0.9rem', marginBottom: '18px', color: 'var(--ink-secondary)' }}>
-                    ดาวน์โหลดแบบฟอร์มข้อเสนอโครงการ และเอกสารประกาศเกณฑ์การประกวดฉบับทางการ
+                    ดาวน์โหลดแบบฟอร์มข้อเสนอโครงการ และเกณฑ์การตัดสินภาพรวมทั้ง 5 หมวด
                   </p>
 
                   <div className="contact-download-list">
@@ -4701,57 +4666,6 @@ export default function App() {
                         <div>
                           <div style={{ color: 'var(--ink-primary)', fontWeight: 700 }}>เกณฑ์การตัดสินภาพรวม 5 หมวด (4 หน้า .pdf)</div>
                           <div style={{ fontSize: '0.78rem', color: 'var(--ink-muted)' }}>สรุปสัดส่วนคะแนน 5 ด้านหลักแยกตามหมวดสำหรับผู้สมัคร • คลิกเพื่อดาวน์โหลด</div>
-                        </div>
-                      </div>
-                      <Download className="w-4 h-4" style={{ color: 'var(--kmutnb-vermilion)' }} />
-                    </a>
-
-                    <a
-                      href={getAssetUrl('/docs/KMUTNB_Innovation_Awards_2027_Criteria_Draft_5Categories.pdf')}
-                      download="ร่างเกณฑ์การตัดสิน_พร้อมหัวข้อย่อย_5หมวด_KMUTNB_2570.pdf"
-                      aria-label="ดาวน์โหลดร่างเกณฑ์การตัดสินพร้อมหัวข้อย่อย 5 หมวด ประจำปี 2570 (PDF)"
-                      className="contact-download-item"
-                      style={{ textDecoration: 'none' }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                        <FileText className="w-5 h-5" style={{ color: 'var(--kmutnb-vermilion)' }} />
-                        <div>
-                          <div style={{ color: 'var(--ink-primary)', fontWeight: 700 }}>ร่างเกณฑ์การตัดสินพร้อมหัวข้อย่อย 5 หมวด (7 หน้า .pdf)</div>
-                          <div style={{ fontSize: '0.78rem', color: 'var(--ink-muted)' }}>รายละเอียดหัวข้อย่อย 49 ข้อ แยก 1 หมวดต่อ 1 หน้า • คลิกเพื่อดาวน์โหลด</div>
-                        </div>
-                      </div>
-                      <Download className="w-4 h-4" style={{ color: 'var(--kmutnb-vermilion)' }} />
-                    </a>
-
-                    <a
-                      href={getAssetUrl('/docs/KMUTNB_Innovation_Awards_2027_Criteria_Draft_5Categories.docx')}
-                      download="ร่างเกณฑ์การตัดสิน_พร้อมหัวข้อย่อย_5หมวด_KMUTNB_2570.docx"
-                      aria-label="ดาวน์โหลดร่างเกณฑ์การตัดสินพร้อมหัวข้อย่อย 5 หมวด ประจำปี 2570 (.docx)"
-                      className="contact-download-item"
-                      style={{ textDecoration: 'none' }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                        <FileText className="w-5 h-5" style={{ color: 'var(--kmutnb-vermilion)' }} />
-                        <div>
-                          <div style={{ color: 'var(--ink-primary)', fontWeight: 700 }}>ร่างเกณฑ์การตัดสินพร้อมหัวข้อย่อย 5 หมวด (.docx)</div>
-                          <div style={{ fontSize: '0.78rem', color: 'var(--ink-muted)' }}>ไฟล์ Word สำหรับคณะทำงานแก้ไขและปรับน้ำหนัก • คลิกเพื่อดาวน์โหลด</div>
-                        </div>
-                      </div>
-                      <Download className="w-4 h-4" style={{ color: 'var(--kmutnb-vermilion)' }} />
-                    </a>
-
-                    <a
-                      href={getAssetUrl('/docs/KMUTNB_Innovation_Awards_2027_Guidelines.pdf')}
-                      download="KMUTNB_Innovation_Awards_2027_Guidelines.pdf"
-                      aria-label="ดาวน์โหลดเอกสารประกาศเกณฑ์การประกวดฉบับทางการ 2570 (PDF)"
-                      className="contact-download-item"
-                      style={{ textDecoration: 'none' }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                        <FileText className="w-5 h-5" style={{ color: 'var(--kmutnb-vermilion)' }} />
-                        <div>
-                          <div style={{ color: 'var(--ink-primary)', fontWeight: 700 }}>ประกาศเกณฑ์การประกวดฉบับเต็ม 2570 (22 หน้า .pdf)</div>
-                          <div style={{ fontSize: '0.78rem', color: 'var(--ink-muted)' }}>เอกสารหลักเกณฑ์ฉบับสมบูรณ์รวมตาราง TRL / SRL • คลิกเพื่อดาวน์โหลด</div>
                         </div>
                       </div>
                       <Download className="w-4 h-4" style={{ color: 'var(--kmutnb-vermilion)' }} />
@@ -5814,12 +5728,12 @@ export default function App() {
                               <span>ตัวอย่างแบบฟอร์ม (.pdf)</span>
                             </a>
                             <a
-                              href={getAssetUrl('/docs/KMUTNB_Innovation_Awards_2027_Criteria_Draft_5Categories.pdf')}
-                              download="ร่างเกณฑ์การตัดสิน_พร้อมหัวข้อย่อย_5หมวด_KMUTNB_2570.pdf"
+                              href={getAssetUrl('/docs/KMUTNB_Innovation_Awards_2027_Criteria_Overview.pdf')}
+                              download="เกณฑ์การตัดสินภาพรวม_5หมวด_KMUTNB_2570.pdf"
                               className="prep-download-link"
                             >
                               <FileText className="w-3.5 h-3.5" />
-                              <span>ร่างเกณฑ์การตัดสิน 5 หมวด (.pdf)</span>
+                              <span>เกณฑ์ภาพรวม 5 หมวด (.pdf)</span>
                             </a>
                           </div>
                         </ArtifactUploadField>

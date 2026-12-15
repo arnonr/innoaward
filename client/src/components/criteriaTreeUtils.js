@@ -47,7 +47,7 @@ export const GUIDELINES_SUMMARY_2570 = Object.freeze({
   round2PerTierTeams: 6,
   round2TotalTeams: 18,
   round3PureScorePercent: 100,
-  pdfUrl: "/docs/KMUTNB_Innovation_Awards_2027_Guidelines.pdf",
+  pdfUrl: "/docs/KMUTNB_Innovation_Awards_2027_Criteria_Overview.pdf",
 });
 
 export const CATEGORY_META_2570 = [

@@ -322,3 +322,30 @@ test('all criteriaTree files, components, and seed data contain zero forbidden r
   }
   assert.deepEqual(findForbiddenRoyalTrophyTerms(JSON.stringify(DEFAULT_CRITERIA_TREES_2570)), []);
 });
+
+test('PublicCriteriaExplorer stays high-level for applicants (no rubric, 0-5, sub-items, or round names)', () => {
+  const publicSource = fs.readFileSync(
+    path.join(__dirname, 'PublicCriteriaExplorer.jsx'),
+    'utf8'
+  );
+  const forbiddenPublicPatterns = [
+    /รูบริก/,
+    /0–5/,
+    /0-5/,
+    /ข้อย่อย/,
+    /Leaf Criteria/,
+    /รอบที่\s*1/,
+    /รอบ\s*1/,
+    /รอบ\s*3/,
+    /ร1–2/,
+    /ร3/,
+    /มาตรฐาน\s*EAS/,
+  ];
+  for (const pattern of forbiddenPublicPatterns) {
+    assert.equal(
+      pattern.test(publicSource),
+      false,
+      `PublicCriteriaExplorer.jsx must not expose ${pattern}`
+    );
+  }
+});
