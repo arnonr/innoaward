@@ -1,10 +1,69 @@
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 import {
   maskPrizeBreakdown,
   maskRoyalTrophyText,
   resolvePublicTrophyFields,
 } from '../config/competition-defaults';
+import {
+  sanitizeStoredArtifactUrl,
+  validateArtifactUrl,
+} from '../../lib/url-validator';
 
 export const MAX_TEAM_MEMBERS = 5;
+
+const PII_ENC_PREFIX = 'enc:v1:';
+
+function resolvePiiEncryptionKey(): Buffer {
+  const rawKey = process.env.PII_ENCRYPTION_KEY?.trim();
+  if (rawKey) {
+    if (/^[0-9a-fA-F]{64}$/.test(rawKey)) {
+      return Buffer.from(rawKey, 'hex');
+    }
+    return createHash('sha256').update(rawKey, 'utf8').digest();
+  }
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('PII_ENCRYPTION_KEY environment variable is required in production');
+  }
+  const devFallback = process.env.JWT_SECRET?.trim() || 'innoaward-dev-pii-key';
+  return createHash('sha256').update(devFallback, 'utf8').digest();
+}
+
+export function encryptPii(raw: string | null | undefined): string {
+  const cleaned = (raw ?? '').trim();
+  if (!cleaned) return '';
+  if (cleaned.startsWith(PII_ENC_PREFIX)) return cleaned;
+
+  const key = resolvePiiEncryptionKey();
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', key, iv);
+  const ciphertext = Buffer.concat([cipher.update(cleaned, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `${PII_ENC_PREFIX}${iv.toString('base64')}:${tag.toString('base64')}:${ciphertext.toString('base64')}`;
+}
+
+export function decryptPii(raw: string | null | undefined): string {
+  const cleaned = (raw ?? '').trim();
+  if (!cleaned) return '';
+  if (!cleaned.startsWith(PII_ENC_PREFIX)) {
+    return cleaned; // Legacy plaintext fallback
+  }
+  const parts = cleaned.slice(PII_ENC_PREFIX.length).split(':');
+  if (parts.length !== 3) return '';
+  const [ivB64, tagB64, ctB64] = parts;
+  if (!ivB64 || !tagB64 || !ctB64) return '';
+
+  try {
+    const key = resolvePiiEncryptionKey();
+    const iv = Buffer.from(ivB64, 'base64');
+    const tag = Buffer.from(tagB64, 'base64');
+    const ct = Buffer.from(ctB64, 'base64');
+    const decipher = createDecipheriv('aes-256-gcm', key, iv);
+    decipher.setAuthTag(tag);
+    return Buffer.concat([decipher.update(ct), decipher.final()]).toString('utf8');
+  } catch {
+    return '';
+  }
+}
 
 export const MEMBER_STATUS_VALUES = ['FACULTY', 'STUDENT', 'GENERAL'] as const;
 export const DEVELOPMENT_STATUS_VALUES = ['NEW', 'EXTENDED'] as const;
@@ -265,36 +324,7 @@ export function validateVideoUrl(rawUrl: string | null | undefined): {
   normalized: string;
   error?: string;
 } {
-  const trimmed = typeof rawUrl === 'string' ? rawUrl.trim() : '';
-  if (!trimmed) {
-    return { valid: true, normalized: '' };
-  }
-
-  if (
-    /[\u0000-\u001F\u007F\s]/.test(trimmed) ||
-    trimmed.startsWith('//') ||
-    /^(?:javascript|data|vbscript|file):/i.test(trimmed)
-  ) {
-    return { valid: false, normalized: trimmed, error: INVALID_VIDEO_URL_MESSAGE };
-  }
-
-  if (trimmed.startsWith('/api/uploads/') || trimmed.startsWith('/uploads/')) {
-    if (trimmed.includes('..')) {
-      return { valid: false, normalized: trimmed, error: INVALID_VIDEO_URL_MESSAGE };
-    }
-    return { valid: true, normalized: trimmed };
-  }
-
-  try {
-    const parsed = new URL(trimmed);
-    if ((parsed.protocol === 'https:' || parsed.protocol === 'http:') && Boolean(parsed.hostname)) {
-      return { valid: true, normalized: trimmed };
-    }
-  } catch {
-    // Fall through to invalid result
-  }
-
-  return { valid: false, normalized: trimmed, error: INVALID_VIDEO_URL_MESSAGE };
+  return validateArtifactUrl(rawUrl, INVALID_VIDEO_URL_MESSAGE);
 }
 
 export function maskIdCard(raw: string | null | undefined): string {
@@ -402,51 +432,74 @@ export function normalizeMembersInput(
 export function formatDossierResponse(found: any, isOwnerOrAdmin: boolean) {
   const rawMembers: Array<any> = Array.isArray(found.members) ? found.members : [];
 
-  const memberDetails = rawMembers.map((m, idx) => ({
-    orderIndex: m.orderIndex || idx + 1,
-    fullName: m.fullName,
-    role: m.role || (idx === 0 ? 'หัวหน้าทีม' : 'สมาชิก'),
-    memberStatus: m.memberStatus || '',
-    idCard: isOwnerOrAdmin ? m.idCard || '' : maskIdCard(m.idCard),
-  }));
+  const memberDetails = isOwnerOrAdmin
+    ? rawMembers.map((m, idx) => ({
+        orderIndex: m.orderIndex || idx + 1,
+        fullName: m.fullName,
+        role: m.role || (idx === 0 ? 'หัวหน้าทีม' : 'สมาชิก'),
+        memberStatus: m.memberStatus || '',
+        idCard: decryptPii(m.idCard),
+      }))
+    : [];
 
-  const advisorName = found.advisorName || '';
-  const advisorAffiliation = found.advisorAffiliation || '';
-  const advisorPhone = isOwnerOrAdmin
-    ? found.advisorPhone || ''
-    : maskPhone(found.advisorPhone);
-  const advisorEmail = isOwnerOrAdmin
-    ? found.advisorEmail || ''
-    : maskEmail(found.advisorEmail);
+  const advisorName = isOwnerOrAdmin ? found.advisorName || '' : '';
+  const advisorAffiliation = isOwnerOrAdmin ? found.advisorAffiliation || '' : '';
+  const advisorPhone = isOwnerOrAdmin ? found.advisorPhone || '' : '';
+  const advisorEmail = isOwnerOrAdmin ? found.advisorEmail || '' : '';
 
   const targetUsers = Array.isArray(found.targetUsers)
     ? found.targetUsers.map((v: unknown) => String(v || '').trim()).filter(Boolean)
     : [];
 
-  const screening = {
-    developmentStatus: found.developmentStatus || '',
-    developmentNote: found.developmentNote || '',
-    priorAwardStatus: found.priorAwardStatus || '',
-    priorAwardDetail: found.priorAwardDetail || '',
-    prototypeStage: found.prototypeStage || '',
-    targetUsers,
-    targetUsersOther: found.targetUsersOther || '',
-    ipStatus: found.ipStatus || '',
-    ipType: found.ipType || '',
-    ipApplicationNo: found.ipApplicationNo || '',
-    ipFilingDate: found.ipFilingDate || '',
-  };
+  const screening = isOwnerOrAdmin
+    ? {
+        developmentStatus: found.developmentStatus || '',
+        developmentNote: found.developmentNote || '',
+        priorAwardStatus: found.priorAwardStatus || '',
+        priorAwardDetail: found.priorAwardDetail || '',
+        prototypeStage: found.prototypeStage || '',
+        targetUsers,
+        targetUsersOther: found.targetUsersOther || '',
+        ipStatus: found.ipStatus || '',
+        ipType: found.ipType || '',
+        ipApplicationNo: found.ipApplicationNo || '',
+        ipFilingDate: found.ipFilingDate || '',
+      }
+    : {
+        developmentStatus: found.developmentStatus || '',
+        developmentNote: '',
+        priorAwardStatus: found.priorAwardStatus || '',
+        priorAwardDetail: '',
+        prototypeStage: found.prototypeStage || '',
+        targetUsers,
+        targetUsersOther: '',
+        ipStatus: '',
+        ipType: '',
+        ipApplicationNo: '',
+        ipFilingDate: '',
+      };
 
   const hasPrototypeConfirmed = Boolean(found.hasPrototypeConfirmed);
   const ipOriginalityConfirmed = Boolean(found.ipOriginalityConfirmed);
   const publicationConsentConfirmed = Boolean(found.publicationConsentConfirmed);
   const declarationsConfirmedAt = found.declarationsConfirmedAt || null;
 
-  const proposalPdfUrl = found.proposalPdfUrl || found.documentUrl || '';
-  const videoUrl = found.videoUrl || '';
-  const posterUrl = found.posterUrl || '';
-  const imageUrl = found.coverImage || found.image || '';
-  const presentationUrl = found.presentationUrl || '';
+  const isPublicShowcase =
+    found.status === 'AWARDED' && found.competitionYear?.status === 'COMPLETED';
+
+  const proposalPdfUrl = isOwnerOrAdmin
+    ? sanitizeStoredArtifactUrl(found.proposalPdfUrl || found.documentUrl)
+    : '';
+  const videoUrl =
+    isOwnerOrAdmin || isPublicShowcase ? sanitizeStoredArtifactUrl(found.videoUrl) : '';
+  const posterUrl = isOwnerOrAdmin ? sanitizeStoredArtifactUrl(found.posterUrl) : '';
+  const imageUrl =
+    isOwnerOrAdmin || isPublicShowcase
+      ? sanitizeStoredArtifactUrl(found.coverImage || found.image)
+      : '';
+  const presentationUrl = isOwnerOrAdmin
+    ? sanitizeStoredArtifactUrl(found.presentationUrl)
+    : '';
 
   const round1Status =
     found.round1Status ||
@@ -473,9 +526,11 @@ export function formatDossierResponse(found: any, isOwnerOrAdmin: boolean) {
   });
   const round3Result = maskRoyalTrophyText(rawRound3Result, royalTrophyPublished);
   const awardNameTh = maskRoyalTrophyText(found.awardNameTh || '', royalTrophyPublished);
-  const feedback = found.feedback
-    ? maskRoyalTrophyText(found.feedback, royalTrophyPublished)
-    : 'เอกสารเรียบร้อย อยู่ระหว่างการพิจารณาจากคณะกรรมการ';
+  const feedback = isOwnerOrAdmin
+    ? found.feedback
+      ? maskRoyalTrophyText(found.feedback, royalTrophyPublished)
+      : 'เอกสารเรียบร้อย อยู่ระหว่างการพิจารณาจากคณะกรรมการ'
+    : '';
   const prizeDetails = found.prizeDetails
     ? maskRoyalTrophyText(found.prizeDetails, royalTrophyPublished)
     : '';
@@ -523,9 +578,9 @@ export function formatDossierResponse(found: any, isOwnerOrAdmin: boolean) {
       publicationConsentConfirmed,
       confirmedAt: declarationsConfirmedAt,
     },
-    teamSizeWarning: memberDetails.length === 2,
-    abstractTh: found.abstractTh || '',
-    abstractEn: found.abstractEn || '',
+    teamSizeWarning: isOwnerOrAdmin ? memberDetails.length === 2 : false,
+    abstractTh: isOwnerOrAdmin ? found.abstractTh || '' : '',
+    abstractEn: isOwnerOrAdmin ? found.abstractEn || '' : '',
     status: found.status,
     awardTier: found.awardTier || null,
     awardNameTh,
@@ -549,30 +604,32 @@ export function formatDossierResponse(found: any, isOwnerOrAdmin: boolean) {
         result: round3Result,
       },
     },
-    primaryCoordinator: {
-      name: found.primaryCoordName || '',
-      idCard: isOwnerOrAdmin
-        ? found.primaryCoordIdCard || ''
-        : maskIdCard(found.primaryCoordIdCard),
-      phone: isOwnerOrAdmin
-        ? found.primaryCoordPhone || ''
-        : maskPhone(found.primaryCoordPhone),
-      email: isOwnerOrAdmin
-        ? found.primaryCoordEmail || ''
-        : maskEmail(found.primaryCoordEmail),
-    },
-    secondaryCoordinator: {
-      name: found.secondaryCoordName || '',
-      idCard: isOwnerOrAdmin
-        ? found.secondaryCoordIdCard || ''
-        : maskIdCard(found.secondaryCoordIdCard),
-      phone: isOwnerOrAdmin
-        ? found.secondaryCoordPhone || ''
-        : maskPhone(found.secondaryCoordPhone),
-      email: isOwnerOrAdmin
-        ? found.secondaryCoordEmail || ''
-        : maskEmail(found.secondaryCoordEmail),
-    },
+    primaryCoordinator: isOwnerOrAdmin
+      ? {
+          name: found.primaryCoordName || '',
+          idCard: decryptPii(found.primaryCoordIdCard),
+          phone: found.primaryCoordPhone || '',
+          email: found.primaryCoordEmail || '',
+        }
+      : {
+          name: '',
+          idCard: '',
+          phone: '',
+          email: '',
+        },
+    secondaryCoordinator: isOwnerOrAdmin
+      ? {
+          name: found.secondaryCoordName || '',
+          idCard: decryptPii(found.secondaryCoordIdCard),
+          phone: found.secondaryCoordPhone || '',
+          email: found.secondaryCoordEmail || '',
+        }
+      : {
+          name: '',
+          idCard: '',
+          phone: '',
+          email: '',
+        },
     artifacts: {
       proposalPdfUrl,
       videoUrl,
@@ -588,7 +645,7 @@ export function formatDossierResponse(found: any, isOwnerOrAdmin: boolean) {
     submittedAt: found.submittedAt,
     updatedAt: found.updatedAt,
     year: found.competitionYear?.year || 2570,
-    members: rawMembers.map((m) => m.fullName),
+    members: isOwnerOrAdmin ? rawMembers.map((m) => m.fullName) : [],
     memberDetails,
     feedback,
   };
@@ -601,6 +658,8 @@ export function maskSubmissionRecordForApi(found: any) {
   return {
     ...found,
     ...formatted,
+    primaryCoordIdCard: formatted.primaryCoordinator.idCard,
+    secondaryCoordIdCard: formatted.secondaryCoordinator.idCard,
     competitionYear: found.competitionYear
       ? {
           ...found.competitionYear,

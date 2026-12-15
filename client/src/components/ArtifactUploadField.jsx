@@ -21,7 +21,13 @@ import {
   validateVideoUrl,
   isServerUploadUrl,
   isExternalArtifactUrl,
+  sanitizeSafeUrl,
 } from './artifactUploadUtils';
+
+const DEFAULT_API_BASE =
+  typeof import.meta !== 'undefined' && import.meta.env?.PROD
+    ? '/api'
+    : 'http://localhost:3001/api';
 
 export default function ArtifactUploadField({
   slot = 'proposal',
@@ -31,7 +37,7 @@ export default function ArtifactUploadField({
   badgeColor = 'var(--kmutnb-vermilion)',
   value = '',
   onChange,
-  apiBase = 'http://localhost:3001/api',
+  apiBase = DEFAULT_API_BASE,
   authToken = '',
   year = '2570',
   disabled = false,
@@ -109,6 +115,8 @@ export default function ArtifactUploadField({
           controller.signal.addEventListener('abort', onAbort, { once: true });
 
           xhr.open('POST', endpoint, true);
+          xhr.withCredentials = true;
+          xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
 
           if (authToken) {
             xhr.setRequestHeader('Authorization', `Bearer ${authToken}`);
@@ -378,8 +386,11 @@ export default function ArtifactUploadField({
     }
   };
 
-  const resolvedUrl = hasUploadedFileValue ? (resolveUrl ? resolveUrl(value) : value) : '';
-  const previewKind = hasUploadedFileValue ? detectArtifactPreviewKind(value) : 'none';
+  const resolvedUrl = hasUploadedFileValue
+    ? sanitizeSafeUrl(resolveUrl ? resolveUrl(value) : value, { allowBlob: true })
+    : '';
+  const safeExternalHref = hasExternalLinkValue ? sanitizeSafeUrl(value) : '';
+  const previewKind = hasUploadedFileValue && resolvedUrl ? detectArtifactPreviewKind(value) : 'none';
   const displayName =
     uploadedMeta?.originalName ||
     (hasUploadedFileValue ? extractArtifactDisplayName(value) : '') ||
@@ -457,9 +468,9 @@ export default function ArtifactUploadField({
               placeholder="วางลิงก์ https://www.youtube.com/watch?v=... หรือ https://drive.google.com/..."
               style={{ flex: '1 1 260px' }}
             />
-            {hasExternalLinkValue && (
+            {hasExternalLinkValue && safeExternalHref && (
               <a
-                href={value}
+                href={safeExternalHref}
                 target="_blank"
                 rel="noreferrer"
                 className="btn-outline-editorial"
@@ -619,16 +630,18 @@ export default function ArtifactUploadField({
               </div>
 
               <div className="artifact-uploaded-actions">
-                <a
-                  href={resolvedUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="btn-outline-editorial"
-                  style={{ padding: '8px 12px', fontSize: '0.8rem', minHeight: '44px', textDecoration: 'none' }}
-                >
-                  <ExternalLink className="w-3.5 h-3.5" />
-                  <span>เปิดดูไฟล์</span>
-                </a>
+                {resolvedUrl && (
+                  <a
+                    href={resolvedUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="btn-outline-editorial"
+                    style={{ padding: '8px 12px', fontSize: '0.8rem', minHeight: '44px', textDecoration: 'none' }}
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>เปิดดูไฟล์</span>
+                  </a>
+                )}
                 <button
                   type="button"
                   disabled={disabled}

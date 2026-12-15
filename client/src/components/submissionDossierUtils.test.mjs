@@ -746,15 +746,21 @@ test('validateSubmissionStep requires full 4-field advisor for below_higher fina
     ''
   );
 
-  const badVideoForm = {
-    ...belowHigherMissingAdvisor,
-    advisorName: 'ครูสมมติ ที่ปรึกษา',
-    advisorAffiliation: 'โรงเรียนสาธิตตัวอย่าง',
-    advisorPhone: '081-999-8888',
-    advisorEmail: 'advisor@example.ac.th',
-    videoUrl: 'javascript:alert(1)',
-  };
-  assert.match(validateSubmissionStep(badVideoForm, 3, false), /ลิงก์วิดีโอไม่ถูกต้อง/);
+  for (const badVideoUrl of [
+    'javascript:alert(1)',
+    'data:text/html,<script>alert(1)</script>',
+    'http://example.com/video.mp4',
+  ]) {
+    const badVideoForm = {
+      ...belowHigherMissingAdvisor,
+      advisorName: 'ครูสมมติ ที่ปรึกษา',
+      advisorAffiliation: 'โรงเรียนสาธิตตัวอย่าง',
+      advisorPhone: '081-999-8888',
+      advisorEmail: 'advisor@example.ac.th',
+      videoUrl: badVideoUrl,
+    };
+    assert.match(validateSubmissionStep(badVideoForm, 3, false), /ลิงก์วิดีโอไม่ถูกต้อง/);
+  }
 });
 
 test('App.jsx hides register and login modal tabs when user is authenticated', () => {
@@ -1121,6 +1127,29 @@ test('isValidEmailFormat, isValidThaiPhone, and validateSubmissionStep reject in
     /รูปแบบอีเมลของอาจารย์ที่ปรึกษาไม่ถูกต้อง/
   );
 });
+
+test('App.jsx and ArtifactUploadField.jsx enforce cookie auth, CSRF header, /auth/me sync, /auth/logout, idCard stripping, and safe URL sanitization', () => {
+  const appPath = path.resolve(__dirname, '../App.jsx');
+  const appSrc = fs.readFileSync(appPath, 'utf8');
+  const uploadPath = path.resolve(__dirname, './ArtifactUploadField.jsx');
+  const uploadSrc = fs.readFileSync(uploadPath, 'utf8');
+
+  assert.doesNotMatch(appSrc, /localStorage\.setItem\(['"]innoaward_token['"]/);
+  assert.doesNotMatch(appSrc, /localStorage\.getItem\(['"]innoaward_token['"]/);
+  assert.match(appSrc, /credentials:\s*'include'/);
+  assert.match(appSrc, /'X-Requested-With':\s*'XMLHttpRequest'/);
+  assert.match(appSrc, /\/auth\/me/);
+  assert.match(appSrc, /\/auth\/logout/);
+  assert.match(appSrc, /localStorage\.removeItem\('kmutnb_submissions_history'\)/);
+  assert.match(appSrc, /stripIdCardsForStorage/);
+  assert.match(appSrc, /sanitizeSafeUrl/);
+  assert.match(appSrc, /import\.meta\.env\.PROD\s*\?\s*'\/api'/);
+
+  assert.match(uploadSrc, /xhr\.withCredentials\s*=\s*true/);
+  assert.match(uploadSrc, /xhr\.setRequestHeader\('X-Requested-With',\s*'XMLHttpRequest'\)/);
+  assert.match(uploadSrc, /sanitizeSafeUrl/);
+});
+
 
 
 

@@ -1,9 +1,11 @@
 import { Elysia, t } from 'elysia';
 import { prisma } from '../../lib/prisma';
-import { AnnouncementType } from '@prisma/client';
+import { AnnouncementType, Role } from '@prisma/client';
 import { maskRoyalTrophyText } from '../config/competition-defaults';
+import { authPlugin } from '../../middlewares/auth.middleware';
 
 export const announcementsController = new Elysia()
+  .use(authPlugin)
   // List Announcements
   .get(
     '/api/announcements',
@@ -127,7 +129,7 @@ export const announcementsController = new Elysia()
   // Get Single Announcement by ID
   .get(
     '/api/announcements/:id',
-    async ({ params, set }) => {
+    async ({ params, currentUser, set }) => {
       const found = await prisma.announcement.findUnique({
         where: { id: params.id },
         include: {
@@ -136,7 +138,7 @@ export const announcementsController = new Elysia()
         },
       });
 
-      if (!found) {
+      if (!found || (!found.isPublished && currentUser?.role !== Role.ADMIN)) {
         set.status = 404;
         return { success: false, message: 'ไม่พบประกาศข่าวสารที่ระบุ' };
       }

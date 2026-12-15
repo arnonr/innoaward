@@ -1,9 +1,11 @@
 import { Elysia, t } from 'elysia';
+import { randomInt } from 'node:crypto';
 import { prisma } from '../../lib/prisma';
 import { authPlugin } from '../../middlewares/auth.middleware';
 import {
   Role,
   SubmissionStatus,
+  RoundStatus,
   EvaluationRound,
   AnnouncementType,
   CompetitionStatus,
@@ -13,7 +15,6 @@ import { formatDossierResponse } from '../submissions/dossier-utils';
 import {
   normalizeRubricConfig,
   computeWeightedRubricTotal,
-  type RubricCriterion,
 } from './rubric-utils';
 import {
   calculateAggregateMetrics,
@@ -26,6 +27,17 @@ import {
 import { maskRoyalTrophyText } from '../config/competition-defaults';
 import { getDefaultCriteriaTree2570, getRoundRuleTh } from '../config/criteria-2570-defaults';
 
+const TEMP_PASSWORD_ALPHABET =
+  'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%^&*';
+
+function generateTemporaryPassword(length: number = 16): string {
+  let out = '';
+  for (let i = 0; i < length; i++) {
+    out += TEMP_PASSWORD_ALPHABET[randomInt(0, TEMP_PASSWORD_ALPHABET.length)];
+  }
+  return out;
+}
+
 function resolveCategoryCriteriaTree(
   rawTree: unknown,
   categoryCode: string,
@@ -37,19 +49,6 @@ function resolveCategoryCriteriaTree(
     return getDefaultCriteriaTree2570(categoryCode) ?? null;
   }
   return null;
-}
-
-function isLegacyRubricPayload(
-  scores: Record<string, unknown>,
-  rubric: RubricCriterion[],
-  tree: CategoryCriteriaTree
-): boolean {
-  const keys = Object.keys(scores);
-  if (keys.length === 0 || rubric.length === 0) return false;
-  const leafKeys = new Set(tree.leaves.flatMap((l) => [l.code, l.id]));
-  if (keys.some((k) => leafKeys.has(k))) return false;
-  const rubricIds = new Set(rubric.map((r) => r.id));
-  return keys.every((k) => rubricIds.has(k)) && rubric.every((r) => keys.includes(r.id));
 }
 
 async function resolveCompetitionYear(yearParam?: string | number) {
@@ -150,48 +149,32 @@ export const judgingController = new Elysia({ prefix: '/api/judging' })
             orderBy: { orderIndex: 'asc' },
           })) ?? (await prisma.educationLevel.findFirst());
       }
+      if (!eduLevel) {
+        set.status = 400;
+        return { success: false, message: 'ไม่พบข้อมูลระดับการศึกษาเริ่มต้นในระบบ' };
+      }
 
       const existingUser = await prisma.user.findUnique({
         where: { email: emailLower },
       });
 
-      let judgeUser;
-      if (existingUser) {
-        const updateData: any = {
-          fullName: body.fullName.trim() || existingUser.fullName,
-          phone: body.phone !== undefined ? body.phone : existingUser.phone,
-          institution:
-            body.institution !== undefined ? body.institution : existingUser.institution,
-          role: Role.JUDGE,
+      if (existingUser && existingUser.role === Role.ADMIN) {
+        set.status = 409;
+        return {
+          success: false,
+          message: 'ไม่สามารถเปลี่ยนสิทธิ์บัญชีผู้ดูแลระบบ (ADMIN) เป็นกรรมการได้',
         };
-        if (body.password && body.password.trim().length >= 6) {
-          updateData.passwordHash = await hashPassword(body.password.trim());
-        }
-        judgeUser = await prisma.user.update({
-          where: { id: existingUser.id },
-          data: updateData,
-        });
-      } else {
-        const rawPassword =
-          body.password && body.password.trim().length >= 6
-            ? body.password.trim()
-            : 'JudgePassword2027!';
-        const passwordHash = await hashPassword(rawPassword);
-        judgeUser = await prisma.user.create({
-          data: {
-            email: emailLower,
-            passwordHash,
-            fullName: body.fullName.trim(),
-            phone: body.phone || '',
-            institution:
-              body.institution || 'มหาวิทยาลัยเทคโนโลยีพระจอมเกล้าพระนครเหนือ',
-            educationLevelId: eduLevel!.id,
-            role: Role.JUDGE,
-          },
-        });
       }
 
-      // Resolve requested category codes
+      const trimmedPassword = body.password?.trim() ?? '';
+      if (trimmedPassword.length > 0 && trimmedPassword.length < 8) {
+        set.status = 400;
+        return {
+          success: false,
+          message: 'รหัสผ่านต้องมีความยาวอย่างน้อย 8 ตัวอักษร',
+        };
+      }
+
       const categoryCodes = Array.isArray(body.categories) ? body.categories : [];
       const categories = await prisma.category.findMany({
         where: {
@@ -199,22 +182,71 @@ export const judgingController = new Elysia({ prefix: '/api/judging' })
         },
       });
 
-      await prisma.judgeCategoryAssignment.deleteMany({
-        where: {
-          competitionYearId: compYear.id,
-          judgeId: judgeUser.id,
-        },
-      });
+      let temporaryPassword: string | undefined;
+      let preHashedPassword: string | undefined;
+      if (existingUser) {
+        if (trimmedPassword.length >= 8) {
+          preHashedPassword = await hashPassword(trimmedPassword);
+        }
+      } else {
+        const rawPassword = trimmedPassword.length >= 8 ? trimmedPassword : generateTemporaryPassword(16);
+        if (trimmedPassword.length < 8) {
+          temporaryPassword = rawPassword;
+        }
+        preHashedPassword = await hashPassword(rawPassword);
+      }
 
-      for (const cat of categories) {
-        await prisma.judgeCategoryAssignment.create({
-          data: {
+      const judgeUser = await prisma.$transaction(async (tx) => {
+        let userRecord;
+        if (existingUser) {
+          const updateData: any = {
+            fullName: body.fullName.trim() || existingUser.fullName,
+            phone: body.phone !== undefined ? body.phone : existingUser.phone,
+            institution:
+              body.institution !== undefined ? body.institution : existingUser.institution,
+            role: Role.JUDGE,
+          };
+          if (preHashedPassword) {
+            updateData.passwordHash = preHashedPassword;
+          }
+          userRecord = await tx.user.update({
+            where: { id: existingUser.id },
+            data: updateData,
+          });
+        } else {
+          userRecord = await tx.user.create({
+            data: {
+              email: emailLower,
+              passwordHash: preHashedPassword!,
+              fullName: body.fullName.trim(),
+              phone: body.phone || '',
+              institution:
+                body.institution || 'มหาวิทยาลัยเทคโนโลยีพระจอมเกล้าพระนครเหนือ',
+              educationLevelId: eduLevel!.id,
+              role: Role.JUDGE,
+            },
+          });
+        }
+
+        await tx.judgeCategoryAssignment.deleteMany({
+          where: {
             competitionYearId: compYear.id,
-            judgeId: judgeUser.id,
-            categoryId: cat.id,
+            judgeId: userRecord.id,
           },
         });
-      }
+
+        if (categories.length > 0) {
+          await tx.judgeCategoryAssignment.createMany({
+            data: categories.map((cat) => ({
+              competitionYearId: compYear.id,
+              judgeId: userRecord.id,
+              categoryId: cat.id,
+            })),
+          });
+        }
+
+        return userRecord;
+      });
 
       return {
         success: true,
@@ -226,17 +258,18 @@ export const judgingController = new Elysia({ prefix: '/api/judging' })
           phone: judgeUser.phone || '',
           institution: judgeUser.institution || '',
           assignedCategories: categories.map((c) => c.code),
+          ...(temporaryPassword ? { temporaryPassword } : {}),
         },
       };
     },
     {
       body: t.Object({
-        email: t.String({ minLength: 3 }),
-        password: t.Optional(t.String()),
-        fullName: t.String({ minLength: 2 }),
-        phone: t.Optional(t.String()),
-        institution: t.Optional(t.String()),
-        categories: t.Array(t.String()),
+        email: t.String({ minLength: 3, maxLength: 200 }),
+        password: t.Optional(t.String({ maxLength: 200 })),
+        fullName: t.String({ minLength: 2, maxLength: 200 }),
+        phone: t.Optional(t.String({ maxLength: 50 })),
+        institution: t.Optional(t.String({ maxLength: 300 })),
+        categories: t.Array(t.String({ maxLength: 100 }), { maxItems: 50 }),
         year: t.Optional(t.Number()),
       }),
     }
@@ -255,6 +288,19 @@ export const judgingController = new Elysia({ prefix: '/api/judging' })
         return { success: false, message: 'เฉพาะผู้ดูแลระบบ (ADMIN) เท่านั้น' };
       }
 
+      const targetJudge = await prisma.user.findUnique({
+        where: { id: params.judgeId },
+        select: { id: true, role: true },
+      });
+      if (!targetJudge) {
+        set.status = 404;
+        return { success: false, message: 'ไม่พบบัญชีกรรมการที่ระบุ' };
+      }
+      if (targetJudge.role !== Role.JUDGE) {
+        set.status = 400;
+        return { success: false, message: 'ผู้ใช้ที่ระบุไม่ได้อยู่ในบทบาทกรรมการ (JUDGE)' };
+      }
+
       const compYear = await resolveCompetitionYear(body.year);
       if (!compYear) {
         set.status = 404;
@@ -267,22 +313,24 @@ export const judgingController = new Elysia({ prefix: '/api/judging' })
         },
       });
 
-      await prisma.judgeCategoryAssignment.deleteMany({
-        where: {
-          competitionYearId: compYear.id,
-          judgeId: params.judgeId,
-        },
-      });
-
-      for (const cat of categories) {
-        await prisma.judgeCategoryAssignment.create({
-          data: {
+      await prisma.$transaction(async (tx) => {
+        await tx.judgeCategoryAssignment.deleteMany({
+          where: {
             competitionYearId: compYear.id,
             judgeId: params.judgeId,
-            categoryId: cat.id,
           },
         });
-      }
+
+        if (categories.length > 0) {
+          await tx.judgeCategoryAssignment.createMany({
+            data: categories.map((cat) => ({
+              competitionYearId: compYear.id,
+              judgeId: params.judgeId,
+              categoryId: cat.id,
+            })),
+          });
+        }
+      });
 
       return {
         success: true,
@@ -292,7 +340,7 @@ export const judgingController = new Elysia({ prefix: '/api/judging' })
     },
     {
       body: t.Object({
-        categories: t.Array(t.String()),
+        categories: t.Array(t.String({ maxLength: 100 }), { maxItems: 50 }),
         year: t.Optional(t.Number()),
       }),
     }
@@ -375,6 +423,8 @@ export const judgingController = new Elysia({ prefix: '/api/judging' })
           } else {
             whereClause.categoryId = filterCat.id;
           }
+        } else {
+          whereClause.categoryId = '__none__';
         }
       }
 
@@ -410,6 +460,8 @@ export const judgingController = new Elysia({ prefix: '/api/judging' })
         EvaluationRound.ROUND_3,
       ];
 
+      const isAdmin = currentUser.role === Role.ADMIN;
+
       const formatted = submissions.map((s) => {
         const dossier = formatDossierResponse(s, true);
         const myEvaluations: Record<string, any> = {
@@ -437,6 +489,10 @@ export const judgingController = new Elysia({ prefix: '/api/judging' })
             evalsForRound.map((item) => item.weightedTotal)
           );
 
+          const visibleEvaluations = isAdmin
+            ? evalsForRound
+            : evalsForRound.filter((ev) => ev.judgeId === currentUser.id);
+
           roundSummaries[r] = {
             avgScore: metrics.mean,
             sd: metrics.sd,
@@ -444,7 +500,7 @@ export const judgingController = new Elysia({ prefix: '/api/judging' })
             minScore: metrics.minScore,
             maxScore: metrics.maxScore,
             count: metrics.count,
-            evaluations: evalsForRound.map((ev) => ({
+            evaluations: visibleEvaluations.map((ev) => ({
               id: ev.id,
               judgeId: ev.judgeId,
               judgeName: ev.judge.fullName,
@@ -486,7 +542,7 @@ export const judgingController = new Elysia({ prefix: '/api/judging' })
     }
   )
 
-  // Submit or Update Weighted 1..5 Rubric Evaluation for a Round (JUDGE or ADMIN)
+  // Submit or Update Weighted 0..5 Criteria Tree / Legacy Rubric Evaluation for a Round (JUDGE or ADMIN)
   .post(
     '/submissions/:submissionId/evaluate',
     async ({ params, body, currentUser, set }) => {
@@ -511,6 +567,14 @@ export const judgingController = new Elysia({ prefix: '/api/judging' })
       if (!submission) {
         set.status = 404;
         return { success: false, message: 'ไม่พบผลงานที่ระบุ' };
+      }
+
+      if (submission.competitionYear.status === CompetitionStatus.COMPLETED) {
+        set.status = 400;
+        return {
+          success: false,
+          message: 'ไม่สามารถให้คะแนนได้ เนื่องจากปีการแข่งขันนี้สิ้นสุดและประกาศผลแล้ว',
+        };
       }
 
       if (
@@ -554,16 +618,30 @@ export const judgingController = new Elysia({ prefix: '/api/judging' })
       }
       const round = roundUpper as EvaluationRound;
 
+      if (round === EvaluationRound.ROUND_2 && submission.round1Status === RoundStatus.FAILED) {
+        set.status = 400;
+        return {
+          success: false,
+          message: 'ไม่สามารถให้คะแนนรอบที่ 2 ได้ เนื่องจากผลงานไม่ผ่านการคัดเลือกรอบที่ 1',
+        };
+      }
+      if (round === EvaluationRound.ROUND_3 && submission.round2Status === RoundStatus.FAILED) {
+        set.status = 400;
+        return {
+          success: false,
+          message: 'ไม่สามารถให้คะแนนรอบที่ 3 ได้ เนื่องจากผลงานไม่ผ่านการคัดเลือกรอบที่ 2',
+        };
+      }
+
       const rubric = normalizeRubricConfig(submission.competitionYear.rubricConfig);
       const criteriaTree = resolveCategoryCriteriaTree(
         submission.competitionYearCategory?.criteriaTree,
         submission.category.code,
         submission.competitionYear.year
       );
-      const calc =
-        criteriaTree && !isLegacyRubricPayload(body.scores, rubric, criteriaTree)
-          ? computeCriteriaTreeScore(body.scores, criteriaTree, round as EvalRoundKey)
-          : computeWeightedRubricTotal(body.scores, rubric);
+      const calc = criteriaTree
+        ? computeCriteriaTreeScore(body.scores, criteriaTree, round as EvalRoundKey)
+        : computeWeightedRubricTotal(body.scores, rubric);
       if (!calc.valid || calc.weightedTotal === undefined || !calc.normalizedScores) {
         set.status = 400;
         return { success: false, message: calc.message };
@@ -609,9 +687,9 @@ export const judgingController = new Elysia({ prefix: '/api/judging' })
     },
     {
       body: t.Object({
-        round: t.String(),
-        scores: t.Record(t.String(), t.Number()),
-        comment: t.Optional(t.String()),
+        round: t.String({ maxLength: 50 }),
+        scores: t.Record(t.String({ maxLength: 100 }), t.Number()),
+        comment: t.Optional(t.String({ maxLength: 2000 })),
       }),
     }
   )
@@ -913,82 +991,84 @@ export const judgingController = new Elysia({ prefix: '/api/judging' })
         year: 'numeric',
       });
 
-      const existingAnn = await prisma.announcement.findFirst({
-        where: {
-          competitionYearId: compYear.id,
-          badgeText,
-        },
-      });
-
       const legacyRound3Title = `ประกาศผลการตัดสินรางวัลชนะเลิศ ถ้วยพระราชทานฯ ประจำปี ${compYear.year}`;
       const legacyRound3Abstract = `ประกาศรายชื่อผลงานที่ได้รับรางวัลชนะเลิศถ้วยพระราชทานฯ รองชนะเลิศ และรางวัลชมเชย ประจำปี ${compYear.year}`;
 
-      let announcement;
-      if (existingAnn) {
-        await prisma.announcementRoster.deleteMany({
-          where: { announcementId: existingAnn.id },
-        });
-        const preservedTitle =
-          stage === 'ROUND_3' && existingAnn.title === legacyRound3Title
-            ? defaultTitle
-            : existingAnn.title;
-        const preservedAbstract =
-          stage === 'ROUND_3' && existingAnn.abstract === legacyRound3Abstract
-            ? defaultAbstract
-            : existingAnn.abstract;
-        announcement = await prisma.announcement.update({
-          where: { id: existingAnn.id },
-          data: {
-            type: annType,
-            title: body.title?.trim() || preservedTitle || defaultTitle,
-            abstract: body.abstract?.trim() || preservedAbstract || defaultAbstract,
-            dateStr,
-            isPublished: true,
-            publishedAt: new Date(),
-          },
-        });
-      } else {
-        announcement = await prisma.announcement.create({
-          data: {
+      const announcement = await prisma.$transaction(async (tx) => {
+        const existingAnn = await tx.announcement.findFirst({
+          where: {
             competitionYearId: compYear.id,
-            type: annType,
             badgeText,
-            badgeClass,
-            dateStr,
-            title: body.title?.trim() || defaultTitle,
-            abstract: body.abstract?.trim() || defaultAbstract,
-            isPublished: true,
           },
         });
-      }
 
-      for (let i = 0; i < qualifying.length; i++) {
-        const q = qualifying[i];
-        if (!q) continue;
-        await prisma.announcementRoster.create({
-          data: {
-            announcementId: announcement.id,
-            submissionId: q.id,
-            code: q.trackingCode,
-            title: q.titleTh,
-            team: q.teamName,
-            institution: q.affiliation || q.institution || 'มจพ.',
-            level: q.competitionYearLevel?.customNameTh || q.educationLevel.nameTh,
-            categoryName: q.competitionYearCategory?.customNameTh || q.category.nameTh,
-            awardTierText:
-              stage === 'ROUND_3'
-                ? q.awardNameTh || q.round3Result || 'รางวัลเกียรติยศ'
-                : stage === 'ROUND_2'
-                  ? 'ผ่านเข้ารอบชิงชนะเลิศ'
-                  : 'ผ่านรอบคัดเลือกเอกสาร',
-            orderIndex: i + 1,
-          },
+        let annRecord;
+        if (existingAnn) {
+          await tx.announcementRoster.deleteMany({
+            where: { announcementId: existingAnn.id },
+          });
+          const preservedTitle =
+            stage === 'ROUND_3' && existingAnn.title === legacyRound3Title
+              ? defaultTitle
+              : existingAnn.title;
+          const preservedAbstract =
+            stage === 'ROUND_3' && existingAnn.abstract === legacyRound3Abstract
+              ? defaultAbstract
+              : existingAnn.abstract;
+          annRecord = await tx.announcement.update({
+            where: { id: existingAnn.id },
+            data: {
+              type: annType,
+              title: body.title?.trim() || preservedTitle || defaultTitle,
+              abstract: body.abstract?.trim() || preservedAbstract || defaultAbstract,
+              dateStr,
+              isPublished: true,
+              publishedAt: new Date(),
+            },
+          });
+        } else {
+          annRecord = await tx.announcement.create({
+            data: {
+              competitionYearId: compYear.id,
+              type: annType,
+              badgeText,
+              badgeClass,
+              dateStr,
+              title: body.title?.trim() || defaultTitle,
+              abstract: body.abstract?.trim() || defaultAbstract,
+              isPublished: true,
+            },
+          });
+        }
+
+        if (qualifying.length > 0) {
+          await tx.announcementRoster.createMany({
+            data: qualifying.map((q, i) => ({
+              announcementId: annRecord.id,
+              submissionId: q.id,
+              code: q.trackingCode,
+              title: q.titleTh,
+              team: q.teamName,
+              institution: q.affiliation || q.institution || 'มจพ.',
+              level: q.competitionYearLevel?.customNameTh || q.educationLevel.nameTh,
+              categoryName: q.competitionYearCategory?.customNameTh || q.category.nameTh,
+              awardTierText:
+                stage === 'ROUND_3'
+                  ? q.awardNameTh || q.round3Result || 'รางวัลเกียรติยศ'
+                  : stage === 'ROUND_2'
+                    ? 'ผ่านเข้ารอบชิงชนะเลิศ'
+                    : 'ผ่านรอบคัดเลือกเอกสาร',
+              orderIndex: i + 1,
+            })),
+          });
+        }
+
+        await tx.competitionYear.update({
+          where: { id: compYear.id },
+          data: { status: nextYearStatus },
         });
-      }
 
-      await prisma.competitionYear.update({
-        where: { id: compYear.id },
-        data: { status: nextYearStatus },
+        return annRecord;
       });
 
       const royalPublished = Boolean(compYear.royalTrophyPublished);
@@ -1011,9 +1091,9 @@ export const judgingController = new Elysia({ prefix: '/api/judging' })
     {
       body: t.Object({
         year: t.Optional(t.Number()),
-        stage: t.String(),
-        title: t.Optional(t.String()),
-        abstract: t.Optional(t.String()),
+        stage: t.String({ maxLength: 50 }),
+        title: t.Optional(t.String({ maxLength: 500 })),
+        abstract: t.Optional(t.String({ maxLength: 2000 })),
       }),
     }
   );

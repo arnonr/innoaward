@@ -20,6 +20,16 @@ function injectAbsoluteOgUrls() {
   }
 }
 
+const allowedHosts = process.env.VITE_ALLOWED_HOSTS
+  ? process.env.VITE_ALLOWED_HOSTS.split(',').map((h) => h.trim()).filter(Boolean)
+  : ['localhost', '127.0.0.1']
+
+const securityHeaders = {
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'X-Frame-Options': 'DENY',
+}
+
 // https://vite.dev/config/
 export default defineConfig({
   base: basePath,
@@ -28,7 +38,11 @@ export default defineConfig({
     injectAbsoluteOgUrls(),
   ],
   server: {
-    // Allow temporary external preview URLs such as ngrok during development.
-    allowedHosts: true,
+    allowedHosts,
+    headers: securityHeaders,
+  },
+  preview: {
+    allowedHosts,
+    headers: securityHeaders,
   },
 })

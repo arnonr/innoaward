@@ -110,39 +110,110 @@ export function formatFileSize(bytes) {
   return `${(num / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-export function resolveServerUploadUrl(path, apiBase = 'http://localhost:3001/api', baseUrl = '/') {
-  if (!path) return '';
+const DEFAULT_API_BASE =
+  typeof import.meta !== 'undefined' && import.meta.env?.PROD
+    ? '/api'
+    : 'http://localhost:3001/api';
+
+function hasWhitespaceOrControlChar(str) {
+  if (/\s/.test(str)) return true;
+  for (let i = 0; i < str.length; i++) {
+    const code = str.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
+
+export function sanitizeSafeUrl(rawUrl, { allowBlob = false } = {}) {
+  if (typeof rawUrl !== 'string') return '';
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return '';
+
   if (
-    path.startsWith('http://') ||
-    path.startsWith('https://') ||
-    path.startsWith('data:') ||
-    path.startsWith('blob:')
+    hasWhitespaceOrControlChar(trimmed) ||
+    trimmed.startsWith('//') ||
+    trimmed.includes('..') ||
+    trimmed.includes('\\')
   ) {
-    return path;
+    return '';
+  }
+
+  if (/^(?:javascript|data|vbscript|file):/i.test(trimmed)) {
+    return '';
+  }
+
+  if (trimmed.startsWith('/')) {
+    return trimmed;
+  }
+
+  if (trimmed.toLowerCase().startsWith('blob:')) {
+    if (!allowBlob) return '';
+    try {
+      const parsed = new URL(trimmed);
+      return parsed.protocol === 'blob:' ? trimmed : '';
+    } catch {
+      return '';
+    }
+  }
+
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:' && parsed.hostname) {
+      return trimmed;
+    }
+    if (
+      parsed.protocol === 'http:' &&
+      (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')
+    ) {
+      return trimmed;
+    }
+    return '';
+  } catch {
+    return '';
+  }
+}
+
+export function resolveServerUploadUrl(path, apiBase = DEFAULT_API_BASE, baseUrl = '/') {
+  if (!path || typeof path !== 'string') return '';
+  const trimmed = path.trim();
+  if (!trimmed) return '';
+
+  if (
+    hasWhitespaceOrControlChar(trimmed) ||
+    trimmed.startsWith('//') ||
+    trimmed.includes('..') ||
+    trimmed.includes('\\') ||
+    /^(?:javascript|data|vbscript|file):/i.test(trimmed)
+  ) {
+    return '';
+  }
+
+  if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed)) {
+    return sanitizeSafeUrl(trimmed, { allowBlob: true });
   }
 
   // Server-uploaded files live at /api/uploads/files/...
-  if (path.startsWith('/api/uploads/')) {
-    const normalizedApi = String(apiBase || 'http://localhost:3001/api').replace(/\/+$/, '');
+  if (trimmed.startsWith('/api/uploads/')) {
+    const normalizedApi = String(apiBase || DEFAULT_API_BASE).replace(/\/+$/, '');
     const apiRoot = normalizedApi.endsWith('/api')
       ? normalizedApi.slice(0, -4)
       : normalizedApi;
-    return `${apiRoot}${path}`;
+    return sanitizeSafeUrl(`${apiRoot}${trimmed}`);
   }
 
   const rawBase = baseUrl || '/';
   const base = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
-  if (base !== '/' && path.startsWith(base)) {
-    return path;
+  if (base !== '/' && trimmed.startsWith(base)) {
+    return sanitizeSafeUrl(trimmed);
   }
 
   const baseNoSlash = base.replace(/^\/+|\/+$/g, '');
-  const cleanPath = path.startsWith('/') ? path.slice(1) : path;
+  const cleanPath = trimmed.startsWith('/') ? trimmed.slice(1) : trimmed;
   if (baseNoSlash && cleanPath.startsWith(`${baseNoSlash}/`)) {
-    return `/${cleanPath}`;
+    return sanitizeSafeUrl(`/${cleanPath}`);
   }
 
-  return `${base}${cleanPath}`;
+  return sanitizeSafeUrl(`${base}${cleanPath}`);
 }
 
 export function detectArtifactPreviewKind(url) {
@@ -171,7 +242,7 @@ export function isServerUploadUrl(url) {
 
 export function isExternalArtifactUrl(url) {
   const trimmed = String(url || '').trim();
-  return /^https?:\/\//i.test(trimmed) && !isServerUploadUrl(trimmed);
+  return /^https:\/\//i.test(trimmed) && Boolean(sanitizeSafeUrl(trimmed)) && !isServerUploadUrl(trimmed);
 }
 
 export function extractArtifactDisplayName(url) {
@@ -211,15 +282,6 @@ export function extractArtifactDisplayName(url) {
 const VIDEO_URL_INVALID_TH =
   'ลิงก์วิดีโอไม่ถูกต้อง กรุณาใช้ลิงก์ https:// (เช่น YouTube หรือ Google Drive) หรืออัปโหลดไฟล์วิดีโอผ่านระบบ';
 
-function hasWhitespaceOrControlChar(str) {
-  if (/\s/.test(str)) return true;
-  for (let i = 0; i < str.length; i++) {
-    const code = str.charCodeAt(i);
-    if (code <= 0x1f || code === 0x7f) return true;
-  }
-  return false;
-}
-
 export function validateVideoUrl(rawUrl, { required = false } = {}) {
   const trimmed = typeof rawUrl === 'string' ? rawUrl.trim() : '';
   if (!trimmed) {
@@ -233,7 +295,12 @@ export function validateVideoUrl(rawUrl, { required = false } = {}) {
     return { valid: true, normalized: '', error: '' };
   }
 
-  if (hasWhitespaceOrControlChar(trimmed) || trimmed.startsWith('//')) {
+  if (
+    hasWhitespaceOrControlChar(trimmed) ||
+    trimmed.startsWith('//') ||
+    trimmed.includes('..') ||
+    trimmed.includes('\\')
+  ) {
     return { valid: false, normalized: trimmed, error: VIDEO_URL_INVALID_TH };
   }
 
@@ -241,17 +308,14 @@ export function validateVideoUrl(rawUrl, { required = false } = {}) {
     return { valid: false, normalized: trimmed, error: VIDEO_URL_INVALID_TH };
   }
 
-  if (
-    (trimmed.startsWith('/api/uploads/') || trimmed.startsWith('/uploads/')) &&
-    !trimmed.includes('..')
-  ) {
+  if (trimmed.startsWith('/api/uploads/') || trimmed.startsWith('/uploads/')) {
     return { valid: true, normalized: trimmed, error: '' };
   }
 
-  if (/^https?:\/\//i.test(trimmed)) {
+  if (/^https:\/\//i.test(trimmed)) {
     try {
       const parsed = new URL(trimmed);
-      if ((parsed.protocol === 'https:' || parsed.protocol === 'http:') && parsed.hostname) {
+      if (parsed.protocol === 'https:' && parsed.hostname) {
         return { valid: true, normalized: trimmed, error: '' };
       }
     } catch {

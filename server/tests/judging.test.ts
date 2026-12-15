@@ -1,12 +1,21 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { app } from "../src/index";
 import { prisma } from "../src/lib/prisma";
-import { Role } from "@prisma/client";
+import { CompetitionStatus, Role, RoundStatus } from "@prisma/client";
+import { getDefaultCriteriaTree2570 } from "../src/modules/config/criteria-2570-defaults";
+import { getActiveLeavesForRound } from "../src/modules/judging/criteria-tree-utils";
+
+function buildEngScores(round: "ROUND_1" | "ROUND_2", val: number): Record<string, number> {
+  const tree = getDefaultCriteriaTree2570("engineering_ai")!;
+  const leaves = getActiveLeavesForRound(tree, round);
+  return Object.fromEntries(leaves.map((l) => [l.code, val]));
+}
 
 describe("Judging, Weighted Rubric Evaluation & Result Publishing (/api/judging)", () => {
   const ts = Date.now();
   const adminEmail = `admin-judge-${ts}@kmutnb.ac.th`;
   const judgeEmail = `judge-eng-${ts}@kmutnb.ac.th`;
+  const tempJudgeEmail = `judge-temp-${ts}@kmutnb.ac.th`;
   const contestantEmail = `contestant-judge-${ts}@kmutnb.ac.th`;
 
   let adminToken = "";
@@ -23,7 +32,7 @@ describe("Judging, Weighted Rubric Evaluation & Result Publishing (/api/judging)
       where: { id: { in: [engSubId, agriSubId].filter(Boolean) } },
     });
     await prisma.user.deleteMany({
-      where: { email: { in: [adminEmail, judgeEmail, contestantEmail] } },
+      where: { email: { in: [adminEmail, judgeEmail, tempJudgeEmail, contestantEmail] } },
     });
   });
 
@@ -196,6 +205,45 @@ describe("Judging, Weighted Rubric Evaluation & Result Publishing (/api/judging)
     expect(loginRes.status).toBe(200);
     const loginJson: any = await loginRes.json();
     judgeToken = loginJson.token;
+
+    // F-04: Omitting password on new judge generates a 16-char CSPRNG temporaryPassword
+    const tempJudgeRes = await app.handle(
+      new Request("http://localhost/api/judging/judges", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({
+          email: tempJudgeEmail,
+          fullName: "Temp Pass Judge",
+          categories: ["engineering_ai"],
+          year: 2570,
+        }),
+      })
+    );
+    expect(tempJudgeRes.status).toBe(200);
+    const tempJudgeJson: any = await tempJudgeRes.json();
+    expect(typeof tempJudgeJson.data.temporaryPassword).toBe("string");
+    expect(tempJudgeJson.data.temporaryPassword.length).toBe(16);
+
+    // F-04: Overwriting an existing ADMIN user via POST /judging/judges returns 409 Conflict
+    const adminOverwriteRes = await app.handle(
+      new Request("http://localhost/api/judging/judges", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({
+          email: adminEmail,
+          fullName: "Attempt Demote Admin",
+          categories: ["engineering_ai"],
+          year: 2570,
+        }),
+      })
+    );
+    expect(adminOverwriteRes.status).toBe(409);
   });
 
   test("GET /api/judging/submissions exposes trophy metadata, filters by judge's assigned categories, and evaluates weighted rubric", async () => {
@@ -235,22 +283,15 @@ describe("Judging, Weighted Rubric Evaluation & Result Publishing (/api/judging)
         },
         body: JSON.stringify({
           round: "ROUND_1",
-          scores: {
-            creativity: 5,
-            prototype: 4,
-            impact: 4,
-            sustainability: 4,
-            presentation: 5,
-          },
+          scores: buildEngScores("ROUND_1", 4),
           comment: "พยายามประเมินข้ามหมวด",
         }),
       })
     );
     expect(forbiddenEvalRes.status).toBe(403);
 
-    // Evaluating assigned category (engineering_ai) in ROUND_1 succeeds
-    // Weights: creativity(25)*5/5=25 + prototype(25)*4/5=20 + impact(20)*4/5=16 + sustainability(15)*4/5=12 + presentation(15)*5/5=15 = 88
-    const r1EvalRes = await app.handle(
+    // F-13: Legacy rubric keys CANNOT bypass 2570 CategoryCriteriaTree (rejected with 400)
+    const legacyBypassRes = await app.handle(
       new Request(`http://localhost/api/judging/submissions/${engSubId}/evaluate`, {
         method: "POST",
         headers: {
@@ -266,13 +307,47 @@ describe("Judging, Weighted Rubric Evaluation & Result Publishing (/api/judging)
             sustainability: 4,
             presentation: 5,
           },
+          comment: "พยายามข้ามเกณฑ์ปี 2570",
+        }),
+      })
+    );
+    expect(legacyBypassRes.status).toBe(400);
+
+    // Evaluating assigned category (engineering_ai) in ROUND_1 with 2570 criteriaTree (all 4s => 80)
+    const r1EvalRes = await app.handle(
+      new Request(`http://localhost/api/judging/submissions/${engSubId}/evaluate`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${judgeToken}`,
+        },
+        body: JSON.stringify({
+          round: "ROUND_1",
+          scores: buildEngScores("ROUND_1", 4),
           comment: "ผลงานโดดเด่น ผ่านเกณฑ์รอบที่ 1",
         }),
       })
     );
     expect(r1EvalRes.status).toBe(200);
     const r1EvalJson: any = await r1EvalRes.json();
-    expect(r1EvalJson.data.weightedTotal).toBe(88);
+    expect(r1EvalJson.data.weightedTotal).toBe(80);
+
+    // Admin adds a peer evaluation on engSubId in ROUND_1 (all 5s => 100) to test F-32 redaction
+    const adminR1EvalRes = await app.handle(
+      new Request(`http://localhost/api/judging/submissions/${engSubId}/evaluate`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({
+          round: "ROUND_1",
+          scores: buildEngScores("ROUND_1", 5),
+          comment: "Peer confidential comment",
+        }),
+      })
+    );
+    expect(adminR1EvalRes.status).toBe(200);
 
     // Contestant attaches POSTER for Round 2
     await app.handle(
@@ -288,6 +363,30 @@ describe("Judging, Weighted Rubric Evaluation & Result Publishing (/api/judging)
       })
     );
 
+    // F-13: Cannot score ROUND_2 when round1Status === FAILED
+    await prisma.submission.update({
+      where: { id: engSubId },
+      data: { round1Status: RoundStatus.FAILED },
+    });
+    const failedR1Res = await app.handle(
+      new Request(`http://localhost/api/judging/submissions/${engSubId}/evaluate`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${judgeToken}`,
+        },
+        body: JSON.stringify({
+          round: "ROUND_2",
+          scores: buildEngScores("ROUND_2", 5),
+        }),
+      })
+    );
+    expect(failedR1Res.status).toBe(400);
+    await prisma.submission.update({
+      where: { id: engSubId },
+      data: { round1Status: RoundStatus.PENDING },
+    });
+
     // Evaluate ROUND_2 independently without overwriting ROUND_1 (all 5s => 100)
     const r2EvalRes = await app.handle(
       new Request(`http://localhost/api/judging/submissions/${engSubId}/evaluate`, {
@@ -298,13 +397,7 @@ describe("Judging, Weighted Rubric Evaluation & Result Publishing (/api/judging)
         },
         body: JSON.stringify({
           round: "ROUND_2",
-          scores: {
-            creativity: 5,
-            prototype: 5,
-            impact: 5,
-            sustainability: 5,
-            presentation: 5,
-          },
+          scores: buildEngScores("ROUND_2", 5),
           comment: "โปสเตอร์และการนำเสนอออนไลน์ยอดเยี่ยม",
         }),
       })
@@ -313,7 +406,8 @@ describe("Judging, Weighted Rubric Evaluation & Result Publishing (/api/judging)
     const r2EvalJson: any = await r2EvalRes.json();
     expect(r2EvalJson.data.weightedTotal).toBe(100);
 
-    // Verify GET /api/judging/submissions has both ROUND_1 (88) and ROUND_2 (100) summaries and hasPoster = true
+    // Verify GET /api/judging/submissions has ROUND_1 (avg 90, count 2) & ROUND_2 (100), hasPoster = true,
+    // and F-32: judge sees only their own evaluation in roundSummaries.ROUND_1.evaluations while ADMIN sees all
     const afterEvalRes = await app.handle(
       new Request("http://localhost/api/judging/submissions?year=2570", {
         headers: { Authorization: `Bearer ${judgeToken}` },
@@ -322,8 +416,23 @@ describe("Judging, Weighted Rubric Evaluation & Result Publishing (/api/judging)
     const afterEvalJson: any = await afterEvalRes.json();
     const targetSub = afterEvalJson.data.find((s: any) => s.id === engSubId);
     expect(targetSub.hasPoster).toBe(true);
-    expect(targetSub.roundSummaries.ROUND_1.avgScore).toBe(88);
+    expect(targetSub.roundSummaries.ROUND_1.avgScore).toBe(90);
+    expect(targetSub.roundSummaries.ROUND_1.count).toBe(2);
+    expect(targetSub.roundSummaries.ROUND_1.evaluations.length).toBe(1);
+    expect(targetSub.roundSummaries.ROUND_1.evaluations[0].judgeId).toBe(judgeId);
+    expect(JSON.stringify(targetSub.roundSummaries.ROUND_1.evaluations)).not.toContain(
+      "Peer confidential comment"
+    );
     expect(targetSub.roundSummaries.ROUND_2.avgScore).toBe(100);
+
+    const adminAfterEvalRes = await app.handle(
+      new Request("http://localhost/api/judging/submissions?year=2570", {
+        headers: { Authorization: `Bearer ${adminToken}` },
+      })
+    );
+    const adminAfterEvalJson: any = await adminAfterEvalRes.json();
+    const adminTargetSub = adminAfterEvalJson.data.find((s: any) => s.id === engSubId);
+    expect(adminTargetSub.roundSummaries.ROUND_1.evaluations.length).toBe(2);
   });
 
   test("PATCH /api/submissions/:id/status auto-resolves Royal vs KMUTNB Trophy for GRAND_WINNER and POST /api/judging/publish-results mentions both trophies in ROUND_3", async () => {

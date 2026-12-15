@@ -419,59 +419,79 @@ async function main() {
     }
   }
 
-  // 4. Seed Default Users
+  // 4. Seed Default Users (gated in production unless explicit SEED_*_PASSWORD env vars are supplied)
   console.log('  -> Seeding Users...');
-  const adminPasswordHash = await Bun.password.hash('AdminPassword2026!', { algorithm: 'argon2id' });
-  const judgePasswordHash = await Bun.password.hash('JudgePassword2026!', { algorithm: 'argon2id' });
-  const contestantPasswordHash = await Bun.password.hash('Contestant2026!', { algorithm: 'argon2id' });
+  const isProduction = process.env.NODE_ENV === 'production';
+  const adminPassword = process.env.SEED_ADMIN_PASSWORD || (!isProduction ? 'AdminPassword2026!' : '');
+  const judgePassword = process.env.SEED_JUDGE_PASSWORD || (!isProduction ? 'JudgePassword2026!' : '');
+  const contestantPassword =
+    process.env.SEED_CONTESTANT_PASSWORD || (!isProduction ? 'Contestant2026!' : '');
 
-  await prisma.user.upsert({
-    where: { email: 'admin@kmutnb.ac.th' },
-    update: {
-      educationLevelId: levelGeneralPublic.id,
-    },
-    create: {
-      email: 'admin@kmutnb.ac.th',
-      passwordHash: adminPasswordHash,
-      fullName: 'ผู้ดูแลระบบ อุทยานเทคโนโลยี มจพ.',
-      phone: '02-555-2000 ต่อ 2999',
-      institution: 'มหาวิทยาลัยเทคโนโลยีพระจอมเกล้าพระนครเหนือ',
-      educationLevelId: levelGeneralPublic.id,
-      role: Role.ADMIN,
-    },
-  });
+  if (adminPassword) {
+    const adminPasswordHash = await Bun.password.hash(adminPassword, { algorithm: 'argon2id' });
+    await prisma.user.upsert({
+      where: { email: 'admin@kmutnb.ac.th' },
+      update: {
+        educationLevelId: levelGeneralPublic.id,
+      },
+      create: {
+        email: 'admin@kmutnb.ac.th',
+        passwordHash: adminPasswordHash,
+        fullName: 'ผู้ดูแลระบบ อุทยานเทคโนโลยี มจพ.',
+        phone: '02-555-2000 ต่อ 2999',
+        institution: 'มหาวิทยาลัยเทคโนโลยีพระจอมเกล้าพระนครเหนือ',
+        educationLevelId: levelGeneralPublic.id,
+        role: Role.ADMIN,
+      },
+    });
+  } else {
+    console.log('  -> Skipping admin@kmutnb.ac.th seed in production (SEED_ADMIN_PASSWORD not set)');
+  }
 
-  await prisma.user.upsert({
-    where: { email: 'judge@kmutnb.ac.th' },
-    update: {
-      educationLevelId: levelGeneralPublic.id,
-    },
-    create: {
-      email: 'judge@kmutnb.ac.th',
-      passwordHash: judgePasswordHash,
-      fullName: 'คณะกรรมการผู้ทรงคุณวุฒิ มจพ.',
-      phone: '02-555-2000 ต่อ 2998',
-      institution: 'มหาวิทยาลัยเทคโนโลยีพระจอมเกล้าพระนครเหนือ',
-      educationLevelId: levelGeneralPublic.id,
-      role: Role.JUDGE,
-    },
-  });
+  if (judgePassword) {
+    const judgePasswordHash = await Bun.password.hash(judgePassword, { algorithm: 'argon2id' });
+    await prisma.user.upsert({
+      where: { email: 'judge@kmutnb.ac.th' },
+      update: {
+        educationLevelId: levelGeneralPublic.id,
+      },
+      create: {
+        email: 'judge@kmutnb.ac.th',
+        passwordHash: judgePasswordHash,
+        fullName: 'คณะกรรมการผู้ทรงคุณวุฒิ มจพ.',
+        phone: '02-555-2000 ต่อ 2998',
+        institution: 'มหาวิทยาลัยเทคโนโลยีพระจอมเกล้าพระนครเหนือ',
+        educationLevelId: levelGeneralPublic.id,
+        role: Role.JUDGE,
+      },
+    });
+  } else {
+    console.log('  -> Skipping judge@kmutnb.ac.th seed in production (SEED_JUDGE_PASSWORD not set)');
+  }
 
-  const contestantUser = await prisma.user.upsert({
+  let contestantUser = await prisma.user.findUnique({
     where: { email: 'contestant@kmutnb.ac.th' },
-    update: {
-      educationLevelId: levelGeneralPublic.id,
-    },
-    create: {
-      email: 'contestant@kmutnb.ac.th',
-      passwordHash: contestantPasswordHash,
-      fullName: 'สมชาย นวัตกรรม',
-      phone: '081-234-5678',
-      institution: 'มหาวิทยาลัยเทคโนโลยีพระจอมเกล้าพระนครเหนือ',
-      educationLevelId: levelGeneralPublic.id,
-      role: Role.CONTESTANT,
-    },
   });
+  if (contestantPassword) {
+    const contestantPasswordHash = await Bun.password.hash(contestantPassword, { algorithm: 'argon2id' });
+    contestantUser = await prisma.user.upsert({
+      where: { email: 'contestant@kmutnb.ac.th' },
+      update: {
+        educationLevelId: levelGeneralPublic.id,
+      },
+      create: {
+        email: 'contestant@kmutnb.ac.th',
+        passwordHash: contestantPasswordHash,
+        fullName: 'สมชาย นวัตกรรม',
+        phone: '081-234-5678',
+        institution: 'มหาวิทยาลัยเทคโนโลยีพระจอมเกล้าพระนครเหนือ',
+        educationLevelId: levelGeneralPublic.id,
+        role: Role.CONTESTANT,
+      },
+    });
+  } else {
+    console.log('  -> Skipping contestant@kmutnb.ac.th seed in production (SEED_CONTESTANT_PASSWORD not set)');
+  }
 
   // 5. Seed Historical Awarded Submissions (Hall of Fame)
   console.log('  -> Seeding Historical Award Winners (Hall of Fame)...');
@@ -709,10 +729,20 @@ async function main() {
     };
 
     if (!existingSub) {
+      const ownerUser =
+        contestantUser ??
+        (await prisma.user.findFirst({ where: { role: Role.CONTESTANT } })) ??
+        (await prisma.user.findFirst({ where: { role: Role.ADMIN } }));
+
+      if (!ownerUser) {
+        console.warn(`  -> Skipping historical winner ${win.trackingCode}: no user account available to own record`);
+        continue;
+      }
+
       const sub = await prisma.submission.create({
         data: {
           trackingCode: win.trackingCode,
-          userId: contestantUser.id,
+          userId: ownerUser.id,
           titleTh: win.titleTh,
           titleEn: win.titleEn,
           teamName: win.teamName,

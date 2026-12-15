@@ -28,6 +28,14 @@ pnpm-debug.log*
 Thumbs.db
 .superpowers/
 .worktrees/
+.swarm/
+.claude/
+.claude-flow/
+.archify/
+*.db
+*.sqlite*
+*.pem
+*.key
 
 # Large video files (kept locally)
 *.mp4

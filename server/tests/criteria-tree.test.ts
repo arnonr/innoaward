@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { app } from "../src/index";
 import { prisma } from "../src/lib/prisma";
-import { Role } from "@prisma/client";
+import { CompetitionStatus, Role } from "@prisma/client";
 import {
   CRITERIA_2570_DEFAULT_TREES,
   getDefaultCriteriaTree2570,
@@ -741,8 +741,8 @@ describe("Category Criteria Tree (EAS Leaf Weighting V1) & Leaderboard", () => {
       });
       createdSubmissionIds.push(legacySub.id);
 
-      // Admin evaluates 2569 submission using legacy 1..5 rubric keys
-      const legacyEvalRes = await app.handle(
+      // F-13: Evaluating a COMPLETED competition year is rejected with 400
+      const completedEvalRes = await app.handle(
         new Request(`http://localhost/api/judging/submissions/${legacySub.id}/evaluate`, {
           method: "POST",
           headers: {
@@ -761,9 +761,42 @@ describe("Category Criteria Tree (EAS Leaf Weighting V1) & Leaderboard", () => {
           }),
         })
       );
-      expect(legacyEvalRes.status).toBe(200);
-      const legacyEvalJson: any = await legacyEvalRes.json();
-      expect(legacyEvalJson.data.weightedTotal).toBe(88);
+      expect(completedEvalRes.status).toBe(400);
+
+      // Admin evaluates 2569 submission using legacy 1..5 rubric keys while year is active (REVIEWING)
+      try {
+        await prisma.competitionYear.update({
+          where: { id: year2569.id },
+          data: { status: CompetitionStatus.REVIEWING },
+        });
+        const legacyEvalRes = await app.handle(
+          new Request(`http://localhost/api/judging/submissions/${legacySub.id}/evaluate`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${adminToken}`,
+            },
+            body: JSON.stringify({
+              round: "ROUND_1",
+              scores: {
+                creativity: 5,
+                prototype: 4,
+                impact: 4,
+                sustainability: 4,
+                presentation: 5,
+              },
+            }),
+          })
+        );
+        expect(legacyEvalRes.status).toBe(200);
+        const legacyEvalJson: any = await legacyEvalRes.json();
+        expect(legacyEvalJson.data.weightedTotal).toBe(88);
+      } finally {
+        await prisma.competitionYear.update({
+          where: { id: year2569.id },
+          data: { status: year2569.status },
+        });
+      }
     }
 
     // 8. Verify POST /api/judging/publish-results masks title/abstract in HTTP response when royalTrophyPublished=false

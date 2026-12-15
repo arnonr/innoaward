@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import * as dossierUtils from '../src/modules/submissions/dossier-utils';
+import { validateArtifactUrl } from '../src/lib/url-validator';
 
-describe('dossier-utils (2570 screening & PDPA helpers)', () => {
+describe('dossier-utils (2570 screening, PII encryption & PDPA helpers)', () => {
   test('exports MAX_TEAM_MEMBERS = 5', () => {
     expect((dossierUtils as any).MAX_TEAM_MEMBERS).toBe(5);
   });
@@ -35,7 +36,7 @@ describe('dossier-utils (2570 screening & PDPA helpers)', () => {
     expect(members.length).toBe(2);
     expect((members[0] as any).memberStatus).toBe('STUDENT');
     expect((members[1] as any).memberStatus).toBe('FACULTY');
-    expect(members[1].idCard).toBe('1100100234567');
+    expect(members[1]?.idCard).toBe('1100100234567');
   });
 
   test('validateAndNormalizeScreeningInput rejects invalid enum values', () => {
@@ -119,11 +120,49 @@ describe('dossier-utils (2570 screening & PDPA helpers)', () => {
     expect(withOther.data.targetUsersOther).toBe('สถาบันอาชีวศึกษา');
   });
 
-  test('formatDossierResponse masks advisorPhone and advisorEmail for public, exposes for owner/admin, sets teamSizeWarning iff 2 members', () => {
+  test('encryptPii and decryptPii encrypt at rest with AES-256-GCM and support legacy plaintext fallback', () => {
+    expect(dossierUtils.encryptPii('')).toBe('');
+    expect(dossierUtils.decryptPii('')).toBe('');
+    expect(dossierUtils.decryptPii('1-1001-00234-56-7')).toBe('1-1001-00234-56-7');
+
+    const enc1 = dossierUtils.encryptPii('1100100234567');
+    const enc2 = dossierUtils.encryptPii('1100100234567');
+    expect(enc1).toStartWith('enc:v1:');
+    expect(enc2).toStartWith('enc:v1:');
+    expect(enc1).not.toBe(enc2); // unique random IV per call
+    expect(dossierUtils.encryptPii(enc1)).toBe(enc1); // idempotent
+    expect(dossierUtils.decryptPii(enc1)).toBe('1100100234567');
+    expect(dossierUtils.decryptPii('enc:v1:invalid:tag:ct')).toBe('');
+  });
+
+  test('validateArtifactUrl enforces https or safe single-slash paths and blocks dangerous schemes (F-11)', () => {
+    expect(validateArtifactUrl('')).toEqual({ valid: true, normalized: '' });
+    expect(validateArtifactUrl('/api/uploads/files/2570/proposal/doc.pdf').valid).toBe(true);
+    expect(validateArtifactUrl('/photo_candidates/robotics_engineer.jpg').valid).toBe(true);
+    expect(validateArtifactUrl('https://drive.google.com/file/d/123/view').valid).toBe(true);
+
+    for (const bad of [
+      'http://example.com/video.mp4',
+      'javascript:alert(1)',
+      'data:text/html,<script>alert(1)</script>',
+      'vbscript:msgbox(1)',
+      'file:///etc/passwd',
+      '//evil.example.com/payload.js',
+      '/api/uploads/../secret.txt',
+      '/api/uploads//double.pdf',
+      'https://example.com/has\ncontrol',
+      'https://example.com/has space',
+    ]) {
+      expect(validateArtifactUrl(bad).valid).toBe(false);
+    }
+  });
+
+  test('formatDossierResponse redacts PII, abstracts, IP details, and private artifacts for public while exposing for owner/admin (F-03, F-12)', () => {
+    const encryptedId = dossierUtils.encryptPii('1100100234567');
     const baseFound = {
       id: 'sub-1',
       userId: 'user-1',
-      trackingCode: 'KMUTNB-2570-0001',
+      trackingCode: 'KMUTNB-2570-ABCD2345',
       titleTh: 'นวัตกรรมทดสอบ',
       titleEn: 'Test Innovation',
       teamName: 'ทีมทดสอบ',
@@ -132,12 +171,19 @@ describe('dossier-utils (2570 screening & PDPA helpers)', () => {
       advisorAffiliation: 'คณะวิศวกรรมศาสตร์ มจพ.',
       advisorPhone: '081-234-5678',
       advisorEmail: 'advisor@kmutnb.ac.th',
-      abstractTh: 'สรุปผลงาน',
+      abstractTh: 'สรุปผลงานลับ',
+      abstractEn: 'Secret abstract',
+      proposalPdfUrl: '/api/uploads/files/2570/proposal/secret.pdf',
+      posterUrl: '/api/uploads/files/2570/poster/poster.pdf',
+      presentationUrl: '/api/uploads/files/2570/presentation/slides.pdf',
+      coverImage: '/api/uploads/files/2570/image/cover.jpg',
+      videoUrl: 'https://youtu.be/abc123',
       status: 'SUBMITTED',
+      feedback: 'ความเห็นภายในกรรมการ',
       developmentStatus: 'EXTENDED',
       developmentNote: 'พัฒนาต่อยอดจากรุ่นแรก',
       priorAwardStatus: 'NONE',
-      priorAwardDetail: '',
+      priorAwardDetail: 'รายละเอียดรางวัลเดิม',
       prototypeStage: 'READY_COMMERCIAL',
       targetUsers: ['PRIVATE_INDUSTRY', 'EDUCATION_OTHER'],
       targetUsersOther: 'วิทยาลัยเทคนิค',
@@ -151,55 +197,75 @@ describe('dossier-utils (2570 screening & PDPA helpers)', () => {
       declarationsConfirmedAt: new Date('2026-12-15T03:00:00.000Z'),
       category: { code: 'engineering_ai', nameTh: 'วิศวกรรม', nameEn: 'Engineering' },
       educationLevel: { code: 'below_higher', nameTh: 'ต่ำกว่าอุดมศึกษา' },
-      competitionYear: { year: 2570, royalTrophyPublished: false },
+      competitionYear: { year: 2570, status: 'OPEN_FOR_SUBMISSION', royalTrophyPublished: false },
+      primaryCoordName: 'หัวหน้าทีม ทดสอบ',
+      primaryCoordIdCard: encryptedId,
+      primaryCoordPhone: '089-000-1111',
+      primaryCoordEmail: 'coord@kmutnb.ac.th',
       members: [
-        { orderIndex: 1, fullName: 'คนที่ 1', role: 'หัวหน้าทีม', memberStatus: 'STUDENT', idCard: '1100100234567' },
+        { orderIndex: 1, fullName: 'คนที่ 1', role: 'หัวหน้าทีม', memberStatus: 'STUDENT', idCard: encryptedId },
         { orderIndex: 2, fullName: 'คนที่ 2', role: 'สมาชิก', memberStatus: 'STUDENT', idCard: '' },
       ],
     };
 
     const publicRes: any = dossierUtils.formatDossierResponse(baseFound, false);
-    expect(publicRes.advisorName).toBe('ผศ.ดร. ทดสอบ ที่ปรึกษา');
-    expect(publicRes.advisorAffiliation).toBe('คณะวิศวกรรมศาสตร์ มจพ.');
-    expect(publicRes.advisorPhone).toBe('081-XXX-5678');
-    expect(publicRes.advisorEmail).toBe('a***@kmutnb.ac.th');
-    expect(publicRes.advisor).toEqual({
-      name: 'ผศ.ดร. ทดสอบ ที่ปรึกษา',
-      affiliation: 'คณะวิศวกรรมศาสตร์ มจพ.',
-      phone: '081-XXX-5678',
-      email: 'a***@kmutnb.ac.th',
-    });
-    expect(publicRes.memberDetails[0].memberStatus).toBe('STUDENT');
-    expect(publicRes.memberDetails[0].idCard).toBe('1-1001-XXXXX-XX-X');
-    expect(publicRes.teamSizeWarning).toBe(true);
+    expect(publicRes.advisorName).toBe('');
+    expect(publicRes.advisorAffiliation).toBe('');
+    expect(publicRes.advisorPhone).toBe('');
+    expect(publicRes.advisorEmail).toBe('');
+    expect(publicRes.advisor).toEqual({ name: '', affiliation: '', phone: '', email: '' });
+    expect(publicRes.members).toEqual([]);
+    expect(publicRes.memberDetails).toEqual([]);
+    expect(publicRes.teamSizeWarning).toBe(false);
+    expect(publicRes.abstractTh).toBe('');
+    expect(publicRes.abstractEn).toBe('');
+    expect(publicRes.feedback).toBe('');
+    expect(publicRes.primaryCoordinator).toEqual({ name: '', idCard: '', phone: '', email: '' });
+    expect(publicRes.secondaryCoordinator).toEqual({ name: '', idCard: '', phone: '', email: '' });
     expect(publicRes.screening).toEqual({
       developmentStatus: 'EXTENDED',
-      developmentNote: 'พัฒนาต่อยอดจากรุ่นแรก',
+      developmentNote: '',
       priorAwardStatus: 'NONE',
       priorAwardDetail: '',
       prototypeStage: 'READY_COMMERCIAL',
       targetUsers: ['PRIVATE_INDUSTRY', 'EDUCATION_OTHER'],
-      targetUsersOther: 'วิทยาลัยเทคนิค',
-      ipStatus: 'REGISTERED',
-      ipType: 'PETTY_PATENT',
-      ipApplicationNo: '2503000123',
-      ipFilingDate: '12/05/2569',
+      targetUsersOther: '',
+      ipStatus: '',
+      ipType: '',
+      ipApplicationNo: '',
+      ipFilingDate: '',
     });
-    expect(publicRes.developmentStatus).toBe('EXTENDED');
-    expect(publicRes.ipType).toBe('PETTY_PATENT');
-    expect(publicRes.declarations).toEqual({
-      hasPrototypeConfirmed: true,
-      ipOriginalityConfirmed: true,
-      publicationConsentConfirmed: true,
-      confirmedAt: baseFound.declarationsConfirmedAt,
+    expect(publicRes.artifacts).toEqual({
+      proposalPdfUrl: '',
+      videoUrl: '',
+      posterUrl: '',
+      imageUrl: '',
+      presentationUrl: '',
     });
-    expect(publicRes.ipOriginalityConfirmed).toBe(true);
+
+    // Public showcase for AWARDED + COMPLETED exposes coverImage and videoUrl only
+    const awardedPublicRes: any = dossierUtils.formatDossierResponse(
+      {
+        ...baseFound,
+        status: 'AWARDED',
+        competitionYear: { year: 2569, status: 'COMPLETED', royalTrophyPublished: true },
+      },
+      false
+    );
+    expect(awardedPublicRes.artifacts.imageUrl).toBe('/api/uploads/files/2570/image/cover.jpg');
+    expect(awardedPublicRes.artifacts.videoUrl).toBe('https://youtu.be/abc123');
+    expect(awardedPublicRes.artifacts.proposalPdfUrl).toBe('');
+    expect(awardedPublicRes.artifacts.posterUrl).toBe('');
+    expect(awardedPublicRes.artifacts.presentationUrl).toBe('');
+    expect(awardedPublicRes.members).toEqual([]);
 
     const ownerRes: any = dossierUtils.formatDossierResponse(baseFound, true);
     expect(ownerRes.advisorPhone).toBe('081-234-5678');
     expect(ownerRes.advisorEmail).toBe('advisor@kmutnb.ac.th');
-    expect(ownerRes.advisor.phone).toBe('081-234-5678');
-    expect(ownerRes.advisor.email).toBe('advisor@kmutnb.ac.th');
+    expect(ownerRes.primaryCoordinator.idCard).toBe('1100100234567');
+    expect(ownerRes.memberDetails[0].idCard).toBe('1100100234567');
+    expect(ownerRes.teamSizeWarning).toBe(true);
+    expect(ownerRes.artifacts.proposalPdfUrl).toBe('/api/uploads/files/2570/proposal/secret.pdf');
 
     // teamSizeWarning false for 1, 3, 4, 5 members
     for (const count of [1, 3, 4, 5]) {

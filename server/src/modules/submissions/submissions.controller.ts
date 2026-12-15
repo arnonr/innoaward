@@ -2,6 +2,7 @@ import { Elysia } from 'elysia';
 import { prisma } from '../../lib/prisma';
 import { authPlugin } from '../../middlewares/auth.middleware';
 import { generateTrackingCode } from '../../lib/tracking';
+import { validateArtifactUrl } from '../../lib/url-validator';
 import {
   reassignCategorySchema,
   submissionPayloadSchema,
@@ -10,6 +11,8 @@ import {
 } from './submissions.schema';
 import {
   MAX_TEAM_MEMBERS,
+  decryptPii,
+  encryptPii,
   formatDossierResponse,
   maskSubmissionRecordForApi,
   normalizeMemberStatus,
@@ -21,7 +24,13 @@ import {
   KMUTNB_TROPHY_SHORT_TH,
   ROYAL_TROPHY_SHORT_TH,
 } from '../config/competition-defaults';
-import { SubmissionStatus, RoundStatus, AwardTier, Role } from '@prisma/client';
+import {
+  AwardTier,
+  CompetitionStatus,
+  Role,
+  RoundStatus,
+  SubmissionStatus,
+} from '@prisma/client';
 
 const submissionRelationsInclude = {
   category: true,
@@ -32,13 +41,51 @@ const submissionRelationsInclude = {
   members: { orderBy: { orderIndex: 'asc' as const } },
 };
 
+async function canViewFullDossier(
+  found: { userId: string; competitionYearId: string; categoryId: string },
+  currentUser: { id: string; role: Role } | null | undefined
+): Promise<boolean> {
+  if (!currentUser || !currentUser.id) return false;
+  if (currentUser.id === found.userId || currentUser.role === Role.ADMIN) {
+    return true;
+  }
+  if (currentUser.role === Role.JUDGE) {
+    const assignment = await prisma.judgeCategoryAssignment.findUnique({
+      where: {
+        competitionYearId_judgeId_categoryId: {
+          competitionYearId: found.competitionYearId,
+          judgeId: currentUser.id,
+          categoryId: found.categoryId,
+        },
+      },
+      select: { id: true },
+    });
+    return Boolean(assignment);
+  }
+  return false;
+}
+
+class QuotaExceededError extends Error {
+  constructor() {
+    super('QUOTA_EXCEEDED');
+  }
+}
+
 export const submissionsController = new Elysia({ prefix: '/api/submissions' })
   .use(authPlugin)
 
-  // Create or Update Submission
+  // Create or Update Submission (Authenticated)
   .post(
     '/',
     async ({ body, currentUser, set }) => {
+      if (!currentUser || !currentUser.id) {
+        set.status = 401;
+        return {
+          success: false,
+          message: 'กรุณาเข้าสู่ระบบก่อนส่งหรือบันทึกร่างผลงาน',
+        };
+      }
+
       const payload = body;
 
       if (!payload.titleTh || !payload.category || !payload.educationLevel) {
@@ -50,34 +97,74 @@ export const submissionsController = new Elysia({ prefix: '/api/submissions' })
       }
 
       // 1. Resolve Competition Year
-      let compYear = await prisma.competitionYear.findFirst({
-        where: payload.year ? { year: Number(payload.year) } : { isCurrent: true },
-      });
-
-      if (!compYear) {
-        compYear = await prisma.competitionYear.findFirst({
-          orderBy: { year: 'desc' },
+      let compYear = null;
+      if (payload.year !== undefined && payload.year !== null && String(payload.year).trim() !== '') {
+        const yearNum = Number(payload.year);
+        if (!Number.isInteger(yearNum) || yearNum < 2500 || yearNum > 2700) {
+          set.status = 400;
+          return {
+            success: false,
+            message: 'ปีการแข่งขันที่ระบุไม่ถูกต้อง',
+          };
+        }
+        compYear = await prisma.competitionYear.findUnique({
+          where: { year: yearNum },
         });
+      } else {
+        compYear = await prisma.competitionYear.findFirst({
+          where: { isCurrent: true },
+        });
+        if (!compYear) {
+          compYear = await prisma.competitionYear.findFirst({
+            orderBy: { year: 'desc' },
+          });
+        }
       }
 
-      // Check configurable submission deadline for full-form create/update
-      const deadlineDate = compYear?.submissionEnd
-        ? compYear.submissionEnd
-        : process.env.SUBMISSION_DEADLINE
-        ? new Date(process.env.SUBMISSION_DEADLINE)
-        : null;
-      if (
-        deadlineDate &&
-        !Number.isNaN(deadlineDate.getTime()) &&
-        Date.now() > deadlineDate.getTime() &&
-        currentUser?.role !== Role.ADMIN
-      ) {
-        set.status = 403;
+      if (!compYear) {
+        set.status = 404;
         return {
           success: false,
-          message:
-            'ปิดรับสมัครและสิ้นสุดเวลาแก้ไขข้อมูลใบสมัครแล้ว (หากต้องการแนบโปสเตอร์หรือสไลด์นำเสนอ กรุณาใช้เมนูแนบไฟล์เพิ่มเติม)',
+          message: 'ไม่พบข้อมูลปีการแข่งขันที่ระบุ',
         };
+      }
+
+      // Check competition status and submission window for full-form create/update (unless ADMIN)
+      if (currentUser.role !== Role.ADMIN) {
+        if (compYear.status !== CompetitionStatus.OPEN_FOR_SUBMISSION) {
+          set.status = 403;
+          return {
+            success: false,
+            message:
+              'ขณะนี้ไม่อยู่ในช่วงเปิดรับสมัครผลงานสำหรับปีการแข่งขันนี้ (หากต้องการแนบโปสเตอร์หรือสไลด์นำเสนอ กรุณาใช้เมนูแนบไฟล์เพิ่มเติม)',
+          };
+        }
+
+        if (compYear.submissionStart && Date.now() < compYear.submissionStart.getTime()) {
+          set.status = 403;
+          return {
+            success: false,
+            message: 'ยังไม่ถึงกำหนดเปิดรับสมัครผลงานสำหรับปีการแข่งขันนี้',
+          };
+        }
+
+        const deadlineDate = compYear.submissionEnd
+          ? compYear.submissionEnd
+          : process.env.SUBMISSION_DEADLINE
+          ? new Date(process.env.SUBMISSION_DEADLINE)
+          : null;
+        if (
+          deadlineDate &&
+          !Number.isNaN(deadlineDate.getTime()) &&
+          Date.now() > deadlineDate.getTime()
+        ) {
+          set.status = 403;
+          return {
+            success: false,
+            message:
+              'ปิดรับสมัครและสิ้นสุดเวลาแก้ไขข้อมูลใบสมัครแล้ว (หากต้องการแนบโปสเตอร์หรือสไลด์นำเสนอ กรุณาใช้เมนูแนบไฟล์เพิ่มเติม)',
+          };
+        }
       }
 
       // 2. Resolve Category (support "others" and label-string matching without altering active 5-domain catalog)
@@ -95,7 +182,7 @@ export const submissionsController = new Elysia({ prefix: '/api/submissions' })
 
       if (!category && rawCat) {
         const yearCats = await prisma.competitionYearCategory.findMany({
-          where: { competitionYearId: compYear!.id, isActive: true },
+          where: { competitionYearId: compYear.id, isActive: true },
           include: { category: true },
         });
         const allCategories =
@@ -116,7 +203,10 @@ export const submissionsController = new Elysia({ prefix: '/api/submissions' })
           ) || null;
       }
 
-      if (!category && (rawCat === 'others' || rawCat.includes('อื่นๆ') || rawCat.toLowerCase().includes('other'))) {
+      if (
+        !category &&
+        (rawCat === 'others' || rawCat.includes('อื่นๆ') || rawCat.toLowerCase().includes('other'))
+      ) {
         category = await prisma.category.upsert({
           where: { code: 'others' },
           update: {},
@@ -144,7 +234,7 @@ export const submissionsController = new Elysia({ prefix: '/api/submissions' })
       const yearCategory = await prisma.competitionYearCategory.findUnique({
         where: {
           competitionYearId_categoryId: {
-            competitionYearId: compYear!.id,
+            competitionYearId: compYear.id,
             categoryId: category.id,
           },
         },
@@ -152,7 +242,7 @@ export const submissionsController = new Elysia({ prefix: '/api/submissions' })
 
       const activeYearCategoryCount = await prisma.competitionYearCategory.count({
         where: {
-          competitionYearId: compYear!.id,
+          competitionYearId: compYear.id,
           isActive: true,
         },
       });
@@ -161,7 +251,7 @@ export const submissionsController = new Elysia({ prefix: '/api/submissions' })
         category.code !== 'others' &&
         activeYearCategoryCount > 0 &&
         (!yearCategory || !yearCategory.isActive) &&
-        currentUser?.role !== Role.ADMIN
+        currentUser.role !== Role.ADMIN
       ) {
         set.status = 400;
         return {
@@ -186,7 +276,7 @@ export const submissionsController = new Elysia({ prefix: '/api/submissions' })
       const yearLevel = await prisma.competitionYearLevel.findUnique({
         where: {
           competitionYearId_educationLevelId: {
-            competitionYearId: compYear!.id,
+            competitionYearId: compYear.id,
             educationLevelId: educationLevel.id,
           },
         },
@@ -194,7 +284,7 @@ export const submissionsController = new Elysia({ prefix: '/api/submissions' })
 
       const activeYearLevelCount = await prisma.competitionYearLevel.count({
         where: {
-          competitionYearId: compYear!.id,
+          competitionYearId: compYear.id,
           isActive: true,
         },
       });
@@ -202,7 +292,7 @@ export const submissionsController = new Elysia({ prefix: '/api/submissions' })
       if (
         activeYearLevelCount > 0 &&
         (!yearLevel || !yearLevel.isActive) &&
-        currentUser?.role !== Role.ADMIN
+        currentUser.role !== Role.ADMIN
       ) {
         set.status = 400;
         return {
@@ -287,33 +377,15 @@ export const submissionsController = new Elysia({ prefix: '/api/submissions' })
       }
 
       // 5. Resolve User (only ADMIN may attribute a submission to an arbitrary payload.userId)
-      let targetUserId =
-        currentUser?.role === Role.ADMIN ? payload.userId || currentUser.id : currentUser?.id;
-      if (!targetUserId || targetUserId === 'guest-user') {
-        let defaultUser = await prisma.user.findFirst({
-          where: { role: Role.CONTESTANT },
-        });
-        if (!defaultUser) {
-          const passHash = await Bun.password.hash('Contestant2026!', { algorithm: 'argon2id' });
-          defaultUser = await prisma.user.create({
-            data: {
-              email: 'guest@kmutnb.ac.th',
-              passwordHash: passHash,
-              fullName: payload.authorName || 'ผู้เข้าแข่งขัน (Guest)',
-              educationLevelId: educationLevel.id,
-              role: Role.CONTESTANT,
-            },
-          });
-        }
-        targetUserId = defaultUser.id;
-      }
+      const targetUserId =
+        currentUser.role === Role.ADMIN ? payload.userId || currentUser.id : currentUser.id;
 
       const status = isDraft ? SubmissionStatus.DRAFT : SubmissionStatus.SUBMITTED;
 
       // Normalize Members
       const normalizedMembers = normalizeMembersInput(
         payload.members,
-        payload.authorName || currentUser?.fullName || 'หัวหน้าทีม'
+        payload.authorName || currentUser.fullName || 'หัวหน้าทีม'
       );
 
       if (normalizedMembers.length > MAX_TEAM_MEMBERS) {
@@ -336,11 +408,35 @@ export const submissionsController = new Elysia({ prefix: '/api/submissions' })
         member.memberStatus = statusRes.value;
       }
 
-      // Extract Coordinator & File fields
+      // Extract & Validate ALL Artifact URLs (F-11)
       const affiliation = payload.affiliation || payload.institution || '';
-      const proposalPdfUrl =
+      const rawProposalUrl =
         payload.files?.proposalPdfUrl || payload.proposalPdfUrl || payload.documentUrl || '';
       const rawVideoUrl = payload.files?.videoUrl || payload.videoUrl || '';
+      const rawPosterUrl = payload.files?.posterUrl || payload.posterUrl || '';
+      const rawCoverImage = payload.files?.imageUrl || payload.coverImage || '';
+      const rawPresentationUrl = payload.files?.presentationUrl || payload.presentationUrl || '';
+
+      for (const rawDocCandidate of [
+        payload.files?.proposalPdfUrl,
+        payload.proposalPdfUrl,
+        payload.documentUrl,
+        payload.files?.posterUrl,
+        payload.posterUrl,
+        payload.files?.imageUrl,
+        payload.coverImage,
+        payload.files?.presentationUrl,
+        payload.presentationUrl,
+      ]) {
+        if (rawDocCandidate !== undefined && rawDocCandidate !== '') {
+          const check = validateArtifactUrl(rawDocCandidate);
+          if (!check.valid) {
+            set.status = 400;
+            return { success: false, message: check.error };
+          }
+        }
+      }
+
       const videoValidation = validateVideoUrl(rawVideoUrl);
       if (!videoValidation.valid) {
         set.status = 400;
@@ -349,16 +445,18 @@ export const submissionsController = new Elysia({ prefix: '/api/submissions' })
           message: videoValidation.error,
         };
       }
+
+      const proposalPdfUrl = validateArtifactUrl(rawProposalUrl).normalized;
       const videoUrl = videoValidation.normalized;
-      const posterUrl = payload.files?.posterUrl || payload.posterUrl || '';
-      const coverImage = payload.files?.imageUrl || payload.coverImage || '';
-      const presentationUrl = payload.files?.presentationUrl || payload.presentationUrl || '';
+      const posterUrl = validateArtifactUrl(rawPosterUrl).normalized;
+      const coverImage = validateArtifactUrl(rawCoverImage).normalized;
+      const presentationUrl = validateArtifactUrl(rawPresentationUrl).normalized;
 
       const primaryCoord = payload.primaryCoordinator || {};
       const secondaryCoord = payload.secondaryCoordinator || {};
 
       const commonData = {
-        competitionYearId: compYear!.id,
+        competitionYearId: compYear.id,
         categoryId: category.id,
         competitionYearCategoryId: yearCategory?.id ?? null,
         educationLevelId: educationLevel.id,
@@ -393,11 +491,11 @@ export const submissionsController = new Elysia({ prefix: '/api/submissions' })
         posterUrl,
         presentationUrl,
         primaryCoordName: primaryCoord.name || '',
-        primaryCoordIdCard: primaryCoord.idCard || '',
+        primaryCoordIdCard: encryptPii(primaryCoord.idCard),
         primaryCoordPhone: primaryCoord.phone || '',
         primaryCoordEmail: primaryCoord.email || '',
         secondaryCoordName: secondaryCoord.name || '',
-        secondaryCoordIdCard: secondaryCoord.idCard || '',
+        secondaryCoordIdCard: encryptPii(secondaryCoord.idCard),
         secondaryCoordPhone: secondaryCoord.phone || '',
         secondaryCoordEmail: secondaryCoord.email || '',
         status,
@@ -407,96 +505,118 @@ export const submissionsController = new Elysia({ prefix: '/api/submissions' })
           : 'ยื่นผลงานเรียบร้อยแล้ว อยู่ระหว่างตรวจสอบเอกสาร',
       };
 
-      // 6. Create or Update Submission (round1/2/3 statuses are never set by contestants)
+      // 6. Create or Update Submission inside $transaction (F-15 & F-20)
       let submission;
-      if (payload.id) {
+      const payloadId = payload.id?.trim();
+      if (payloadId) {
         const existing = await prisma.submission.findUnique({
-          where: { id: payload.id },
+          where: { id: payloadId },
         });
 
-        if (existing) {
-          const canUpdateExisting = Boolean(
-            currentUser &&
-              (currentUser.id === existing.userId || currentUser.role === Role.ADMIN)
-          );
-          if (!canUpdateExisting) {
-            set.status = 403;
-            return {
-              success: false,
-              message: 'ไม่มีสิทธิ์แก้ไขผลงานของผู้ใช้อื่น',
-            };
-          }
+        if (!existing) {
+          set.status = 404;
+          return {
+            success: false,
+            message: 'ไม่พบผลงานที่ต้องการแก้ไข',
+          };
+        }
 
-          submission = await prisma.submission.update({
-            where: { id: payload.id },
+        const canUpdateExisting =
+          currentUser.id === existing.userId || currentUser.role === Role.ADMIN;
+        if (!canUpdateExisting) {
+          set.status = 403;
+          return {
+            success: false,
+            message: 'ไม่มีสิทธิ์แก้ไขผลงานของผู้ใช้อื่น',
+          };
+        }
+
+        if (existing.status !== SubmissionStatus.DRAFT && currentUser.role !== Role.ADMIN) {
+          set.status = 403;
+          return {
+            success: false,
+            message: 'ไม่สามารถแก้ไขข้อมูลผลงานที่ส่งเข้าประกวดแล้วได้ (แก้ไขได้เฉพาะฉบับร่างเท่านั้น)',
+          };
+        }
+
+        submission = await prisma.$transaction(async (tx) => {
+          const updated = await tx.submission.update({
+            where: { id: payloadId },
             data: commonData,
           });
 
-          await prisma.teamMember.deleteMany({ where: { submissionId: submission.id } });
-          for (let i = 0; i < normalizedMembers.length; i++) {
-            const member = normalizedMembers[i];
-            if (!member) continue;
-            await prisma.teamMember.create({
-              data: {
-                submissionId: submission.id,
+          await tx.teamMember.deleteMany({ where: { submissionId: updated.id } });
+          if (normalizedMembers.length > 0) {
+            await tx.teamMember.createMany({
+              data: normalizedMembers.map((member, idx) => ({
+                submissionId: updated.id,
                 fullName: member.fullName,
                 role: member.role,
                 memberStatus: member.memberStatus,
-                idCard: member.idCard,
-                orderIndex: i + 1,
-              },
+                idCard: encryptPii(member.idCard),
+                orderIndex: idx + 1,
+              })),
             });
           }
-        }
-      }
 
-      if (!submission) {
-        if (currentUser?.role !== Role.ADMIN) {
-          const existingCount = await prisma.submission.count({
-            where: {
-              userId: targetUserId,
-              competitionYearId: compYear!.id,
-            },
+          return updated;
+        });
+      } else {
+        try {
+          submission = await prisma.$transaction(async (tx) => {
+            if (currentUser.role !== Role.ADMIN) {
+              const existingCount = await tx.submission.count({
+                where: {
+                  userId: targetUserId,
+                  competitionYearId: compYear.id,
+                },
+              });
+              if (existingCount >= 2) {
+                throw new QuotaExceededError();
+              }
+            }
+
+            let trackingCode = generateTrackingCode(compYear.year);
+            for (let attempt = 0; attempt < 15; attempt++) {
+              const existingByCode = await tx.submission.findUnique({
+                where: { trackingCode },
+                select: { id: true },
+              });
+              if (!existingByCode) break;
+              trackingCode = generateTrackingCode(compYear.year);
+            }
+
+            return tx.submission.create({
+              data: {
+                trackingCode,
+                userId: targetUserId,
+                ...commonData,
+                round1Status: RoundStatus.PENDING,
+                round2Status: RoundStatus.PENDING,
+                round3Status: RoundStatus.PENDING,
+                round3Result: '',
+                members: {
+                  create: normalizedMembers.map((m, idx) => ({
+                    fullName: m.fullName,
+                    role: m.role,
+                    memberStatus: m.memberStatus,
+                    idCard: encryptPii(m.idCard),
+                    orderIndex: idx + 1,
+                  })),
+                },
+              },
+            });
           });
-          if (existingCount >= 2) {
+        } catch (err) {
+          if (err instanceof QuotaExceededError) {
             set.status = 400;
             return {
               success: false,
               message: 'บัญชีนี้สร้างผลงานครบโควตาสูงสุด 2 โครงการแล้ว',
             };
           }
+          throw err;
         }
-
-        let trackingCode = generateTrackingCode(compYear!.year);
-        for (let attempt = 0; attempt < 15; attempt++) {
-          const existingByCode = await prisma.submission.findUnique({
-            where: { trackingCode },
-            select: { id: true },
-          });
-          if (!existingByCode) break;
-          trackingCode = generateTrackingCode(compYear!.year);
-        }
-
-        submission = await prisma.submission.create({
-          data: {
-            trackingCode,
-            userId: targetUserId,
-            ...commonData,
-            round1Status: RoundStatus.PENDING,
-            round2Status: RoundStatus.PENDING,
-            round3Status: RoundStatus.PENDING,
-            round3Result: '',
-            members: {
-              create: normalizedMembers.map((m, idx) => ({
-                fullName: m.fullName,
-                role: m.role,
-                memberStatus: m.memberStatus,
-                idCard: m.idCard,
-                orderIndex: idx + 1,
-              })),
-            },
-          },
-        });
       }
 
       const fresh = await prisma.submission.findUnique({
@@ -507,7 +627,15 @@ export const submissionsController = new Elysia({ prefix: '/api/submissions' })
       return {
         success: true,
         message: isDraft ? 'บันทึกร่างผลงานเรียบร้อยแล้ว' : 'ส่งผลงานเข้าประกวดสำเร็จเรียบร้อย!',
-        data: fresh ? { ...maskSubmissionRecordForApi(fresh), members: fresh.members } : fresh,
+        data: fresh
+          ? {
+              ...maskSubmissionRecordForApi(fresh),
+              members: fresh.members.map((m) => ({
+                ...m,
+                idCard: decryptPii(m.idCard),
+              })),
+            }
+          : fresh,
       };
     },
     {
@@ -515,7 +643,7 @@ export const submissionsController = new Elysia({ prefix: '/api/submissions' })
     }
   )
 
-  // Quick Status Check by Tracking Code (with PDPA masking for public lookup)
+  // Quick Status Check by Tracking Code (with strict redaction for public lookup)
   .get('/status/:trackingCode', async ({ params, currentUser, set }) => {
     const code = params.trackingCode.toUpperCase().trim();
 
@@ -532,12 +660,14 @@ export const submissionsController = new Elysia({ prefix: '/api/submissions' })
       };
     }
 
-    const isOwnerOrAdmin = Boolean(
-      currentUser &&
-        (currentUser.id === found.userId ||
-          currentUser.role === Role.ADMIN ||
-          currentUser.role === Role.JUDGE)
-    );
+    const isOwnerOrAdmin = await canViewFullDossier(found, currentUser);
+    if (!isOwnerOrAdmin && found.status === SubmissionStatus.DRAFT) {
+      set.status = 404;
+      return {
+        success: false,
+        message: 'ไม่พบรหัสติดตามผลงานนี้ในระบบ โปรดตรวจสอบรหัส KMUTNB-XXXX-XXXX อีกครั้ง',
+      };
+    }
 
     return {
       success: true,
@@ -549,7 +679,7 @@ export const submissionsController = new Elysia({ prefix: '/api/submissions' })
   .patch(
     '/tracking/:trackingCode/artifacts',
     async ({ params, body, currentUser, set }) => {
-      if (!currentUser) {
+      if (!currentUser || !currentUser.id) {
         set.status = 401;
         return {
           success: false,
@@ -560,6 +690,7 @@ export const submissionsController = new Elysia({ prefix: '/api/submissions' })
       const code = params.trackingCode.toUpperCase().trim();
       const found = await prisma.submission.findUnique({
         where: { trackingCode: code },
+        include: { competitionYear: true },
       });
 
       if (!found) {
@@ -578,6 +709,24 @@ export const submissionsController = new Elysia({ prefix: '/api/submissions' })
         };
       }
 
+      // Validate all supplied artifact URLs (F-11)
+      for (const candidate of [
+        body.proposalPdfUrl,
+        body.documentUrl,
+        body.posterUrl,
+        body.imageUrl,
+        body.coverImage,
+        body.presentationUrl,
+      ]) {
+        if (candidate !== undefined && candidate.trim() !== '') {
+          const check = validateArtifactUrl(candidate);
+          if (!check.valid) {
+            set.status = 400;
+            return { success: false, message: check.error };
+          }
+        }
+      }
+
       let validatedVideoInput = body.videoUrl;
       if (body.videoUrl !== undefined && body.videoUrl.trim() !== '') {
         const videoValidation = validateVideoUrl(body.videoUrl);
@@ -591,8 +740,60 @@ export const submissionsController = new Elysia({ prefix: '/api/submissions' })
         validatedVideoInput = videoValidation.normalized;
       }
 
+      // Enforce post-deadline rules (F-15): post-deadline allow ONLY posterUrl/presentationUrl (and not DRAFT/REJECTED)
+      if (currentUser.role !== Role.ADMIN) {
+        if (found.competitionYear?.status === CompetitionStatus.COMPLETED) {
+          set.status = 403;
+          return {
+            success: false,
+            message: 'การแข่งขันปีนี้เสร็จสิ้นแล้ว ไม่สามารถแก้ไขไฟล์ประกอบผลงานได้',
+          };
+        }
+
+        const deadlineDate = found.competitionYear?.submissionEnd
+          ? found.competitionYear.submissionEnd
+          : process.env.SUBMISSION_DEADLINE
+          ? new Date(process.env.SUBMISSION_DEADLINE)
+          : null;
+        const pastEnd = Boolean(
+          deadlineDate && !Number.isNaN(deadlineDate.getTime()) && Date.now() > deadlineDate.getTime()
+        );
+        const notOpen =
+          found.competitionYear?.status !== undefined &&
+          found.competitionYear.status !== CompetitionStatus.OPEN_FOR_SUBMISSION;
+
+        if (pastEnd || notOpen) {
+          if (
+            found.status === SubmissionStatus.DRAFT ||
+            found.status === SubmissionStatus.REJECTED
+          ) {
+            set.status = 403;
+            return {
+              success: false,
+              message: 'ไม่สามารถอัปเดตไฟล์หลังปิดรับสมัครสำหรับผลงานสถานะฉบับร่างหรือไม่ผ่านการคัดเลือกได้',
+            };
+          }
+
+          const hasNonPostDeadlineFields = Boolean(
+            body.proposalPdfUrl?.trim() ||
+              body.documentUrl?.trim() ||
+              body.videoUrl?.trim() ||
+              body.imageUrl?.trim() ||
+              body.coverImage?.trim()
+          );
+          if (hasNonPostDeadlineFields) {
+            set.status = 403;
+            return {
+              success: false,
+              message:
+                'หลังสิ้นสุดเวลารับสมัคร สามารถอัปเดตได้เฉพาะไฟล์โปสเตอร์ (posterUrl) และไฟล์นำเสนอ (presentationUrl) เท่านั้น',
+            };
+          }
+        }
+      }
+
       const pickUrl = (val: string | undefined, prev: string | null) =>
-        val && val.trim() ? val.trim() : prev || '';
+        val && val.trim() ? validateArtifactUrl(val).normalized : prev || '';
 
       const nextProposalPdf = pickUrl(
         body.proposalPdfUrl !== undefined ? body.proposalPdfUrl : body.documentUrl,
@@ -617,17 +818,10 @@ export const submissionsController = new Elysia({ prefix: '/api/submissions' })
         include: submissionRelationsInclude,
       });
 
-      const isOwnerOrAdmin = Boolean(
-        currentUser &&
-          (currentUser.id === updated.userId ||
-            currentUser.role === Role.ADMIN ||
-            currentUser.role === Role.JUDGE)
-      );
-
       return {
         success: true,
         message: 'อัปเดตไฟล์ประกอบผลงานเรียบร้อยแล้ว',
-        data: formatDossierResponse(updated, isOwnerOrAdmin),
+        data: formatDossierResponse(updated, true),
       };
     },
     {
@@ -639,7 +833,12 @@ export const submissionsController = new Elysia({ prefix: '/api/submissions' })
   .patch(
     '/:id/status',
     async ({ params, body, currentUser, set }) => {
-      if (!currentUser || (currentUser.role !== Role.ADMIN && currentUser.role !== Role.JUDGE)) {
+      if (!currentUser || !currentUser.id) {
+        set.status = 401;
+        return { success: false, message: 'กรุณาเข้าสู่ระบบก่อนดำเนินการ (Unauthorized)' };
+      }
+
+      if (currentUser.role !== Role.ADMIN && currentUser.role !== Role.JUDGE) {
         set.status = 403;
         return { success: false, message: 'เฉพาะผู้ดูแลระบบหรือคณะกรรมการเท่านั้น' };
       }
@@ -656,23 +855,54 @@ export const submissionsController = new Elysia({ prefix: '/api/submissions' })
         return { success: false, message: 'ไม่พบผลงานที่ระบุ' };
       }
 
-      const toRoundStatus = (val?: string) => {
-        if (!val) return undefined;
-        const u = val.toUpperCase();
-        if (u === 'PASSED' || u === 'FAILED' || u === 'PENDING') {
-          return u as RoundStatus;
+      if (currentUser.role === Role.JUDGE) {
+        const assignment = await prisma.judgeCategoryAssignment.findUnique({
+          where: {
+            competitionYearId_judgeId_categoryId: {
+              competitionYearId: existing.competitionYearId,
+              judgeId: currentUser.id,
+              categoryId: existing.categoryId,
+            },
+          },
+          select: { id: true },
+        });
+        if (!assignment) {
+          set.status = 403;
+          return {
+            success: false,
+            message: 'คุณไม่ได้รับมอบหมายให้ดำเนินการกับผลงานในหมวดหมู่นี้',
+          };
         }
-        return undefined;
-      };
 
-      const nextAwardTier = body.awardTier
-        ? (body.awardTier.toUpperCase() as AwardTier)
-        : existing.awardTier;
+        const isFinalStatusAttempt =
+          body.status === SubmissionStatus.FINALIST ||
+          body.status === SubmissionStatus.AWARDED ||
+          body.status === SubmissionStatus.REJECTED;
+        const isAwardFieldsAttempt =
+          body.awardTier !== undefined ||
+          body.awardNameTh !== undefined ||
+          body.awardNameEn !== undefined ||
+          body.awardBadgeText !== undefined ||
+          body.prizeDetails !== undefined ||
+          body.round3Result !== undefined;
+
+        if (isFinalStatusAttempt || isAwardFieldsAttempt) {
+          set.status = 403;
+          return {
+            success: false,
+            message: 'เฉพาะผู้ดูแลระบบ (ADMIN) เท่านั้นที่สามารถตัดสินสถานะสุดท้ายและข้อมูลรางวัลได้',
+          };
+        }
+      }
+
+      const toRoundStatus = (val?: RoundStatus) => val;
+
+      const nextAwardTier = body.awardTier ?? existing.awardTier;
 
       let resolvedRound3Result = body.round3Result ?? existing.round3Result;
       let resolvedAwardNameTh = body.awardNameTh ?? existing.awardNameTh;
 
-      if (body.awardTier?.toUpperCase() === AwardTier.GRAND_WINNER) {
+      if (body.awardTier === AwardTier.GRAND_WINNER) {
         const existingYearLevel =
           existing.competitionYearLevel ??
           (await prisma.competitionYearLevel.findUnique({
@@ -708,9 +938,7 @@ export const submissionsController = new Elysia({ prefix: '/api/submissions' })
       const updated = await prisma.submission.update({
         where: { id: params.id },
         data: {
-          status: body.status
-            ? (body.status.toUpperCase() as SubmissionStatus)
-            : existing.status,
+          status: body.status ?? existing.status,
           round1Status: toRoundStatus(body.round1Status) ?? existing.round1Status,
           round2Status: toRoundStatus(body.round2Status) ?? existing.round2Status,
           round3Status: toRoundStatus(body.round3Status) ?? existing.round3Status,
@@ -718,6 +946,8 @@ export const submissionsController = new Elysia({ prefix: '/api/submissions' })
           feedback: body.feedback ?? existing.feedback,
           awardTier: nextAwardTier,
           awardNameTh: resolvedAwardNameTh,
+          awardNameEn: body.awardNameEn ?? existing.awardNameEn,
+          awardBadgeText: body.awardBadgeText ?? existing.awardBadgeText,
           prizeDetails: body.prizeDetails ?? existing.prizeDetails,
         },
         include: submissionRelationsInclude,
@@ -901,7 +1131,7 @@ export const submissionsController = new Elysia({ prefix: '/api/submissions' })
     };
   })
 
-  // Get Single Submission by ID (with PDPA masking for public lookup)
+  // Get Single Submission by ID (with strict redaction for public lookup)
   .get('/:id', async ({ params, currentUser, set }) => {
     const found = await prisma.submission.findUnique({
       where: { id: params.id },
@@ -913,12 +1143,11 @@ export const submissionsController = new Elysia({ prefix: '/api/submissions' })
       return { success: false, message: 'ไม่พบผลงานที่ระบุ' };
     }
 
-    const isOwnerOrAdmin = Boolean(
-      currentUser &&
-        (currentUser.id === found.userId ||
-          currentUser.role === Role.ADMIN ||
-          currentUser.role === Role.JUDGE)
-    );
+    const isOwnerOrAdmin = await canViewFullDossier(found, currentUser);
+    if (!isOwnerOrAdmin && found.status === SubmissionStatus.DRAFT) {
+      set.status = 404;
+      return { success: false, message: 'ไม่พบผลงานที่ระบุ' };
+    }
 
     return {
       success: true,

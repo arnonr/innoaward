@@ -120,7 +120,7 @@ describe("Submissions & Tracking Module (/api/submissions)", () => {
     createdTrackingCode = json.data?.trackingCode || "";
     createdSubmissionId = json.data?.id || "";
     expect(json.success).toBe(true);
-    expect(json.data.trackingCode).toMatch(/^KMUTNB-2570-\d{4}$/);
+    expect(json.data.trackingCode).toMatch(/^KMUTNB-2570-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/);
     expect(json.data.status).toBe("SUBMITTED");
     expect(json.data.coverImage).toBe("/photo_candidates/robotics_engineer.jpg");
     expect(json.data.members.length).toBe(2);
@@ -225,7 +225,7 @@ describe("Submissions & Tracking Module (/api/submissions)", () => {
           round3Status: "PASSED",
           round3Result: "รางวัลชนะเลิศ",
           hasPrototypeConfirmed: true,
-          isDraft: false,
+          isDraft: true,
         }),
       })
     );
@@ -318,20 +318,54 @@ describe("Submissions & Tracking Module (/api/submissions)", () => {
     expect(updateRes.status).toBe(200);
     const updateJson: any = await updateRes.json();
     expect(updateJson.data.titleTh).toContain("แก้ไขครั้งที่ 1");
+    expect(updateJson.data.status).toBe("SUBMITTED");
+
+    // Once SUBMITTED, contestant can no longer overwrite full form via POST /api/submissions (F-15)
+    const postSubmitEditRes = await app.handle(
+      new Request("http://localhost/api/submissions", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${contestantToken}`,
+        },
+        body: JSON.stringify({
+          id: secondSubmissionId,
+          titleTh: "พยายามแก้ไขหลังส่งแล้ว",
+          category: "others",
+          educationLevel: "higher_education",
+          teamName: "เขาชื่ออะไร",
+          hasPrototypeConfirmed: true,
+          isDraft: false,
+        }),
+      })
+    );
+    expect(postSubmitEditRes.status).toBe(403);
   });
 
-  test("GET /api/submissions/status/:trackingCode masks PII for unauthenticated requests, exposes KMUTNB Trophy metadata, and unmasks for owner", async () => {
+  test("GET /api/submissions/status/:trackingCode redacts PII & private artifacts for public, encrypts idCards at rest, and unmasks for owner", async () => {
+    const dbSub = await prisma.submission.findUnique({
+      where: { id: secondSubmissionId },
+      include: { members: true },
+    });
+    expect(dbSub?.primaryCoordIdCard).toStartWith("enc:v1:");
+    expect(dbSub?.secondaryCoordIdCard).toStartWith("enc:v1:");
+    expect(dbSub?.members[0]?.idCard).toStartWith("enc:v1:");
+
     const publicRes = await app.handle(
       new Request(`http://localhost/api/submissions/status/${secondTrackingCode}`)
     );
     expect(publicRes.status).toBe(200);
     const pubJson: any = await publicRes.json();
-    expect(pubJson.data.primaryCoordinator.idCard).toBe("5-1601-XXXXX-XX-X");
-    expect(pubJson.data.primaryCoordinator.phone).toBe("089-XXX-1234");
-    expect(pubJson.data.primaryCoordinator.email).toBe("m***@example.ac.th");
-    expect(pubJson.data.memberDetails[0].idCard).toBe("5-1601-XXXXX-XX-X");
-    expect(pubJson.data.memberDetails[1].idCard).toBe("1-1001-XXXXX-XX-X");
-    expect(pubJson.data.secondaryCoordinator.idCard).toBe("AAXXXXX43");
+    expect(pubJson.data.primaryCoordinator.idCard).toBe("");
+    expect(pubJson.data.primaryCoordinator.phone).toBe("");
+    expect(pubJson.data.primaryCoordinator.email).toBe("");
+    expect(pubJson.data.secondaryCoordinator.idCard).toBe("");
+    expect(pubJson.data.members).toEqual([]);
+    expect(pubJson.data.memberDetails).toEqual([]);
+    expect(pubJson.data.abstractTh).toBe("");
+    expect(pubJson.data.artifacts.proposalPdfUrl).toBe("");
+    expect(pubJson.data.artifacts.videoUrl).toBe("");
+    expect(pubJson.data.artifacts.imageUrl).toBe("");
     expect(pubJson.data.isRoyalTrophy).toBe(false);
     expect(pubJson.data.trophyShortTh).toBe("ถ้วยรางวัล มจพ.");
 
@@ -344,20 +378,22 @@ describe("Submissions & Tracking Module (/api/submissions)", () => {
     expect(ownerJson.data.primaryCoordinator.idCard).toBe("5-1601-00000-00-1");
     expect(ownerJson.data.primaryCoordinator.phone).toBe("089-000-1234");
     expect(ownerJson.data.primaryCoordinator.email).toBe("mock-lead@example.ac.th");
+    expect(ownerJson.data.memberDetails[0].idCard).toBe("5-1601-00000-00-1");
     expect(pubJson.data.userId).toBe("");
 
-    // GET /api/submissions/:id also masks PII for unauthenticated requests
+    // GET /api/submissions/:id also redacts PII for unauthenticated requests
     const byIdPublicRes = await app.handle(
       new Request(`http://localhost/api/submissions/${pubJson.data.id}`)
     );
     expect(byIdPublicRes.status).toBe(200);
     const byIdPubJson: any = await byIdPublicRes.json();
-    expect(byIdPubJson.data.primaryCoordinator.idCard).toBe("5-1601-XXXXX-XX-X");
-    expect(byIdPubJson.data.memberDetails[0].idCard).toBe("5-1601-XXXXX-XX-X");
+    expect(byIdPubJson.data.primaryCoordinator.idCard).toBe("");
+    expect(byIdPubJson.data.memberDetails).toEqual([]);
+    expect(byIdPubJson.data.abstractTh).toBe("");
     expect(byIdPubJson.data.isRoyalTrophy).toBe(false);
     expect(byIdPubJson.data.trophyShortTh).toBe("ถ้วยรางวัล มจพ.");
 
-    // Unauthenticated POST /api/submissions attempting to overwrite existing id returns 403
+    // Unauthenticated POST /api/submissions returns 401 (F-02)
     const hijackRes = await app.handle(
       new Request("http://localhost/api/submissions", {
         method: "POST",
@@ -371,7 +407,7 @@ describe("Submissions & Tracking Module (/api/submissions)", () => {
         }),
       })
     );
-    expect(hijackRes.status).toBe(403);
+    expect(hijackRes.status).toBe(401);
   });
 
   test("POST /api/submissions enforces active 2570 CompetitionYearLevel and mandatory Prototype gate while allowing drafts", async () => {
@@ -498,9 +534,16 @@ describe("Submissions & Tracking Module (/api/submissions)", () => {
       cleanupSubmissionIds.push(draftJson.data.id);
     }
 
-    // 4. Historical 2569 below_higher dossier retains year-scoped Royal Trophy metadata while 2570 draft below_higher uses KMUTNB Trophy
-    const draftStatusRes = await app.handle(
+    // 4. Unauthenticated lookup of DRAFT returns 404 (F-03/F-12), while owner sees year-scoped metadata
+    const unauthDraftRes = await app.handle(
       new Request(`http://localhost/api/submissions/status/${draftJson.data.trackingCode}`)
+    );
+    expect(unauthDraftRes.status).toBe(404);
+
+    const draftStatusRes = await app.handle(
+      new Request(`http://localhost/api/submissions/status/${draftJson.data.trackingCode}`, {
+        headers: { Authorization: `Bearer ${gateToken}` },
+      })
     );
     expect(draftStatusRes.status).toBe(200);
     const draftStatusJson: any = await draftStatusRes.json();
@@ -534,7 +577,7 @@ describe("Submissions & Tracking Module (/api/submissions)", () => {
     const otherToken = otherRegJson.token;
     const otherUserId = otherRegJson.user.id;
 
-    // Unauthenticated caller attempting to spoof otherUserId in payload.userId cannot attribute project to otherUserId
+    // Unauthenticated caller attempting to spoof otherUserId is rejected with 401 (F-02)
     const spoofRes = await app.handle(
       new Request("http://localhost/api/submissions", {
         method: "POST",
@@ -548,10 +591,26 @@ describe("Submissions & Tracking Module (/api/submissions)", () => {
         }),
       })
     );
-    const spoofJson: any = await spoofRes.json().catch(() => null);
-    if (spoofJson?.data?.id) {
-      cleanupSubmissionIds.push(spoofJson.data.id);
-    }
+    expect(spoofRes.status).toBe(401);
+
+    // Authenticated different user attempting to overwrite existing submission id returns 403
+    const crossOwnerUpdateRes = await app.handle(
+      new Request("http://localhost/api/submissions", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${otherToken}`,
+        },
+        body: JSON.stringify({
+          id: secondSubmissionId,
+          titleTh: "Cross Owner Overwrite",
+          category: "others",
+          educationLevel: "higher_education",
+          teamName: "Attacker",
+        }),
+      })
+    );
+    expect(crossOwnerUpdateRes.status).toBe(403);
 
     const otherMyRes = await app.handle(
       new Request("http://localhost/api/submissions/my", {
@@ -665,6 +724,21 @@ describe("Submissions & Tracking Module (/api/submissions)", () => {
         })
       );
       expect(lateArtifactAfterDeadlineRes.status).toBe(200);
+
+      // Post-deadline PATCH attempting to overwrite proposalPdfUrl or videoUrl is rejected (F-15)
+      const lateProposalEditRes = await app.handle(
+        new Request(`http://localhost/api/submissions/tracking/${secondTrackingCode}/artifacts`, {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${contestantToken}`,
+          },
+          body: JSON.stringify({
+            proposalPdfUrl: "https://drive.google.com/late-proposal-tamper.pdf",
+          }),
+        })
+      );
+      expect(lateProposalEditRes.status).toBe(403);
     } finally {
       if (currentYear) {
         await prisma.competitionYear.update({
@@ -691,12 +765,13 @@ describe("Submissions & Tracking Module (/api/submissions)", () => {
     expect(regRes.status).toBe(200);
     const guardToken = ((await regRes.json()) as any).token;
 
-    // 1. Unsafe videoUrl schemes and malformed URLs rejected with 400
+    // 1. Unsafe artifact URL schemes (including http://) and malformed URLs rejected with 400 (F-11)
     for (const badVideoUrl of [
       "javascript:alert(1)",
       "data:text/html,<script>",
       "vbscript:msgbox(1)",
       "file:///etc/passwd",
+      "http://example.com/demo.mp4",
       "not a valid url",
     ]) {
       const badRes = await app.handle(
@@ -722,6 +797,35 @@ describe("Submissions & Tracking Module (/api/submissions)", () => {
       expect(badRes.status).toBe(400);
       const badJson: any = await badRes.json();
       expect(badJson.success).toBe(false);
+    }
+
+    for (const badFieldPayload of [
+      { proposalPdfUrl: "javascript:alert(1)" },
+      { posterUrl: "data:text/html,<script>" },
+      { coverImage: "http://insecure.example.com/img.png" },
+      { presentationUrl: "//evil.example.com/slides.pdf" },
+    ]) {
+      const badDocRes = await app.handle(
+        new Request("http://localhost/api/submissions", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${guardToken}`,
+          },
+          body: JSON.stringify({
+            year: 2570,
+            titleTh: "ทดสอบลิงก์เอกสารอันตราย",
+            category: "agri_food",
+            educationLevel: "general_public",
+            teamName: "SafeDocUrlTest",
+            abstractTh: "บทคัดย่อ",
+            hasPrototypeConfirmed: true,
+            isDraft: false,
+            ...badFieldPayload,
+          }),
+        })
+      );
+      expect(badDocRes.status).toBe(400);
     }
 
     // 2. below_higher final submission without advisorName returns 400 mentioning อาจารย์ที่ปรึกษา
@@ -779,7 +883,7 @@ describe("Submissions & Tracking Module (/api/submissions)", () => {
       cleanupSubmissionIds.push(draftNoAdvisorJson.data.id);
     }
 
-    // 4. Valid advisorName and safe videoUrl variants (/api/uploads/..., /uploads/..., https://..., http://...) succeed
+    // 4. Valid advisorName and safe videoUrl variants (/api/uploads/..., /uploads/..., https://...) succeed on draft then finalize
     const createdGuardRes = await app.handle(
       new Request("http://localhost/api/submissions", {
         method: "POST",
@@ -797,7 +901,7 @@ describe("Submissions & Tracking Module (/api/submissions)", () => {
           abstractTh: "บทคัดย่อ",
           videoUrl: "/api/uploads/files/2570/video/demo.mp4",
           hasPrototypeConfirmed: true,
-          isDraft: false,
+          isDraft: true,
         }),
       })
     );
@@ -810,7 +914,6 @@ describe("Submissions & Tracking Module (/api/submissions)", () => {
     for (const allowedVideoUrl of [
       "/uploads/demo.mp4",
       "https://youtu.be/dQw4w9WgXcQ",
-      "http://example.com/demo.mp4",
     ]) {
       const okUpdateRes = await app.handle(
         new Request("http://localhost/api/submissions", {
@@ -830,7 +933,7 @@ describe("Submissions & Tracking Module (/api/submissions)", () => {
             abstractTh: "บทคัดย่อ",
             videoUrl: allowedVideoUrl,
             hasPrototypeConfirmed: true,
-            isDraft: false,
+            isDraft: allowedVideoUrl === "/uploads/demo.mp4",
           }),
         })
       );
@@ -1019,24 +1122,90 @@ describe("Submissions & Tracking Module (/api/submissions)", () => {
     expect(submitJson.data.declarations.publicationConsentConfirmed).toBe(true);
     expect(submitJson.data.declarationsConfirmedAt).toBeTruthy();
 
-    // 3. Public lookup masks advisorPhone & advisorEmail while owner/ADMIN/JUDGE see full values
+    // 3. Public lookup redacts advisor & PII while owner/ADMIN/assigned-JUDGE see full values (F-03, F-08, F-12)
     const pubStatusRes = await app.handle(
       new Request(`http://localhost/api/submissions/status/${subTrackingCode}`)
     );
     expect(pubStatusRes.status).toBe(200);
     const pubStatusJson: any = await pubStatusRes.json();
-    expect(pubStatusJson.data.advisorPhone).toBe("089-XXX-2222");
-    expect(pubStatusJson.data.advisorEmail).toBe("a***@kmutnb.ac.th");
-    expect(pubStatusJson.data.advisor.phone).toBe("089-XXX-2222");
-    expect(pubStatusJson.data.advisor.email).toBe("a***@kmutnb.ac.th");
+    expect(pubStatusJson.data.advisorPhone).toBe("");
+    expect(pubStatusJson.data.advisorEmail).toBe("");
+    expect(pubStatusJson.data.advisor.phone).toBe("");
+    expect(pubStatusJson.data.advisor.email).toBe("");
+
+    // Unassigned JUDGE also gets redacted public view & 403 on PATCH /:id/status (F-03, F-08)
+    const unassignedJudgeStatusRes = await app.handle(
+      new Request(`http://localhost/api/submissions/status/${subTrackingCode}`, {
+        headers: { Authorization: `Bearer ${judgeToken}` },
+      })
+    );
+    expect(unassignedJudgeStatusRes.status).toBe(200);
+    const unassignedJudgeStatusJson: any = await unassignedJudgeStatusRes.json();
+    expect(unassignedJudgeStatusJson.data.advisor.phone).toBe("");
+
+    const unassignedJudgePatchRes = await app.handle(
+      new Request(`http://localhost/api/submissions/${subId}/status`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${judgeToken}`,
+        },
+        body: JSON.stringify({ status: "UNDER_REVIEW" }),
+      })
+    );
+    expect(unassignedJudgePatchRes.status).toBe(403);
+
+    // Assigned JUDGE sees full dossier, can set UNDER_REVIEW, but cannot set AWARDED/FINALIST/awardTier (F-08)
+    const year2570Row = await prisma.competitionYear.findUnique({ where: { year: 2570 } });
+    const engCatRow = await prisma.category.findUnique({ where: { code: "engineering_ai" } });
+    if (year2570Row && engCatRow) {
+      await prisma.judgeCategoryAssignment.create({
+        data: {
+          competitionYearId: year2570Row.id,
+          judgeId: judgeUserId,
+          categoryId: engCatRow.id,
+        },
+      });
+      const assignedJudgeStatusRes = await app.handle(
+        new Request(`http://localhost/api/submissions/status/${subTrackingCode}`, {
+          headers: { Authorization: `Bearer ${judgeToken}` },
+        })
+      );
+      const assignedJudgeStatusJson: any = await assignedJudgeStatusRes.json();
+      expect(assignedJudgeStatusJson.data.advisor.phone).toBe("089-111-2222");
+
+      const judgeFinalistRes = await app.handle(
+        new Request(`http://localhost/api/submissions/${subId}/status`, {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${judgeToken}`,
+          },
+          body: JSON.stringify({ status: "AWARDED", awardTier: "GRAND_WINNER" }),
+        })
+      );
+      expect(judgeFinalistRes.status).toBe(403);
+
+      const judgeReviewRes = await app.handle(
+        new Request(`http://localhost/api/submissions/${subId}/status`, {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${judgeToken}`,
+          },
+          body: JSON.stringify({ status: "UNDER_REVIEW" }),
+        })
+      );
+      expect(judgeReviewRes.status).toBe(200);
+    }
 
     const pubByIdRes = await app.handle(
       new Request(`http://localhost/api/submissions/${subId}`)
     );
     expect(pubByIdRes.status).toBe(200);
     const pubByIdJson: any = await pubByIdRes.json();
-    expect(pubByIdJson.data.advisor.phone).toBe("089-XXX-2222");
-    expect(pubByIdJson.data.advisor.email).toBe("a***@kmutnb.ac.th");
+    expect(pubByIdJson.data.advisor.phone).toBe("");
+    expect(pubByIdJson.data.advisor.email).toBe("");
 
     const adminStatusRes = await app.handle(
       new Request(`http://localhost/api/submissions/status/${subTrackingCode}`, {
@@ -1047,7 +1216,38 @@ describe("Submissions & Tracking Module (/api/submissions)", () => {
     expect(adminStatusJson.data.advisor.phone).toBe("089-111-2222");
     expect(adminStatusJson.data.advisor.email).toBe("advisor-2570@kmutnb.ac.th");
 
-    // 4. Review Focus #1: Switching EXTENDED -> NEW, AWARDED -> NONE, PENDING -> NONE, and unchecking EDUCATION_OTHER clears stale DB fields
+    // 4. Review Focus #1: Switching EXTENDED -> NEW, AWARDED -> NONE, PENDING -> NONE, and unchecking EDUCATION_OTHER clears stale DB fields on draft update
+    const clearSeedRes = await app.handle(
+      new Request("http://localhost/api/submissions", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${syncToken}`,
+        },
+        body: JSON.stringify({
+          year: 2570,
+          titleTh: "ร่างสำหรับทดสอบล้างค่าเงื่อนไข",
+          category: "engineering_ai",
+          educationLevel: "below_higher",
+          teamName: "ClearDraftTeam",
+          developmentStatus: "EXTENDED",
+          developmentNote: "ข้อความเก่าที่ต้องถูกล้าง",
+          priorAwardStatus: "AWARDED",
+          priorAwardDetail: "รางวัลเก่าที่ต้องถูกล้าง",
+          targetUsers: ["EDUCATION_OTHER"],
+          targetUsersOther: "ข้อความอื่นที่ต้องถูกล้าง",
+          ipStatus: "PENDING",
+          ipType: "PATENT",
+          ipApplicationNo: "999999",
+          ipFilingDate: "01/01/2570",
+          isDraft: true,
+        }),
+      })
+    );
+    expect(clearSeedRes.status).toBe(200);
+    const clearDraftId = ((await clearSeedRes.json()) as any).data.id;
+    cleanupSubmissionIds.push(clearDraftId);
+
     const clearUpdateRes = await app.handle(
       new Request("http://localhost/api/submissions", {
         method: "POST",
@@ -1056,12 +1256,12 @@ describe("Submissions & Tracking Module (/api/submissions)", () => {
           Authorization: `Bearer ${syncToken}`,
         },
         body: JSON.stringify({
-          id: subId,
+          id: clearDraftId,
           year: 2570,
-          titleTh: "ผลงาน 2570 ฉบับสมบูรณ์",
+          titleTh: "ผลงาน 2570 ฉบับสมบูรณ์ (ล้างค่าเงื่อนไข)",
           category: "engineering_ai",
           educationLevel: "below_higher",
-          teamName: "SyncTeam2570",
+          teamName: "ClearDraftTeam",
           advisorName: "อ.ที่ปรึกษา ตัวอย่าง",
           advisorAffiliation: "สาขาอิเล็กทรอนิกส์",
           advisorPhone: "089-111-2222",

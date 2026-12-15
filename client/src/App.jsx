@@ -37,7 +37,7 @@ import {
   matchesMultiDomainFilter,
   matchesMultiValueFilter,
 } from './components/editorialSelectUtils';
-import { resolveServerUploadUrl } from './components/artifactUploadUtils';
+import { resolveServerUploadUrl, sanitizeSafeUrl } from './components/artifactUploadUtils';
 import {
   DOMAIN_CATALOG,
   DEFAULT_SHARED_CRITERIA,
@@ -82,11 +82,41 @@ import {
 } from './components/submissionDossierUtils';
 
 
-const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:3001/api';
+const API_BASE =
+  import.meta.env.VITE_API_BASE ||
+  (import.meta.env.PROD ? '/api' : 'http://localhost:3001/api');
 
 // Helper for public asset paths and server-uploaded artifact paths
 const getAssetUrl = (path) =>
-  resolveServerUploadUrl(path, API_BASE, import.meta.env.BASE_URL || '/');
+  sanitizeSafeUrl(
+    resolveServerUploadUrl(path, API_BASE, import.meta.env.BASE_URL || '/'),
+    { allowBlob: true }
+  );
+
+const stripIdCardsForStorage = (record) => {
+  if (!record || typeof record !== 'object') return record;
+  const stripPerson = (person) => {
+    if (!person || typeof person !== 'object') return person;
+    const { idCard: _omit, ...rest } = person;
+    return rest;
+  };
+  const next = { ...record };
+  if (Array.isArray(next.members)) {
+    next.members = next.members.map(stripPerson);
+  }
+  if (Array.isArray(next.memberDetails)) {
+    next.memberDetails = next.memberDetails.map(stripPerson);
+  }
+  if (next.primaryCoordinator && typeof next.primaryCoordinator === 'object') {
+    next.primaryCoordinator = stripPerson(next.primaryCoordinator);
+  }
+  if (next.secondaryCoordinator && typeof next.secondaryCoordinator === 'object') {
+    next.secondaryCoordinator = stripPerson(next.secondaryCoordinator);
+  }
+  if ('primaryCoordIdCard' in next) delete next.primaryCoordIdCard;
+  if ('secondaryCoordIdCard' in next) delete next.secondaryCoordIdCard;
+  return next;
+};
 
 // Official Brand Logos (Direct Official Image Assets)
 const FacebookLogo = ({ size = 24, className = "" }) => (
@@ -418,46 +448,109 @@ const getWinnerVideoInfo = (w) => {
   const rawUrl = (WINNER_VIDEOS[w.id] || WINNER_VIDEOS[w.trackingCode] || w.videoUrl || '').trim();
   const duration = WINNER_VIDEO_DURATIONS[w.id] || WINNER_VIDEO_DURATIONS[w.trackingCode] || w.videoDuration || '02:45';
 
-  if (
-    rawUrl &&
-    (rawUrl.startsWith('/') ||
-      rawUrl.startsWith('blob:') ||
-      /\.(mp4|webm|ogg|mov)(\?.*)?$/i.test(rawUrl))
-  ) {
+  if (!rawUrl) {
+    return { type: 'preview', src: null, rawUrl: '', duration };
+  }
+
+  // Safe relative static/server video path
+  if (rawUrl.startsWith('/')) {
+    const safeRel = sanitizeSafeUrl(rawUrl);
+    if (!safeRel) return { type: 'preview', src: null, rawUrl: '', duration };
+    if (safeRel.startsWith('/api/uploads/') || /\.(mp4|webm|ogg|mov)(\?.*)?$/i.test(safeRel)) {
+      return {
+        type: 'file',
+        src: getAssetUrl(safeRel),
+        rawUrl: safeRel,
+        duration
+      };
+    }
+    return { type: 'preview', src: null, rawUrl: safeRel, duration };
+  }
+
+  // Safe blob: URL for local video previews
+  if (rawUrl.toLowerCase().startsWith('blob:')) {
+    const safeBlob = sanitizeSafeUrl(rawUrl, { allowBlob: true });
+    return safeBlob
+      ? { type: 'file', src: safeBlob, rawUrl: safeBlob, duration }
+      : { type: 'preview', src: null, rawUrl: '', duration };
+  }
+
+  try {
+    const parsed = new URL(rawUrl);
+    const host = parsed.hostname.toLowerCase();
+    const isLocalHttp =
+      parsed.protocol === 'http:' && (host === 'localhost' || host === '127.0.0.1');
+
+    if (parsed.protocol !== 'https:' && !isLocalHttp) {
+      return { type: 'preview', src: null, rawUrl: '', duration };
+    }
+
+    if (parsed.protocol === 'https:') {
+      if (
+        host === 'youtube.com' ||
+        host === 'www.youtube.com' ||
+        host === 'm.youtube.com' ||
+        host === 'youtu.be'
+      ) {
+        let videoId = '';
+        if (host === 'youtu.be') {
+          const m = parsed.pathname.slice(1).match(/^([A-Za-z0-9_-]{6,})/);
+          if (m) videoId = m[1];
+        } else {
+          const qId = parsed.searchParams.get('v');
+          if (qId && /^[A-Za-z0-9_-]{6,}$/.test(qId)) {
+            videoId = qId;
+          } else {
+            const pMatch = parsed.pathname.match(/^\/(?:embed|shorts)\/([A-Za-z0-9_-]{6,})/);
+            if (pMatch) videoId = pMatch[1];
+          }
+        }
+        if (videoId) {
+          return {
+            type: 'embed',
+            src: `https://www.youtube.com/embed/${videoId}?autoplay=1&rel=0`,
+            rawUrl: parsed.href,
+            duration
+          };
+        }
+      }
+
+      if (host === 'drive.google.com') {
+        const driveMatch = parsed.pathname.match(/^\/file\/d\/([A-Za-z0-9_-]+)/);
+        if (driveMatch && driveMatch[1]) {
+          return {
+            type: 'embed',
+            src: `https://drive.google.com/file/d/${driveMatch[1]}/preview`,
+            rawUrl: parsed.href,
+            duration
+          };
+        }
+      }
+    }
+
+    if (/\.(mp4|webm|ogg|mov)$/i.test(parsed.pathname)) {
+      return {
+        type: 'file',
+        src: parsed.href,
+        rawUrl: parsed.href,
+        duration
+      };
+    }
+
     return {
-      type: 'file',
-      src: getAssetUrl(rawUrl),
-      rawUrl,
+      type: 'preview',
+      src: null,
+      rawUrl: parsed.protocol === 'https:' ? parsed.href : '',
+      duration
+    };
+  } catch {
+    return {
+      type: 'preview',
+      src: null,
+      rawUrl: '',
       duration
     };
   }
-
-  const ytMatch = rawUrl.match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{6,})/);
-  if (ytMatch && ytMatch[1]) {
-    return {
-      type: 'embed',
-      src: `https://www.youtube.com/embed/${ytMatch[1]}?autoplay=1&rel=0`,
-      rawUrl,
-      duration
-    };
-  }
-
-  const driveMatch = rawUrl.match(/drive\.google\.com\/file\/d\/([^/]+)/);
-  if (driveMatch && driveMatch[1]) {
-    return {
-      type: 'embed',
-      src: `https://drive.google.com/file/d/${driveMatch[1]}/preview`,
-      rawUrl,
-      duration
-    };
-  }
-
-  return {
-    type: 'preview',
-    src: null,
-    rawUrl,
-    duration
-  };
 };
 
 // Official Seed / Fallback Data for Hall of Fame Winners (single source of truth in submissionDossierUtils)
@@ -614,7 +707,20 @@ export default function App() {
   // App Data States
   const [winners, setWinners] = useState([]);
   const [announcementsList, setAnnouncementsList] = useState(ANNOUNCEMENTS);
-  const [authToken, setAuthToken] = useState(() => localStorage.getItem('innoaward_token') || '');
+  const [authToken, setAuthToken] = useState('');
+
+  const buildApiFetchOptions = (options = {}, tokenOverride = authToken) => {
+    const activeToken = tokenOverride ?? authToken;
+    return {
+      credentials: 'include',
+      ...options,
+      headers: {
+        'X-Requested-With': 'XMLHttpRequest',
+        ...(activeToken ? { Authorization: `Bearer ${activeToken}` } : {}),
+        ...(options.headers || {}),
+      },
+    };
+  };
 
   // Hall of Fame Filters
   const [selectedYear, setSelectedYear] = useState('all');
@@ -636,8 +742,16 @@ export default function App() {
 
   // User & Forms
   const [user, setUser] = useState(() => {
-    const saved = localStorage.getItem('innoaward_user');
-    return saved ? JSON.parse(saved) : null;
+    try {
+      const saved = localStorage.getItem('innoaward_user');
+      const parsed = saved ? JSON.parse(saved) : null;
+      return parsed && typeof parsed === 'object' ? parsed : null;
+    } catch {
+      try {
+        localStorage.removeItem('innoaward_user');
+      } catch {}
+      return null;
+    }
   });
   const [trackingSearch, setTrackingSearch] = useState('');
   const [statusResult, setStatusResult] = useState(null);
@@ -804,7 +918,7 @@ export default function App() {
 
   const fetchConfigForYear = (yearParam = null, options = {}) => {
     const query = yearParam ? `?year=${encodeURIComponent(yearParam)}` : '';
-    fetch(`${API_BASE}/config${query}`)
+    fetch(`${API_BASE}/config${query}`, buildApiFetchOptions({}, ''))
       .then(res => res.json())
       .then(data => {
         const yearsList = data?.years || data?.availableYears;
@@ -951,14 +1065,12 @@ export default function App() {
   const fetchJudgingWorkspace = (yearOverride = selectedJudgeYear, tokenOverride = authToken, roleOverride = user?.role) => {
     const activeToken = tokenOverride || authToken;
     const activeRole = roleOverride || user?.role;
-    if (!activeToken) return;
+    if (!activeToken && !activeRole) return;
     const targetYear = Number(yearOverride || selectedJudgeYear || 2570);
     setJudgingLoading(true);
     setJudgingError('');
 
-    fetch(`${API_BASE}/judging/submissions?year=${targetYear}`, {
-      headers: { Authorization: `Bearer ${activeToken}` }
-    })
+    fetch(`${API_BASE}/judging/submissions?year=${targetYear}`, buildApiFetchOptions({}, activeToken))
       .then(res => res.json())
       .then(data => {
         if (data.success) {
@@ -980,9 +1092,7 @@ export default function App() {
       .finally(() => setJudgingLoading(false));
 
     if (activeRole === 'ADMIN') {
-      fetch(`${API_BASE}/judging/judges?year=${targetYear}`, {
-        headers: { Authorization: `Bearer ${activeToken}` }
-      })
+      fetch(`${API_BASE}/judging/judges?year=${targetYear}`, buildApiFetchOptions({}, activeToken))
         .then(res => res.json())
         .then(data => {
           if (data.success && Array.isArray(data.data)) {
@@ -1121,18 +1231,17 @@ export default function App() {
     setEvalSaving(true);
     setJudgingError('');
     setJudgingNotice('');
-    fetch(`${API_BASE}/judging/submissions/${currentSubId}/evaluate`, {
+    fetch(`${API_BASE}/judging/submissions/${currentSubId}/evaluate`, buildApiFetchOptions({
       method: 'POST',
       headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${authToken}`
+        'Content-Type': 'application/json'
       },
       body: JSON.stringify({
         round: evalRound,
         scores: scoresPayload,
         comment: evalComment
       })
-    })
+    }))
       .then(res => res.json())
       .then(data => {
         if (data.success) {
@@ -1173,14 +1282,13 @@ export default function App() {
   const handleAdminStatusAdvance = (submissionId, payload, successLabel) => {
     setJudgingError('');
     setJudgingNotice('');
-    fetch(`${API_BASE}/submissions/${submissionId}/status`, {
+    fetch(`${API_BASE}/submissions/${submissionId}/status`, buildApiFetchOptions({
       method: 'PATCH',
       headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${authToken}`
+        'Content-Type': 'application/json'
       },
       body: JSON.stringify(payload)
-    })
+    }))
       .then(res => res.json())
       .then(data => {
         if (data.success) {
@@ -1199,17 +1307,16 @@ export default function App() {
     setJudgingError('');
     setJudgingNotice('');
     setReassignSaving(true);
-    fetch(`${API_BASE}/submissions/${submissionId}/category`, {
+    fetch(`${API_BASE}/submissions/${submissionId}/category`, buildApiFetchOptions({
       method: 'PATCH',
       headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${authToken}`
+        'Content-Type': 'application/json'
       },
       body: JSON.stringify({
         category: targetCategory,
         ...(forceClearEvaluations ? { forceClearEvaluations: true } : {})
       })
-    })
+    }))
       .then(async (res) => {
         const data = await res.json().catch(() => ({}));
         return { status: res.status, data };
@@ -1251,11 +1358,10 @@ export default function App() {
     e.preventDefault();
     setJudgingError('');
     setJudgingNotice('');
-    fetch(`${API_BASE}/judging/judges`, {
+    fetch(`${API_BASE}/judging/judges`, buildApiFetchOptions({
       method: 'POST',
       headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${authToken}`
+        'Content-Type': 'application/json'
       },
       body: JSON.stringify({
         email: newJudgeForm.email,
@@ -1265,7 +1371,7 @@ export default function App() {
         categories: newJudgeForm.categoryCodes,
         year: selectedJudgeYear
       })
-    })
+    }))
       .then(res => res.json())
       .then(data => {
         if (data.success) {
@@ -1286,17 +1392,16 @@ export default function App() {
       ? currentCodes.filter(c => c !== categoryCode)
       : [...currentCodes, categoryCode];
 
-    fetch(`${API_BASE}/judging/judges/${judge.id}/categories`, {
+    fetch(`${API_BASE}/judging/judges/${judge.id}/categories`, buildApiFetchOptions({
       method: 'PUT',
       headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${authToken}`
+        'Content-Type': 'application/json'
       },
       body: JSON.stringify({
         year: selectedJudgeYear,
         categories: nextCodes
       })
-    })
+    }))
       .then(res => res.json())
       .then(data => {
         if (data.success) {
@@ -1317,17 +1422,16 @@ export default function App() {
     try {
       const res = await fetch(
         `${API_BASE}/config/categories/${encodeURIComponent(categoryCode)}/criteria-tree`,
-        {
+        buildApiFetchOptions({
           method: 'PUT',
           headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${authToken}`
+            'Content-Type': 'application/json'
           },
           body: JSON.stringify({
             year: selectedJudgeYear,
             criteriaTree
           })
-        }
+        })
       );
       const data = await res.json();
       if (data.success) {
@@ -1361,14 +1465,13 @@ export default function App() {
     try {
       const res = await fetch(
         `${API_BASE}/config/categories/${encodeURIComponent(categoryCode)}/criteria-tree/reset`,
-        {
+        buildApiFetchOptions({
           method: 'POST',
           headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${authToken}`
+            'Content-Type': 'application/json'
           },
           body: JSON.stringify({ year: selectedJudgeYear })
-        }
+        })
       );
       const data = await res.json();
       if (data.success) {
@@ -1406,17 +1509,16 @@ export default function App() {
     }
     setJudgingError('');
     setJudgingNotice('');
-    fetch(`${API_BASE}/config/rubric`, {
+    fetch(`${API_BASE}/config/rubric`, buildApiFetchOptions({
       method: 'PATCH',
       headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${authToken}`
+        'Content-Type': 'application/json'
       },
       body: JSON.stringify({
         year: selectedJudgeYear,
         criteria: rubricCriteria
       })
-    })
+    }))
       .then(res => res.json())
       .then(data => {
         if (data.success) {
@@ -1455,17 +1557,16 @@ export default function App() {
     setJudgingError('');
     setJudgingNotice('');
     setRoyalTrophySaving(true);
-    fetch(`${API_BASE}/config/royal-trophy`, {
+    fetch(`${API_BASE}/config/royal-trophy`, buildApiFetchOptions({
       method: 'PATCH',
       headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${authToken}`
+        'Content-Type': 'application/json'
       },
       body: JSON.stringify({
         year: selectedJudgeYear,
         royalTrophyPublished: Boolean(royalTrophyToggleDraft)
       })
-    })
+    }))
       .then(res => res.json())
       .then(data => {
         if (data.success) {
@@ -1480,7 +1581,7 @@ export default function App() {
               : `ซ่อนชื่อถ้วยพระราชทานฯ ประจำปี ${selectedJudgeYear} ชั่วคราวแล้ว (แสดงเป็น "${HONORARY_TROPHY_LABEL}")`
           );
           fetchConfigForYear(selectedJudgeYear);
-          fetch(`${API_BASE}/announcements`)
+          fetch(`${API_BASE}/announcements`, buildApiFetchOptions({}, ''))
             .then(r => r.json())
             .then(annData => {
               if (Array.isArray(annData?.data) && annData.data.length > 0) {
@@ -1519,11 +1620,10 @@ export default function App() {
       return;
     }
 
-    fetch(`${API_BASE}/config/shared-criteria`, {
+    fetch(`${API_BASE}/config/shared-criteria`, buildApiFetchOptions({
       method: 'PATCH',
       headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${authToken}`
+        'Content-Type': 'application/json'
       },
       body: JSON.stringify({
         year: selectedJudgeYear,
@@ -1534,7 +1634,7 @@ export default function App() {
           admissionRules: cleanedRules
         }
       })
-    })
+    }))
       .then(res => res.json())
       .then(data => {
         if (data.success) {
@@ -1568,11 +1668,10 @@ export default function App() {
       }))
       .filter(c => c.title && c.detail);
 
-    fetch(`${API_BASE}/config/categories`, {
+    fetch(`${API_BASE}/config/categories`, buildApiFetchOptions({
       method: 'POST',
       headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${authToken}`
+        'Content-Type': 'application/json'
       },
       body: JSON.stringify({
         code: newCategoryForm.code,
@@ -1588,7 +1687,7 @@ export default function App() {
         year: selectedJudgeYear,
         isActive: newCategoryForm.isActive !== false
       })
-    })
+    }))
       .then(res => res.json())
       .then(data => {
         if (data.success) {
@@ -1618,11 +1717,10 @@ export default function App() {
       Number.isFinite(Number(newLevelForm.totalPrizeAmount))
         ? Math.max(0, Number(newLevelForm.totalPrizeAmount))
         : 75000;
-    fetch(`${API_BASE}/config/levels`, {
+    fetch(`${API_BASE}/config/levels`, buildApiFetchOptions({
       method: 'POST',
       headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${authToken}`
+        'Content-Type': 'application/json'
       },
       body: JSON.stringify({
         year: selectedJudgeYear,
@@ -1636,7 +1734,7 @@ export default function App() {
         requiresPrototype: Boolean(newLevelForm.requiresPrototype),
         isActive: true
       })
-    })
+    }))
       .then(res => res.json())
       .then(data => {
         if (data.success) {
@@ -1664,17 +1762,16 @@ export default function App() {
     e.preventDefault();
     setJudgingError('');
     setJudgingNotice('');
-    fetch(`${API_BASE}/config/deadline`, {
+    fetch(`${API_BASE}/config/deadline`, buildApiFetchOptions({
       method: 'PATCH',
       headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${authToken}`
+        'Content-Type': 'application/json'
       },
       body: JSON.stringify({
         year: selectedJudgeYear,
         submissionDeadline: deadlineEditValue
       })
-    })
+    }))
       .then(res => res.json())
       .then(data => {
         if (data.success) {
@@ -1695,23 +1792,22 @@ export default function App() {
   const executePublishRoundResults = () => {
     setJudgingError('');
     setJudgingNotice('');
-    fetch(`${API_BASE}/judging/publish-results`, {
+    fetch(`${API_BASE}/judging/publish-results`, buildApiFetchOptions({
       method: 'POST',
       headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${authToken}`
+        'Content-Type': 'application/json'
       },
       body: JSON.stringify({
         year: selectedJudgeYear,
         stage: publishRoundForm.round,
         title: publishRoundForm.title || undefined
       })
-    })
+    }))
       .then(res => res.json())
       .then(data => {
         if (data.success) {
           setJudgingNotice(`เผยแพร่ประกาศผล${ROUND_LABELS_TH[publishRoundForm.round] || publishRoundForm.round} ประจำปี ${selectedJudgeYear} ขึ้นหน้าเว็บไซต์เรียบร้อยแล้ว`);
-          fetch(`${API_BASE}/announcements`)
+          fetch(`${API_BASE}/announcements`, buildApiFetchOptions({}, ''))
             .then(r => r.json())
             .then(annData => {
               if (Array.isArray(annData?.data) && annData.data.length > 0) {
@@ -1745,11 +1841,10 @@ export default function App() {
   const executeCreateNextYear = () => {
     setJudgingError('');
     setJudgingNotice('');
-    fetch(`${API_BASE}/config/years`, {
+    fetch(`${API_BASE}/config/years`, buildApiFetchOptions({
       method: 'POST',
       headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${authToken}`
+        'Content-Type': 'application/json'
       },
       body: JSON.stringify({
         year: Number(newYearForm.year),
@@ -1758,7 +1853,7 @@ export default function App() {
         setAsCurrent: true,
         isActive: true
       })
-    })
+    }))
       .then(res => res.json())
       .then(data => {
         if (data.success) {
@@ -1825,14 +1920,12 @@ export default function App() {
   const fetchMySubmissions = (tokenOverride = authToken, userOverride = user) => {
     const activeToken = tokenOverride || authToken;
     const activeUser = userOverride || user;
-    if (!activeToken) {
+    if (!activeToken && !activeUser) {
       setMySubmissions([]);
       return;
     }
     setMySubmissionsLoading(true);
-    fetch(`${API_BASE}/submissions/my`, {
-      headers: { Authorization: `Bearer ${activeToken}` }
-    })
+    fetch(`${API_BASE}/submissions/my`, buildApiFetchOptions({}, activeToken))
       .then(res => res.json())
       .then(data => {
         if (data.success && Array.isArray(data.data)) {
@@ -1881,10 +1974,10 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (authToken) {
-      fetchMySubmissionsRef.current(authToken);
+    if (authToken || user?.id) {
+      fetchMySubmissionsRef.current(authToken, user);
     }
-  }, [authToken]);
+  }, [authToken, user]);
 
   // Navigate Helper
   const navigateTo = (view, subSection = null) => {
@@ -1922,7 +2015,7 @@ export default function App() {
 
   const saveLocalDraftBackup = (formObj = subForm) => {
     try {
-      localStorage.setItem('kmutnb_draft_submission', JSON.stringify(formObj));
+      localStorage.setItem('kmutnb_draft_submission', JSON.stringify(stripIdCardsForStorage(formObj)));
       return true;
     } catch {
       return false;
@@ -2028,12 +2121,42 @@ export default function App() {
 
     fetchConfigForYearRef.current();
 
-    fetch(`${API_BASE}/winners`)
+    try {
+      localStorage.removeItem('innoaward_token');
+    } catch {}
+
+    const mountFetchOptions = {
+      credentials: 'include',
+      headers: { 'X-Requested-With': 'XMLHttpRequest' }
+    };
+
+    fetch(`${API_BASE}/auth/me`, mountFetchOptions)
+      .then(async (res) => {
+        if (res.status === 401 || res.status === 403) {
+          setUser(null);
+          setAuthToken('');
+          setMySubmissions([]);
+          try {
+            localStorage.removeItem('innoaward_user');
+          } catch {}
+          return;
+        }
+        const data = await res.json().catch(() => null);
+        if (res.ok && data?.success && data?.user) {
+          setUser(data.user);
+          try {
+            localStorage.setItem('innoaward_user', JSON.stringify(data.user));
+          } catch {}
+        }
+      })
+      .catch(() => {});
+
+    fetch(`${API_BASE}/winners`, mountFetchOptions)
       .then(res => res.json())
       .then(data => setWinners(data.data || []))
       .catch(err => console.warn('Using local fallback for winners:', err));
 
-    fetch(`${API_BASE}/announcements`)
+    fetch(`${API_BASE}/announcements`, mountFetchOptions)
       .then(res => res.json())
       .then(data => {
         if (data.data && data.data.length > 0) {
@@ -2226,6 +2349,15 @@ export default function App() {
   const executeLogout = () => {
     const resetYear = activeCompetitionYear || 2570;
     const emptyForm = createInitialSubmissionForm();
+    const tokenToRevoke = authToken;
+    fetch(`${API_BASE}/auth/logout`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'X-Requested-With': 'XMLHttpRequest',
+        ...(tokenToRevoke ? { Authorization: `Bearer ${tokenToRevoke}` } : {})
+      }
+    }).catch(() => {});
     setUser(null);
     setAuthToken('');
     setMySubmissions([]);
@@ -2238,6 +2370,9 @@ export default function App() {
     setDraftNotice('');
     setReturnToStatusCode('');
     setPortalTab('login');
+    setRegForm(prev => ({ ...prev, password: '' }));
+    setShowRegPassword(false);
+    setShowLoginPassword(false);
     setShowJudgingModal(false);
     setJudgingTab('queue');
     setActiveEvalSubmission(null);
@@ -2253,6 +2388,7 @@ export default function App() {
       localStorage.removeItem('innoaward_token');
       localStorage.removeItem('innoaward_user');
       localStorage.removeItem('kmutnb_draft_submission');
+      localStorage.removeItem('kmutnb_submissions_history');
     } catch {}
   };
 
@@ -2265,7 +2401,7 @@ export default function App() {
   };
 
   const handleDeleteDraft = (proj) => {
-    if (!proj?.id || !authToken) return;
+    if (!proj?.id || (!authToken && !user)) return;
     setConfirmModal({
       title: 'ยืนยันการลบฉบับร่าง',
       message: `ต้องการลบฉบับร่างผลงาน "${proj.titleTh || proj.trackingCode}" (${proj.trackingCode}) ออกจากบัญชีหรือไม่? การลบนี้ไม่สามารถกู้คืนได้`,
@@ -2277,10 +2413,9 @@ export default function App() {
         setSubmissionLoading(true);
         setSubError('');
         setDraftNotice('');
-        fetch(`${API_BASE}/submissions/${encodeURIComponent(proj.id)}`, {
-          method: 'DELETE',
-          headers: { Authorization: `Bearer ${authToken}` }
-        })
+        fetch(`${API_BASE}/submissions/${encodeURIComponent(proj.id)}`, buildApiFetchOptions({
+          method: 'DELETE'
+        }))
           .then(async (res) => {
             const data = await res.json().catch(() => ({}));
             if (res.ok && data.success) {
@@ -2314,23 +2449,26 @@ export default function App() {
     if (authLoading) return;
     setAuthError('');
     setAuthLoading(true);
-    fetch(`${API_BASE}/auth/register`, {
+    fetch(`${API_BASE}/auth/register`, buildApiFetchOptions({
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(regForm)
-    })
+    }, ''))
       .then(res => res.json())
       .then(data => {
         if (data.success) {
           setUser(data.user);
-          if (data.token) {
-            setAuthToken(data.token);
-            localStorage.setItem('innoaward_token', data.token);
+          setAuthToken(data.token || '');
+          setRegForm(prev => ({ ...prev, password: '' }));
+          setShowRegPassword(false);
+          setShowLoginPassword(false);
+          try {
+            localStorage.removeItem('innoaward_token');
             localStorage.setItem('innoaward_user', JSON.stringify(data.user));
-            fetchMySubmissions(data.token, data.user);
-            if (data.user?.role === 'ADMIN' || data.user?.role === 'JUDGE') {
-              fetchJudgingWorkspace(selectedJudgeYear, data.token, data.user?.role);
-            }
+          } catch {}
+          fetchMySubmissions(data.token || '', data.user);
+          if (data.user?.role === 'ADMIN' || data.user?.role === 'JUDGE') {
+            fetchJudgingWorkspace(selectedJudgeYear, data.token || '', data.user?.role);
           }
           if (data.user?.role === 'ADMIN' || data.user?.role === 'JUDGE') {
             setShowPortalModal(false);
@@ -2366,23 +2504,26 @@ export default function App() {
     }
     setAuthError('');
     setAuthLoading(true);
-    fetch(`${API_BASE}/auth/login`, {
+    fetch(`${API_BASE}/auth/login`, buildApiFetchOptions({
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email: regForm.email, password: regForm.password })
-    })
+    }, ''))
       .then(res => res.json())
       .then(data => {
         if (data.success) {
           setUser(data.user);
-          if (data.token) {
-            setAuthToken(data.token);
-            localStorage.setItem('innoaward_token', data.token);
+          setAuthToken(data.token || '');
+          setRegForm(prev => ({ ...prev, password: '' }));
+          setShowRegPassword(false);
+          setShowLoginPassword(false);
+          try {
+            localStorage.removeItem('innoaward_token');
             localStorage.setItem('innoaward_user', JSON.stringify(data.user));
-            fetchMySubmissions(data.token, data.user);
-            if (data.user?.role === 'ADMIN' || data.user?.role === 'JUDGE') {
-              fetchJudgingWorkspace(selectedJudgeYear, data.token, data.user?.role);
-            }
+          } catch {}
+          fetchMySubmissions(data.token || '', data.user);
+          if (data.user?.role === 'ADMIN' || data.user?.role === 'JUDGE') {
+            fetchJudgingWorkspace(selectedJudgeYear, data.token || '', data.user?.role);
           }
           if (returnToStatusCode) {
             const targetCode = returnToStatusCode;
@@ -2494,19 +2635,18 @@ export default function App() {
       }
       saveLocalDraftBackup(subForm);
 
-      if (authToken) {
+      if (authToken || user) {
         setSubmissionLoading(true);
         setSubError('');
         setInvalidFieldId('');
         const draftPayload = buildSubmissionApiPayload(subForm, true, user?.id || 'guest-user');
-        fetch(`${API_BASE}/submissions`, {
+        fetch(`${API_BASE}/submissions`, buildApiFetchOptions({
           method: 'POST',
           headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${authToken}`
+            'Content-Type': 'application/json'
           },
           body: JSON.stringify(draftPayload)
-        })
+        }))
           .then(res => res.json())
           .then(data => {
             if (data.success && data.data) {
@@ -2546,6 +2686,13 @@ export default function App() {
       }
     }
 
+    if (!user && !authToken) {
+      saveLocalDraftBackup(subForm);
+      setAuthError('กรุณาเข้าสู่ระบบหรือลงทะเบียนบัญชีผู้สมัครก่อนส่งผลงานเข้าประกวด (ข้อมูลแบบร่างถูกสำรองไว้ในเครื่องแล้ว)');
+      setPortalTab('login');
+      return;
+    }
+
     setSubError('');
     setInvalidFieldId('');
     setDraftNotice('');
@@ -2572,12 +2719,15 @@ export default function App() {
 
       try {
         const history = JSON.parse(localStorage.getItem('kmutnb_submissions_history') || '[]');
-        const filtered = history.filter(item => item.trackingCode !== code);
-        localStorage.setItem('kmutnb_submissions_history', JSON.stringify([submissionRecord, ...filtered]));
+        const safeRecord = stripIdCardsForStorage(submissionRecord);
+        const filtered = Array.isArray(history)
+          ? history.filter(item => item?.trackingCode !== code).map(stripIdCardsForStorage)
+          : [];
+        localStorage.setItem('kmutnb_submissions_history', JSON.stringify([safeRecord, ...filtered]));
         localStorage.removeItem('kmutnb_draft_submission');
       } catch {}
 
-      if (authToken) {
+      if (authToken || user) {
         fetchMySubmissions(authToken);
       }
       const emptyNext = createInitialSubmissionForm();
@@ -2590,14 +2740,13 @@ export default function App() {
       }
     };
 
-    fetch(`${API_BASE}/submissions`, {
+    fetch(`${API_BASE}/submissions`, buildApiFetchOptions({
       method: 'POST',
-      headers: { 
-        'Content-Type': 'application/json',
-        ...(authToken ? { 'Authorization': `Bearer ${authToken}` } : {})
+      headers: {
+        'Content-Type': 'application/json'
       },
       body: JSON.stringify(apiPayload)
-    })
+    }))
       .then(res => res.json())
       .then(data => {
         if (data.success && data.data?.trackingCode) {
@@ -2660,9 +2809,7 @@ export default function App() {
       }
     };
 
-    fetch(`${API_BASE}/submissions/status/${encodeURIComponent(query)}`, {
-      headers: activeToken ? { 'Authorization': `Bearer ${activeToken}` } : {}
-    })
+    fetch(`${API_BASE}/submissions/status/${encodeURIComponent(query)}`, buildApiFetchOptions({}, activeToken))
       .then(res => res.json())
       .then(data => {
         setStatusLoading(false);
@@ -2691,17 +2838,16 @@ export default function App() {
     setLateArtifactError('');
 
     const code = statusResult.trackingCode;
-    fetch(`${API_BASE}/submissions/tracking/${encodeURIComponent(code)}/artifacts`, {
+    fetch(`${API_BASE}/submissions/tracking/${encodeURIComponent(code)}/artifacts`, buildApiFetchOptions({
       method: 'PATCH',
       headers: {
-        'Content-Type': 'application/json',
-        ...(authToken ? { 'Authorization': `Bearer ${authToken}` } : {})
+        'Content-Type': 'application/json'
       },
       body: JSON.stringify({
         posterUrl: lateArtifactsForm.posterUrl.trim(),
         presentationUrl: lateArtifactsForm.presentationUrl.trim()
       })
-    })
+    }))
       .then(async (res) => {
         const data = await res.json().catch(() => ({}));
         if (res.ok && data.success && data.data) {
@@ -2709,12 +2855,16 @@ export default function App() {
           setStatusResult(updatedDossier);
           try {
             const history = JSON.parse(localStorage.getItem('kmutnb_submissions_history') || '[]');
-            const nextHistory = history.map(item =>
-              item.trackingCode.toUpperCase() === code.toUpperCase() ? updatedDossier : item
-            );
+            const nextHistory = Array.isArray(history)
+              ? history.map(item =>
+                  stripIdCardsForStorage(
+                    item?.trackingCode?.toUpperCase() === code.toUpperCase() ? updatedDossier : item
+                  )
+                )
+              : [];
             localStorage.setItem('kmutnb_submissions_history', JSON.stringify(nextHistory));
           } catch {}
-          if (authToken) {
+          if (authToken || user) {
             fetchMySubmissions(authToken);
           }
           setLateArtifactNotice('บันทึกไฟล์ Poster และ Presentation เพิ่มเติมเรียบร้อยแล้ว');
@@ -4963,7 +5113,7 @@ export default function App() {
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
                 {filteredAnnouncements.map(ann => {
-                  const resolvedAnnPdf = ann.pdfUrl && ann.pdfUrl !== '#' ? ann.pdfUrl : '';
+                  const resolvedAnnPdf = ann.pdfUrl && ann.pdfUrl !== '#' ? getAssetUrl(ann.pdfUrl) : '';
                   return (
                     <article key={ann.id} className="announcement-card">
                       <div className="announcement-card-header">
@@ -4973,7 +5123,7 @@ export default function App() {
                         </div>
                         {resolvedAnnPdf && (
                           <a
-                            href={getAssetUrl(resolvedAnnPdf)}
+                            href={resolvedAnnPdf}
                             download
                             aria-label={`ดาวน์โหลดประกาศ PDF: ${ann.title}`}
                             className="btn-outline-editorial"
@@ -7446,12 +7596,14 @@ export default function App() {
                       { label: 'ไฟล์โปสเตอร์นำเสนอผลงาน (รอบที่ 2)', url: statusResult.artifacts?.posterUrl },
                       { label: 'รูปภาพผลงาน / ชิ้นงานต้นแบบ', url: statusResult.artifacts?.imageUrl },
                       { label: 'ไฟล์สไลด์นำเสนอ (Presentation)', url: statusResult.artifacts?.presentationUrl }
-                    ].map((art, idx) => (
+                    ].map((art, idx) => {
+                      const safeArtifactUrl = art.url ? getAssetUrl(art.url) : '';
+                      return (
                       <div key={idx} className="dossier-artifact-item">
                         <span>{idx + 1}. {art.label}</span>
-                        {art.url ? (
+                        {safeArtifactUrl ? (
                           <a
-                            href={getAssetUrl(art.url)}
+                            href={safeArtifactUrl}
                             target="_blank"
                             rel="noreferrer"
                             className="dossier-artifact-link"
@@ -7463,7 +7615,8 @@ export default function App() {
                           <span style={{ color: 'var(--ink-muted)', fontSize: '0.78rem' }}>ยังไม่ได้แนบ (แนบเพิ่มเติมภายหลังได้)</span>
                         )}
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
 
@@ -7710,9 +7863,9 @@ export default function App() {
                       <span>{isRegistrationExpired ? 'ปิดรับสมัครแล้ว' : (user ? 'เข้าสู่หน้ายื่นผลงาน' : 'สมัครส่งผลงานฟรี')}</span>
                       <EditorialArrowUpRight className="w-4 h-4" />
                     </button>
-                    {modalVideoInfo.type === 'file' && (
+                    {modalVideoInfo.type === 'file' && sanitizeSafeUrl(modalVideoInfo.src, { allowBlob: true }) && (
                       <a
-                        href={modalVideoInfo.src}
+                        href={sanitizeSafeUrl(modalVideoInfo.src, { allowBlob: true })}
                         target="_blank"
                         rel="noreferrer"
                         className="btn-outline-editorial"
@@ -7752,9 +7905,9 @@ export default function App() {
                   </>
                 ) : (
                   <>
-                    {modalVideoInfo.type === 'file' ? (
+                    {modalVideoInfo.type === 'file' && sanitizeSafeUrl(modalVideoInfo.src, { allowBlob: true }) ? (
                       <a
-                        href={modalVideoInfo.src}
+                        href={sanitizeSafeUrl(modalVideoInfo.src, { allowBlob: true })}
                         target="_blank"
                         rel="noreferrer"
                         className="btn-solid-primary"
@@ -7763,9 +7916,9 @@ export default function App() {
                         <ExternalLink className="w-4 h-4" />
                         <span>เปิดไฟล์วิดีโอในแท็บใหม่</span>
                       </a>
-                    ) : modalVideoInfo.rawUrl && modalVideoInfo.rawUrl !== 'https://youtube.com' ? (
+                    ) : sanitizeSafeUrl(modalVideoInfo.rawUrl) && sanitizeSafeUrl(modalVideoInfo.rawUrl) !== 'https://youtube.com' ? (
                       <a
-                        href={modalVideoInfo.rawUrl}
+                        href={sanitizeSafeUrl(modalVideoInfo.rawUrl)}
                         target="_blank"
                         rel="noreferrer"
                         className="btn-solid-primary"
@@ -8448,45 +8601,45 @@ export default function App() {
                           <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '4px' }}>
                             <div style={{ fontWeight: 700, fontSize: '0.82rem', color: 'var(--ink-primary)' }}>เอกสารและสื่อประกอบการประเมิน</div>
                             <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                              {activeEvalSubmission.artifacts?.proposalPdfUrl && (
+                              {getAssetUrl(activeEvalSubmission.artifacts?.proposalPdfUrl) && (
                                 <a href={getAssetUrl(activeEvalSubmission.artifacts.proposalPdfUrl)} target="_blank" rel="noreferrer" className="btn-outline-editorial" style={{ minHeight: '44px', padding: '6px 12px', fontSize: '0.8rem' }}>
                                   <FileText className="w-4 h-4" />
                                   <span>ข้อเสนอโครงการ (PDF)</span>
                                   <EditorialArrowUpRight className="w-3.5 h-3.5" />
                                 </a>
                               )}
-                              {activeEvalSubmission.artifacts?.videoUrl && (
+                              {getAssetUrl(activeEvalSubmission.artifacts?.videoUrl) && (
                                 <a href={getAssetUrl(activeEvalSubmission.artifacts.videoUrl)} target="_blank" rel="noreferrer" className="btn-outline-editorial" style={{ minHeight: '44px', padding: '6px 12px', fontSize: '0.8rem' }}>
                                   <Play className="w-4 h-4" />
                                   <span>วิดีโอสาธิตผลงาน</span>
                                   <EditorialArrowUpRight className="w-3.5 h-3.5" />
                                 </a>
                               )}
-                              {activeEvalSubmission.artifacts?.posterUrl && (
+                              {getAssetUrl(activeEvalSubmission.artifacts?.posterUrl) && (
                                 <a href={getAssetUrl(activeEvalSubmission.artifacts.posterUrl)} target="_blank" rel="noreferrer" className="btn-outline-editorial" style={{ minHeight: '44px', padding: '6px 12px', fontSize: '0.8rem', borderColor: 'var(--honor-gold)', color: 'var(--honor-gold)' }}>
                                   <FileText className="w-4 h-4" />
                                   <span>โปสเตอร์ (รอบที่ 2)</span>
                                   <EditorialArrowUpRight className="w-3.5 h-3.5" />
                                 </a>
                               )}
-                              {activeEvalSubmission.artifacts?.presentationUrl && (
+                              {getAssetUrl(activeEvalSubmission.artifacts?.presentationUrl) && (
                                 <a href={getAssetUrl(activeEvalSubmission.artifacts.presentationUrl)} target="_blank" rel="noreferrer" className="btn-outline-editorial" style={{ minHeight: '44px', padding: '6px 12px', fontSize: '0.8rem' }}>
                                   <FileText className="w-4 h-4" />
                                   <span>สไลด์นำเสนอ</span>
                                   <EditorialArrowUpRight className="w-3.5 h-3.5" />
                                 </a>
                               )}
-                              {activeEvalSubmission.artifacts?.coverImage && (
+                              {getAssetUrl(activeEvalSubmission.artifacts?.coverImage) && (
                                 <a href={getAssetUrl(activeEvalSubmission.artifacts.coverImage)} target="_blank" rel="noreferrer" className="btn-outline-editorial" style={{ minHeight: '44px', padding: '6px 12px', fontSize: '0.8rem' }}>
                                   <span>ภาพประกอบผลงาน</span>
                                   <EditorialArrowUpRight className="w-3.5 h-3.5" />
                                 </a>
                               )}
-                              {!activeEvalSubmission.artifacts?.proposalPdfUrl &&
-                                !activeEvalSubmission.artifacts?.videoUrl &&
-                                !activeEvalSubmission.artifacts?.posterUrl &&
-                                !activeEvalSubmission.artifacts?.presentationUrl &&
-                                !activeEvalSubmission.artifacts?.coverImage && (
+                              {!getAssetUrl(activeEvalSubmission.artifacts?.proposalPdfUrl) &&
+                                !getAssetUrl(activeEvalSubmission.artifacts?.videoUrl) &&
+                                !getAssetUrl(activeEvalSubmission.artifacts?.posterUrl) &&
+                                !getAssetUrl(activeEvalSubmission.artifacts?.presentationUrl) &&
+                                !getAssetUrl(activeEvalSubmission.artifacts?.coverImage) && (
                                 <span style={{ fontSize: '0.8rem', color: 'var(--ink-muted)' }}>ยังไม่มีเอกสารแนบจากผู้สมัคร</span>
                               )}
                             </div>
@@ -8737,17 +8890,17 @@ export default function App() {
                               </div>
 
                               <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', marginTop: '8px', fontSize: '0.8rem' }}>
-                                {sub.artifacts?.proposalPdfUrl && (
+                                {getAssetUrl(sub.artifacts?.proposalPdfUrl) && (
                                   <a href={getAssetUrl(sub.artifacts.proposalPdfUrl)} target="_blank" rel="noreferrer" className="queue-artifact-link" style={{ color: 'var(--kmutnb-vermilion)', fontWeight: 600 }}>
                                     เปิดข้อเสนอโครงการ (PDF)
                                   </a>
                                 )}
-                                {sub.artifacts?.videoUrl && (
+                                {getAssetUrl(sub.artifacts?.videoUrl) && (
                                   <a href={getAssetUrl(sub.artifacts.videoUrl)} target="_blank" rel="noreferrer" className="queue-artifact-link" style={{ color: 'var(--kmutnb-vermilion)', fontWeight: 600 }}>
                                     เปิดวิดีโอสาธิต
                                   </a>
                                 )}
-                                {sub.artifacts?.posterUrl && (
+                                {getAssetUrl(sub.artifacts?.posterUrl) && (
                                   <a href={getAssetUrl(sub.artifacts.posterUrl)} target="_blank" rel="noreferrer" className="queue-artifact-link" style={{ color: 'var(--honor-gold)', fontWeight: 600 }}>
                                     เปิดไฟล์โปสเตอร์ (รอบที่ 2)
                                   </a>

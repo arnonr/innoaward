@@ -18,11 +18,19 @@ describe("Core Auth & Tracking Utilities", () => {
     expect(isMismatch).toBe(false);
   });
 
-  test("generateTrackingCode generates uppercase tracking code with correct prefix and 4 digits", () => {
+  test("generateTrackingCode generates CSPRNG 8-char unambiguous uppercase tracking code", () => {
     const code2569 = generateTrackingCode(2569);
-    expect(code2569).toMatch(/^KMUTNB-2569-\d{4}$/);
+    expect(code2569).toMatch(/^KMUTNB-2569-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/);
 
     const codeDefault = generateTrackingCode();
-    expect(codeDefault).toMatch(/^KMUTNB-2570-\d{4}$/);
+    expect(codeDefault).toMatch(/^KMUTNB-2570-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/);
+
+    const samples = new Set<string>();
+    for (let i = 0; i < 50; i++) {
+      const code = generateTrackingCode(2570);
+      expect(code).toMatch(/^KMUTNB-2570-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/);
+      samples.add(code);
+    }
+    expect(samples.size).toBe(50);
   });
 });

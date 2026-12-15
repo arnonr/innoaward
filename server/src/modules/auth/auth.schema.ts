@@ -1,15 +1,15 @@
 import { t } from 'elysia';
 
 export const registerSchema = t.Object({
-  email: t.String({ format: 'email', minLength: 3 }),
-  password: t.Optional(t.String({ minLength: 6 })),
-  fullName: t.String({ minLength: 2 }),
-  phone: t.Optional(t.String()),
-  institution: t.Optional(t.String()),
-  educationLevel: t.Optional(t.String()), // 'general_public' | 'higher_education' | 'below_higher' (or legacy 'higher_and_above' / ID)
+  email: t.String({ format: 'email', minLength: 3, maxLength: 254 }),
+  password: t.String({ minLength: 8, maxLength: 128 }),
+  fullName: t.String({ minLength: 2, maxLength: 200 }),
+  phone: t.Optional(t.String({ maxLength: 50 })),
+  institution: t.Optional(t.String({ maxLength: 300 })),
+  educationLevel: t.Optional(t.String({ maxLength: 100 })), // 'general_public' | 'higher_education' | 'below_higher' (or legacy 'higher_and_above' / ID)
 });
 
 export const loginSchema = t.Object({
-  email: t.String(),
-  password: t.Optional(t.String()),
+  email: t.String({ minLength: 1, maxLength: 254 }),
+  password: t.Optional(t.String({ maxLength: 128 })),
 });

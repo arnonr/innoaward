@@ -1,6 +1,7 @@
 import { Elysia } from 'elysia';
 import { cors } from '@elysiajs/cors';
 import { swagger } from '@elysiajs/swagger';
+import { getAllowedCorsOrigins } from './middlewares/auth.middleware';
 import { authController } from './modules/auth/auth.controller';
 import { submissionsController } from './modules/submissions/submissions.controller';
 import { winnersController } from './modules/winners/winners.controller';
@@ -11,17 +12,73 @@ import { judgingController } from './modules/judging/judging.controller';
 import { uploadsController } from './modules/uploads/uploads.controller';
 
 const PORT = Number(process.env.PORT) || 3001;
-const MAX_UPLOAD_BODY_BYTES = 350 * 1024 * 1024; // 350 MB for 2-3 min video uploads
+const MAX_JSON_BODY_BYTES = 2 * 1024 * 1024; // 2 MiB default request limit
+const MAX_UPLOAD_BODY_BYTES = 350 * 1024 * 1024; // 350 MB for 2-3 min video uploads (ArtifactUploadField chunks at 2 MiB; single-shot max is 300 MB)
 
-export const app = new Elysia()
-  .use(
-    cors({
-      origin: true,
-      methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-      allowedHeaders: ['Content-Type', 'Authorization'],
-    })
-  )
-  .use(
+function getSecurityHeaders(): Record<string, string> {
+  const headers: Record<string, string> = {
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
+    'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+  };
+  if (process.env.NODE_ENV === 'production') {
+    headers['Strict-Transport-Security'] = 'max-age=31536000; includeSubDomains';
+  }
+  return headers;
+}
+
+function applySecurityHeaders(setHeaders: Record<string, string | number>, response?: unknown): void {
+  const securityHeaders = getSecurityHeaders();
+  for (const [key, value] of Object.entries(securityHeaders)) {
+    setHeaders[key] = value;
+  }
+  if (response instanceof Response) {
+    for (const [key, value] of Object.entries(securityHeaders)) {
+      try {
+        response.headers.set(key, value);
+      } catch {
+        // Ignore immutable response headers
+      }
+    }
+  }
+}
+
+function payloadTooLargeResponse(): Response {
+  return new Response(
+    JSON.stringify({
+      success: false,
+      message: 'ขนาดข้อมูลคำขอเกินขีดจำกัดที่กำหนด (Payload Too Large)',
+    }),
+    {
+      status: 413,
+      headers: {
+        'content-type': 'application/json; charset=utf-8',
+        ...getSecurityHeaders(),
+      },
+    }
+  );
+}
+
+const allowedOriginSet = new Set(getAllowedCorsOrigins());
+
+const baseApp = new Elysia().use(
+  cors({
+    origin: (request) => {
+      const origin = request.headers.get('origin');
+      if (!origin) return false;
+      // Re-read dynamically in case CORS_ORIGINS changes in tests
+      const dynamicAllowed = getAllowedCorsOrigins();
+      return allowedOriginSet.has(origin) || dynamicAllowed.includes(origin);
+    },
+    credentials: true,
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With'],
+  })
+);
+
+if (process.env.NODE_ENV !== 'production') {
+  baseApp.use(
     swagger({
       path: '/swagger',
       documentation: {
@@ -40,13 +97,62 @@ export const app = new Elysia()
         ],
       },
     })
-  )
+  );
+}
+
+export const app = baseApp
+  // Enforce body size limit on non-upload routes and attach security headers
+  .onRequest(async ({ request, set }) => {
+    applySecurityHeaders(set.headers);
+
+    const pathname = new URL(request.url).pathname;
+    const isUploadRoute =
+      pathname === '/api/uploads/artifact' || pathname === '/innoawards/api/uploads/artifact';
+
+    if (!isUploadRoute && ['POST', 'PUT', 'PATCH'].includes(request.method.toUpperCase())) {
+      const contentLengthRaw = request.headers.get('content-length');
+      if (contentLengthRaw !== null) {
+        const contentLength = Number(contentLengthRaw);
+        if (Number.isFinite(contentLength) && contentLength > MAX_JSON_BODY_BYTES) {
+          return payloadTooLargeResponse();
+        }
+      } else if (request.body) {
+        try {
+          const reader = request.clone().body?.getReader();
+          if (reader) {
+            let totalBytes = 0;
+            while (true) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              totalBytes += value.byteLength;
+              if (totalBytes > MAX_JSON_BODY_BYTES) {
+                await reader.cancel();
+                return payloadTooLargeResponse();
+              }
+            }
+          }
+        } catch {
+          // Defer malformed body handling to Elysia
+        }
+      }
+    }
+  })
+  .onAfterHandle(({ set, response }) => {
+    applySecurityHeaders(set.headers, response);
+  })
   // Global Error Handling
   .onError(({ code, error, set }) => {
+    applySecurityHeaders(set.headers);
     console.error(`[API Error] [${code}]:`, error);
 
     if (code === 'VALIDATION') {
       set.status = 422;
+      if (process.env.NODE_ENV === 'production') {
+        return {
+          success: false,
+          message: 'ข้อมูลที่ส่งมาไม่ถูกต้องตามรูปแบบที่กำหนด (Validation Error)',
+        };
+      }
       return {
         success: false,
         message: 'ข้อมูลที่ส่งมาไม่ถูกต้องตามรูปแบบที่กำหนด (Validation Error)',
@@ -97,7 +203,9 @@ if (process.env.NODE_ENV !== 'test') {
     idleTimeout: 255,
   });
   console.log(`🚀 KMUTNB Innovation Awards 2027 PostgreSQL Engine running at http://${app.server?.hostname}:${app.server?.port}`);
-  console.log(`📑 Interactive Swagger UI available at http://${app.server?.hostname}:${app.server?.port}/swagger`);
+  if (process.env.NODE_ENV !== 'production') {
+    console.log(`📑 Interactive Swagger UI available at http://${app.server?.hostname}:${app.server?.port}/swagger`);
+  }
 }
 
 export default app;

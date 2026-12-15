@@ -1,72 +1,77 @@
 import { t } from 'elysia';
+import { AwardTier, RoundStatus, SubmissionStatus } from '@prisma/client';
 
 const memberObjectSchema = t.Object({
-  fullName: t.String(),
-  role: t.Optional(t.String()),
-  memberStatus: t.Optional(t.String()),
-  idCard: t.Optional(t.String()),
+  fullName: t.String({ minLength: 1, maxLength: 200 }),
+  role: t.Optional(t.String({ maxLength: 100 })),
+  memberStatus: t.Optional(t.String({ maxLength: 50 })),
+  idCard: t.Optional(t.String({ maxLength: 50 })),
 });
 
 const coordinatorObjectSchema = t.Object({
-  name: t.Optional(t.String()),
-  idCard: t.Optional(t.String()),
-  phone: t.Optional(t.String()),
-  email: t.Optional(t.String()),
+  name: t.Optional(t.String({ maxLength: 200 })),
+  idCard: t.Optional(t.String({ maxLength: 50 })),
+  phone: t.Optional(t.String({ maxLength: 50 })),
+  email: t.Optional(t.String({ maxLength: 200 })),
 });
 
 const filesObjectSchema = t.Object({
-  proposalPdfUrl: t.Optional(t.String()),
-  videoUrl: t.Optional(t.String()),
-  posterUrl: t.Optional(t.String()),
-  imageUrl: t.Optional(t.String()),
-  presentationUrl: t.Optional(t.String()),
+  proposalPdfUrl: t.Optional(t.String({ maxLength: 1000 })),
+  videoUrl: t.Optional(t.String({ maxLength: 1000 })),
+  posterUrl: t.Optional(t.String({ maxLength: 1000 })),
+  imageUrl: t.Optional(t.String({ maxLength: 1000 })),
+  presentationUrl: t.Optional(t.String({ maxLength: 1000 })),
 });
 
 export const submissionPayloadSchema = t.Object({
-  id: t.Optional(t.String()),
-  userId: t.Optional(t.String()),
-  titleTh: t.String({ minLength: 3 }),
-  titleEn: t.Optional(t.String()),
-  category: t.String(), // category code or id
-  educationLevel: t.String(), // level code or id
-  year: t.Optional(t.Union([t.Number(), t.String()])),
-  teamName: t.Optional(t.String()),
-  affiliation: t.Optional(t.String()),
-  institution: t.Optional(t.String()),
-  advisorName: t.Optional(t.String()),
-  advisorAffiliation: t.Optional(t.String()),
-  advisorPhone: t.Optional(t.String()),
-  advisorEmail: t.Optional(t.String()),
+  id: t.Optional(t.String({ maxLength: 100 })),
+  userId: t.Optional(t.String({ maxLength: 100 })),
+  titleTh: t.String({ minLength: 3, maxLength: 500 }),
+  titleEn: t.Optional(t.String({ maxLength: 500 })),
+  category: t.String({ minLength: 1, maxLength: 200 }), // category code or id
+  educationLevel: t.String({ minLength: 1, maxLength: 200 }), // level code or id
+  year: t.Optional(t.Union([t.Number(), t.String({ maxLength: 10 })])),
+  teamName: t.Optional(t.String({ maxLength: 300 })),
+  affiliation: t.Optional(t.String({ maxLength: 500 })),
+  institution: t.Optional(t.String({ maxLength: 500 })),
+  advisorName: t.Optional(t.String({ maxLength: 200 })),
+  advisorAffiliation: t.Optional(t.String({ maxLength: 500 })),
+  advisorPhone: t.Optional(t.String({ maxLength: 50 })),
+  advisorEmail: t.Optional(t.String({ maxLength: 200 })),
   members: t.Optional(
-    t.Union([t.Array(t.String()), t.Array(memberObjectSchema), t.String()])
+    t.Union([
+      t.Array(t.String({ maxLength: 200 }), { maxItems: 20 }),
+      t.Array(memberObjectSchema, { maxItems: 20 }),
+      t.String({ maxLength: 2000 }),
+    ])
   ),
   primaryCoordinator: t.Optional(coordinatorObjectSchema),
   secondaryCoordinator: t.Optional(coordinatorObjectSchema),
   files: t.Optional(filesObjectSchema),
-  authorName: t.Optional(t.String()),
-  abstractTh: t.Optional(t.String()),
-  abstractEn: t.Optional(t.String()),
-  proposalPdfUrl: t.Optional(t.String()),
-  coverImage: t.Optional(t.String()),
-  videoUrl: t.Optional(t.String()),
-  posterUrl: t.Optional(t.String()),
-  presentationUrl: t.Optional(t.String()),
-  documentUrl: t.Optional(t.String()),
-  round1Status: t.Optional(t.String()),
-  round2Status: t.Optional(t.String()),
-  round3Status: t.Optional(t.String()),
-  round3Result: t.Optional(t.String()),
-  developmentStatus: t.Optional(t.String()),
-  developmentNote: t.Optional(t.String()),
-  priorAwardStatus: t.Optional(t.String()),
-  priorAwardDetail: t.Optional(t.String()),
-  prototypeStage: t.Optional(t.String()),
-  targetUsers: t.Optional(t.Array(t.String())),
-  targetUsersOther: t.Optional(t.String()),
-  ipStatus: t.Optional(t.String()),
-  ipType: t.Optional(t.String()),
-  ipApplicationNo: t.Optional(t.String()),
-  ipFilingDate: t.Optional(t.String()),
+  authorName: t.Optional(t.String({ maxLength: 200 })),
+  abstractTh: t.Optional(t.String({ maxLength: 10000 })),
+  abstractEn: t.Optional(t.String({ maxLength: 10000 })),
+  proposalPdfUrl: t.Optional(t.String({ maxLength: 1000 })),
+  coverImage: t.Optional(t.String({ maxLength: 1000 })),
+  videoUrl: t.Optional(t.String({ maxLength: 1000 })),
+  posterUrl: t.Optional(t.String({ maxLength: 1000 })),
+  presentationUrl: t.Optional(t.String({ maxLength: 1000 })),
+  documentUrl: t.Optional(t.String({ maxLength: 1000 })),
+  round1Status: t.Optional(t.String({ maxLength: 50 })),
+  round2Status: t.Optional(t.String({ maxLength: 50 })),
+  round3Status: t.Optional(t.String({ maxLength: 50 })),
+  round3Result: t.Optional(t.String({ maxLength: 300 })),
+  developmentStatus: t.Optional(t.String({ maxLength: 50 })),
+  developmentNote: t.Optional(t.String({ maxLength: 5000 })),
+  priorAwardStatus: t.Optional(t.String({ maxLength: 50 })),
+  priorAwardDetail: t.Optional(t.String({ maxLength: 5000 })),
+  prototypeStage: t.Optional(t.String({ maxLength: 50 })),
+  targetUsers: t.Optional(t.Array(t.String({ maxLength: 100 }), { maxItems: 20 })),
+  targetUsersOther: t.Optional(t.String({ maxLength: 500 })),
+  ipStatus: t.Optional(t.String({ maxLength: 50 })),
+  ipType: t.Optional(t.String({ maxLength: 50 })),
+  ipApplicationNo: t.Optional(t.String({ maxLength: 100 })),
+  ipFilingDate: t.Optional(t.String({ maxLength: 100 })),
   hasPrototypeConfirmed: t.Optional(t.Boolean()),
   ipOriginalityConfirmed: t.Optional(t.Boolean()),
   publicationConsentConfirmed: t.Optional(t.Boolean()),
@@ -74,28 +79,30 @@ export const submissionPayloadSchema = t.Object({
 });
 
 export const reassignCategorySchema = t.Object({
-  category: t.String(),
+  category: t.String({ minLength: 1, maxLength: 200 }),
   forceClearEvaluations: t.Optional(t.Boolean()),
 });
 
 export const updateArtifactsSchema = t.Object({
-  proposalPdfUrl: t.Optional(t.String()),
-  videoUrl: t.Optional(t.String()),
-  posterUrl: t.Optional(t.String()),
-  imageUrl: t.Optional(t.String()),
-  coverImage: t.Optional(t.String()),
-  presentationUrl: t.Optional(t.String()),
-  documentUrl: t.Optional(t.String()),
+  proposalPdfUrl: t.Optional(t.String({ maxLength: 1000 })),
+  videoUrl: t.Optional(t.String({ maxLength: 1000 })),
+  posterUrl: t.Optional(t.String({ maxLength: 1000 })),
+  imageUrl: t.Optional(t.String({ maxLength: 1000 })),
+  coverImage: t.Optional(t.String({ maxLength: 1000 })),
+  presentationUrl: t.Optional(t.String({ maxLength: 1000 })),
+  documentUrl: t.Optional(t.String({ maxLength: 1000 })),
 });
 
 export const updateStatusSchema = t.Object({
-  status: t.Optional(t.String()), // 'draft' | 'submitted' | 'under_review' | 'passed_first_round' | 'finalist' | 'awarded' | 'rejected'
-  round1Status: t.Optional(t.String()), // 'PENDING' | 'PASSED' | 'FAILED'
-  round2Status: t.Optional(t.String()),
-  round3Status: t.Optional(t.String()),
-  round3Result: t.Optional(t.String()),
-  feedback: t.Optional(t.String()),
-  awardTier: t.Optional(t.String()),
-  awardNameTh: t.Optional(t.String()),
-  prizeDetails: t.Optional(t.String()),
+  status: t.Optional(t.Enum(SubmissionStatus)),
+  round1Status: t.Optional(t.Enum(RoundStatus)),
+  round2Status: t.Optional(t.Enum(RoundStatus)),
+  round3Status: t.Optional(t.Enum(RoundStatus)),
+  round3Result: t.Optional(t.String({ maxLength: 300 })),
+  feedback: t.Optional(t.String({ maxLength: 2000 })),
+  awardTier: t.Optional(t.Enum(AwardTier)),
+  awardNameTh: t.Optional(t.String({ maxLength: 300 })),
+  awardNameEn: t.Optional(t.String({ maxLength: 300 })),
+  awardBadgeText: t.Optional(t.String({ maxLength: 300 })),
+  prizeDetails: t.Optional(t.String({ maxLength: 2000 })),
 });

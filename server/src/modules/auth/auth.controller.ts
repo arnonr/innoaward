@@ -1,9 +1,32 @@
 import { Elysia } from 'elysia';
 import { prisma } from '../../lib/prisma';
-import { hashPassword, verifyPassword } from '../../lib/auth-utils';
-import { authPlugin, requireAuth } from '../../middlewares/auth.middleware';
+import { getDummyPasswordHash, hashPassword, verifyPassword } from '../../lib/auth-utils';
+import { authLoginLimiter, authRegisterLimiter, buildIpEmailRateLimitKey } from '../../lib/rate-limit';
+import {
+  authPlugin,
+  JWT_AUDIENCE,
+  JWT_ISSUER,
+  revokeToken,
+  SESSION_COOKIE_NAME,
+} from '../../middlewares/auth.middleware';
 import { registerSchema, loginSchema } from './auth.schema';
 import { Role } from '@prisma/client';
+
+const SESSION_COOKIE_MAX_AGE_SECONDS = 28800; // 8 hours
+
+function buildSessionCookie(token: string, maxAgeSeconds = SESSION_COOKIE_MAX_AGE_SECONDS): string {
+  const parts = [
+    `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`,
+    'HttpOnly',
+    'SameSite=Lax',
+    'Path=/',
+    `Max-Age=${maxAgeSeconds}`,
+  ];
+  if (process.env.NODE_ENV === 'production') {
+    parts.push('Secure');
+  }
+  return parts.join('; ');
+}
 
 export const authController = new Elysia({ prefix: '/api/auth' })
   .use(authPlugin)
@@ -11,10 +34,20 @@ export const authController = new Elysia({ prefix: '/api/auth' })
   // Register New User
   .post(
     '/register',
-    async ({ body, jwt, set }) => {
+    async ({ body, jwt, request, set }) => {
       const { email, password, fullName, phone, institution, educationLevel } = body;
 
       const normalizedEmail = email.toLowerCase().trim();
+      const rateLimitKey = buildIpEmailRateLimitKey('register', request, normalizedEmail);
+      const rateLimit = authRegisterLimiter.check(rateLimitKey);
+      if (!rateLimit.allowed) {
+        set.status = 429;
+        set.headers['retry-after'] = String(rateLimit.retryAfterSeconds);
+        return {
+          success: false,
+          message: 'มีการร้องขอมากเกินไป โปรดลองใหม่ในภายหลัง (Too Many Requests)',
+        };
+      }
 
       const existing = await prisma.user.findUnique({
         where: { email: normalizedEmail },
@@ -59,14 +92,13 @@ export const authController = new Elysia({ prefix: '/api/auth' })
         };
       }
 
-      const rawPassword = password || 'Contestant2026!';
-      const passwordHash = await hashPassword(rawPassword);
+      const passwordHash = await hashPassword(password);
 
       const newUser = await prisma.user.create({
         data: {
           email: normalizedEmail,
           passwordHash,
-          fullName,
+          fullName: fullName.trim(),
           phone: phone || '',
           institution: institution || 'มหาวิทยาลัยเทคโนโลยีพระจอมเกล้าพระนครเหนือ',
           educationLevelId: level!.id,
@@ -81,7 +113,12 @@ export const authController = new Elysia({ prefix: '/api/auth' })
         sub: newUser.id,
         email: newUser.email,
         role: newUser.role,
+        jti: crypto.randomUUID(),
+        iss: JWT_ISSUER,
+        aud: JWT_AUDIENCE,
       });
+
+      set.headers['set-cookie'] = buildSessionCookie(token);
 
       return {
         success: true,
@@ -111,29 +148,35 @@ export const authController = new Elysia({ prefix: '/api/auth' })
   // Login User
   .post(
     '/login',
-    async ({ body, jwt, set }) => {
+    async ({ body, jwt, request, set }) => {
       const { email, password } = body;
       const normalizedEmail = email.toLowerCase().trim();
+
+      const rateLimitKey = buildIpEmailRateLimitKey('login', request, normalizedEmail);
+      const rateLimit = authLoginLimiter.check(rateLimitKey);
+      if (!rateLimit.allowed) {
+        set.status = 429;
+        set.headers['retry-after'] = String(rateLimit.retryAfterSeconds);
+        return {
+          success: false,
+          message: 'มีการร้องขอมากเกินไป โปรดลองใหม่ในภายหลัง (Too Many Requests)',
+        };
+      }
 
       const user = await prisma.user.findUnique({
         where: { email: normalizedEmail },
         include: { educationLevel: true },
       });
 
-      if (!user || !password) {
-        set.status = 401;
-        return {
-          success: false,
-          message: 'ไม่พบบัญชีอีเมลนี้ หรือรหัสผ่านไม่ถูกต้อง โปรดลองใหม่อีกครั้ง',
-        };
-      }
+      const dummyHash = await getDummyPasswordHash();
+      const targetHash = user?.passwordHash || dummyHash;
+      const isValid = await verifyPassword(password || 'invalid-password-sentinel', targetHash);
 
-      const isValid = await verifyPassword(password, user.passwordHash);
-      if (!isValid) {
+      if (!user || !password || !isValid) {
         set.status = 401;
         return {
           success: false,
-          message: 'รหัสผ่านไม่ถูกต้อง โปรดลองใหม่อีกครั้ง',
+          message: 'อีเมลหรือรหัสผ่านไม่ถูกต้อง โปรดลองใหม่อีกครั้ง',
         };
       }
 
@@ -141,7 +184,12 @@ export const authController = new Elysia({ prefix: '/api/auth' })
         sub: user.id,
         email: user.email,
         role: user.role,
+        jti: crypto.randomUUID(),
+        iss: JWT_ISSUER,
+        aud: JWT_AUDIENCE,
       });
+
+      set.headers['set-cookie'] = buildSessionCookie(token);
 
       return {
         success: true,
@@ -167,6 +215,20 @@ export const authController = new Elysia({ prefix: '/api/auth' })
       body: loginSchema,
     }
   )
+
+  // Logout User (revoke token jti & clear HttpOnly session cookie)
+  .post('/logout', async ({ authTokenPayload, set }) => {
+    if (authTokenPayload?.jti) {
+      revokeToken(authTokenPayload.jti, authTokenPayload.exp);
+    }
+
+    set.headers['set-cookie'] = buildSessionCookie('', 0);
+
+    return {
+      success: true,
+      message: 'ออกจากระบบเรียบร้อย',
+    };
+  })
 
   // Get Current Authenticated User Profile
   .get('/me', async ({ currentUser, set }) => {

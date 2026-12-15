@@ -455,4 +455,77 @@ describe("Winners Hall of Fame & Announcements Modules", () => {
       await prisma.submission.deleteMany({ where: { id: leakedSub.id } });
     }
   });
+
+  test("GET /api/announcements/:id returns 404 for unpublished announcement to public/contestant and 200 to ADMIN", async () => {
+    const adminEmail = `admin-unpub-ann-${Date.now()}@kmutnb.ac.th`;
+    const contestantEmail = `con-unpub-ann-${Date.now()}@kmutnb.ac.th`;
+    createdEmails.push(adminEmail, contestantEmail);
+
+    const regAdmin = await app.handle(
+      new Request("http://localhost/api/auth/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: adminEmail,
+          password: "AdminPassword2027!",
+          fullName: "Admin Announcement Tester",
+        }),
+      })
+    );
+    const adminJson: any = await regAdmin.json();
+    await prisma.user.update({ where: { id: adminJson.user.id }, data: { role: Role.ADMIN } });
+    const adminToken = adminJson.token;
+
+    const regCon = await app.handle(
+      new Request("http://localhost/api/auth/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: contestantEmail,
+          password: "ContestantPassword2027!",
+          fullName: "Contestant Announcement Tester",
+        }),
+      })
+    );
+    const conToken = ((await regCon.json()) as any).token;
+
+    const year2570 = await prisma.competitionYear.findUnique({ where: { year: 2570 } });
+    const draftAnn = await prisma.announcement.create({
+      data: {
+        competitionYearId: year2570!.id,
+        type: "GENERAL",
+        badgeText: "ร่างประกาศลับ",
+        dateStr: "มกราคม 2570",
+        title: `Draft Unpublished Announcement ${Date.now()}`,
+        abstract: "Internal draft only",
+        isPublished: false,
+      },
+    });
+
+    try {
+      const publicRes = await app.handle(
+        new Request(`http://localhost/api/announcements/${draftAnn.id}`)
+      );
+      expect(publicRes.status).toBe(404);
+
+      const contestantRes = await app.handle(
+        new Request(`http://localhost/api/announcements/${draftAnn.id}`, {
+          headers: { Authorization: `Bearer ${conToken}` },
+        })
+      );
+      expect(contestantRes.status).toBe(404);
+
+      const adminRes = await app.handle(
+        new Request(`http://localhost/api/announcements/${draftAnn.id}`, {
+          headers: { Authorization: `Bearer ${adminToken}` },
+        })
+      );
+      expect(adminRes.status).toBe(200);
+      const adminAnnJson: any = await adminRes.json();
+      expect(adminAnnJson.success).toBe(true);
+      expect(adminAnnJson.data.id).toBe(draftAnn.id);
+    } finally {
+      await prisma.announcement.deleteMany({ where: { id: draftAnn.id } });
+    }
+  });
 });
