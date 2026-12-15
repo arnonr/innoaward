@@ -2,8 +2,10 @@ import { test, expect, describe, afterAll } from "bun:test";
 import { Elysia } from "elysia";
 import { authController } from "../src/modules/auth/auth.controller";
 import { app as fullApp } from "../src/index";
-import { authLoginLimiter, authRegisterLimiter } from "../src/lib/rate-limit";
+import { authLoginLimiter, authRegisterLimiter, authForgotPasswordLimiter } from "../src/lib/rate-limit";
+import { clearTestEmailOutbox, testEmailOutbox } from "../src/lib/mailer";
 import { prisma } from "../src/lib/prisma";
+import { Role } from "@prisma/client";
 
 function extractCookiePair(setCookieHeader: string | null): string {
   if (!setCookieHeader) return "";
@@ -16,6 +18,7 @@ describe("Authentication Module (/api/auth)", () => {
   const testEmail = `test-user-${Date.now()}@kmutnb.ac.th`;
   const defaultLevelEmail = `test-default-level-${Date.now()}@kmutnb.ac.th`;
   const cookieTestEmail = `test-cookie-${Date.now()}@kmutnb.ac.th`;
+  const resetAdminEmail = `test-reset-admin-${Date.now()}@kmutnb.ac.th`;
   const testPassword = "PasswordTest2026!";
   let jwtToken = "";
 
@@ -24,8 +27,11 @@ describe("Authentication Module (/api/auth)", () => {
     authLoginLimiter.reset();
     authRegisterLimiter.setTestOverride(null);
     authRegisterLimiter.reset();
+    authForgotPasswordLimiter.setTestOverride(null);
+    authForgotPasswordLimiter.reset();
+    clearTestEmailOutbox();
     await prisma.user.deleteMany({
-      where: { email: { in: [testEmail, defaultLevelEmail, cookieTestEmail] } },
+      where: { email: { in: [testEmail, defaultLevelEmail, cookieTestEmail, resetAdminEmail] } },
     });
   });
 
@@ -351,6 +357,115 @@ describe("Authentication Module (/api/auth)", () => {
       authLoginLimiter.setTestOverride(null);
       authLoginLimiter.reset();
     }
+  });
+
+  test("POST /api/auth/forgot-password, /reset-password, and /admin/reset-password support single-use token recovery and ADMIN fallback", async () => {
+    clearTestEmailOutbox();
+    const unknownRes = await app.handle(
+      new Request("http://localhost/api/auth/forgot-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: `nonexistent-${Date.now()}@kmutnb.ac.th` }),
+      })
+    );
+    expect(unknownRes.status).toBe(200);
+    expect(testEmailOutbox.length).toBe(0);
+
+    // Trigger forgot-password for real user
+    const forgotRes = await app.handle(
+      new Request("http://localhost/api/auth/forgot-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: testEmail }),
+      })
+    );
+    expect(forgotRes.status).toBe(200);
+    const resetMail = testEmailOutbox.find((m) => m.kind === "password_reset" && m.to === testEmail);
+    expect(resetMail).toBeDefined();
+    const tokenMatch = resetMail!.text.match(/token=([a-f0-9]{64})/i);
+    expect(tokenMatch).not.toBeNull();
+    const rawToken = tokenMatch![1];
+
+    // Complete password reset
+    const newPassword = "RecoveredPassword2027!";
+    const resetRes = await app.handle(
+      new Request("http://localhost/api/auth/reset-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token: rawToken, newPassword }),
+      })
+    );
+    expect(resetRes.status).toBe(200);
+
+    // Reusing the same token fails (single-use)
+    const reuseRes = await app.handle(
+      new Request("http://localhost/api/auth/reset-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token: rawToken, newPassword: "AnotherPassword99!" }),
+      })
+    );
+    expect(reuseRes.status).toBe(400);
+
+    // Login succeeds with newPassword
+    const loginNewRes = await app.handle(
+      new Request("http://localhost/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: testEmail, password: newPassword }),
+      })
+    );
+    expect(loginNewRes.status).toBe(200);
+
+    // Admin fallback reset: requires ADMIN role (401/403), then succeeds for CONTESTANT
+    const unauthAdminReset = await app.handle(
+      new Request("http://localhost/api/auth/admin/reset-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: testEmail }),
+      })
+    );
+    expect(unauthAdminReset.status).toBe(401);
+
+    const regAdminRes = await app.handle(
+      new Request("http://localhost/api/auth/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: resetAdminEmail,
+          password: "AdminResetPass2027!",
+          fullName: "Admin Reset Tester",
+        }),
+      })
+    );
+    const regAdminJson: any = await regAdminRes.json();
+    await prisma.user.update({
+      where: { id: regAdminJson.user.id },
+      data: { role: Role.ADMIN },
+    });
+
+    const adminResetRes = await app.handle(
+      new Request("http://localhost/api/auth/admin/reset-password", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${regAdminJson.token}`,
+        },
+        body: JSON.stringify({ email: testEmail }),
+      })
+    );
+    expect(adminResetRes.status).toBe(200);
+    const adminResetJson: any = await adminResetRes.json();
+    expect(adminResetJson.data.temporaryPassword.length).toBeGreaterThanOrEqual(8);
+
+    const loginTempRes = await app.handle(
+      new Request("http://localhost/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: testEmail, password: adminResetJson.data.temporaryPassword }),
+      })
+    );
+    expect(loginTempRes.status).toBe(200);
   });
 });
 

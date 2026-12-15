@@ -10,7 +10,8 @@ import {
   BookOpen, Layers, Calendar, MapPin, Phone, Mail, Globe,
   Leaf, Users, Activity, Cpu, Building2, ArrowLeft, ArrowRight,
   User, CheckSquare, Menu, TrainFront, Bus, Clock, TriangleAlert,
-  Play, Pause, Copy, Maximize2, Film, Plus, Trash2, Share2, Volume2, VolumeX, Eye, EyeOff
+  Play, Pause, Copy, Maximize2, Film, Plus, Trash2, Share2, Volume2, VolumeX, Eye, EyeOff,
+  Printer, KeyRound
 } from 'lucide-react';
 import HeroCountdown from './components/HeroCountdown';
 import {
@@ -41,6 +42,7 @@ import {
   matchesMultiValueFilter,
 } from './components/editorialSelectUtils';
 import { resolveServerUploadUrl, sanitizeSafeUrl } from './components/artifactUploadUtils';
+import { openPrintableSubmissionReceipt } from './components/submissionReceiptUtils';
 import {
   DOMAIN_CATALOG,
   DEFAULT_SHARED_CRITERIA,
@@ -378,9 +380,9 @@ const resolveTierDisplayMeta = (lvl, royalTrophyPublished, topTrophyShort) => {
 const normalizeAnnouncementsList = (items) =>
   items.map(ann => {
     let pdf = ann.pdfUrl;
-    if (!pdf || pdf === '#') {
+    if (!pdf || pdf === '#' || pdf === '/docs/KMUTNB_Innovation_Awards_2027_Announcement.pdf') {
       if (ann.id === 'ann-2027-01') {
-        pdf = '/docs/KMUTNB_Innovation_Awards_2027_Announcement.pdf';
+        pdf = '/docs/KMUTNB_Innovation_Awards_2027_Guidelines.pdf';
       } else if (ann.id === 'ann-2026-01') {
         pdf = '/docs/KMUTNB_Innovation_Awards_2026_Winners.pdf';
       } else {
@@ -657,7 +659,7 @@ const ANNOUNCEMENTS = [
     date: '1 พฤศจิกายน 2569',
     title: 'เปิดรับสมัครข้อเสนอโครงการ KMUTNB Innovation Awards 2027 (ประจำปี 2570) ชิงถ้วยรางวัลเกียรติยศ และถ้วยรางวัล มจพ.',
     abstract: 'ขอเชิญชวนประชาชนทั่วไป นิสิตนักศึกษา และนักเรียนสายสามัญ/อาชีวศึกษา ส่งผลงานสิ่งประดิษฐ์และนวัตกรรมที่มีชิ้นงานต้นแบบ (Prototype) เข้าร่วมประกวด 3 ประเภทการแข่งขัน 5 หมวดนวัตกรรมเป้าหมาย ชิงถ้วยรางวัลเกียรติยศ (ประเภทบุคคลทั่วไป) ถ้วยรางวัล มจพ. (ประเภทอุดมศึกษาและต่ำกว่าอุดมศึกษา) และเงินรางวัลรวม 255,000 บาท เปิดรับสมัครตั้งแต่บัดนี้ – 28 ก.พ. 2570',
-    pdfUrl: '/docs/KMUTNB_Innovation_Awards_2027_Announcement.pdf',
+    pdfUrl: '/docs/KMUTNB_Innovation_Awards_2027_Guidelines.pdf',
     roster: []
   },
   {
@@ -698,6 +700,15 @@ export default function App() {
     return 'home';
   };
 
+  const parseResetTokenFromHash = () => {
+    const rawHash = window.location.hash || '';
+    if (!rawHash.startsWith('#/reset-password')) return '';
+    const qIndex = rawHash.indexOf('?');
+    if (qIndex === -1) return '';
+    const params = new URLSearchParams(rawHash.slice(qIndex + 1));
+    return (params.get('token') || '').trim();
+  };
+
   const [currentView, setCurrentView] = useState(parseRoute());
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [activeGuidelineSection, setActiveGuidelineSection] = useState(() => {
@@ -736,10 +747,19 @@ export default function App() {
   // Modals
   const [selectedWinnerModal, setSelectedWinnerModal] = useState(null);
   const [playingCardId, setPlayingCardId] = useState(null);
-  const [showPortalModal, setShowPortalModal] = useState(false);
+  const [showPortalModal, setShowPortalModal] = useState(() => Boolean(parseResetTokenFromHash()));
   const [showStatusModal, setShowStatusModal] = useState(false);
-  const [portalTab, setPortalTab] = useState('register'); // 'register' | 'login' | 'submission'
+  const [portalTab, setPortalTab] = useState(() => (parseResetTokenFromHash() ? 'reset' : 'register')); // 'register' | 'login' | 'forgot' | 'reset' | 'submission'
   const [returnToStatusCode, setReturnToStatusCode] = useState('');
+  const [resetPasswordToken, setResetPasswordToken] = useState(() => parseResetTokenFromHash());
+  const [forgotEmail, setForgotEmail] = useState('');
+  const [forgotNotice, setForgotNotice] = useState('');
+  const [resetForm, setResetForm] = useState({ newPassword: '', confirmPassword: '' });
+  const [resetNotice, setResetNotice] = useState('');
+  const [showResetPassword, setShowResetPassword] = useState(false);
+  const [adminResetForm, setAdminResetForm] = useState({ email: '', customPassword: '' });
+  const [adminResetResult, setAdminResetResult] = useState(null);
+  const [adminResetLoading, setAdminResetLoading] = useState(false);
   const [showRegPassword, setShowRegPassword] = useState(false);
   const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [showMyProjectsPanel, setShowMyProjectsPanel] = useState(true);
@@ -2228,6 +2248,17 @@ export default function App() {
 
   useEffect(() => {
     const handleHashChange = () => {
+      const nextResetToken = parseResetTokenFromHash();
+      if (nextResetToken) {
+        setResetPasswordToken(nextResetToken);
+        setAuthError('');
+        setResetNotice('');
+        setResetForm({ newPassword: '', confirmPassword: '' });
+        setPortalTab('reset');
+        setShowPortalModal(true);
+        setCurrentView('home');
+        return;
+      }
       const nextView = parseRoute();
       if (nextView !== 'announcements') {
         setAnnSearch('');
@@ -2487,6 +2518,14 @@ export default function App() {
     setInvalidFieldId('');
     setDraftNotice('');
     setReturnToStatusCode('');
+    setForgotEmail('');
+    setForgotNotice('');
+    setResetNotice('');
+    setResetPasswordToken('');
+    setResetForm({ newPassword: '', confirmPassword: '' });
+    setShowResetPassword(false);
+    setAdminResetForm({ email: '', customPassword: '' });
+    setAdminResetResult(null);
     setPortalTab('login');
     setRegForm({
       email: '',
@@ -2708,6 +2747,135 @@ export default function App() {
       .finally(() => setAuthLoading(false));
   };
 
+  const handleForgotPassword = (e) => {
+    e.preventDefault();
+    if (authLoading) return;
+    const cleanEmail = String(forgotEmail || '').trim();
+    if (!cleanEmail || !isValidEmailFormat(cleanEmail)) {
+      setAuthError('กรุณากรอกอีเมลที่ถูกต้องสำหรับรับลิงก์ตั้งรหัสผ่านใหม่');
+      return;
+    }
+    setAuthError('');
+    setForgotNotice('');
+    setAuthLoading(true);
+    fetch(`${API_BASE}/auth/forgot-password`, buildApiFetchOptions({
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: cleanEmail })
+    }, ''))
+      .then(async (res) => {
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.success) {
+          setForgotNotice(
+            data.message ||
+              'หากอีเมลนี้ลงทะเบียนอยู่ในระบบ เราได้ส่งลิงก์สำหรับตั้งรหัสผ่านใหม่ไปยังกล่องจดหมายของคุณแล้ว (ลิงก์มีอายุ 30 นาที)'
+          );
+        } else {
+          setAuthError(data.message || 'ไม่สามารถส่งคำขอตั้งรหัสผ่านใหม่ได้ในขณะนี้');
+        }
+      })
+      .catch(() => {
+        setAuthError('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้ กรุณาลองใหม่อีกครั้ง');
+      })
+      .finally(() => setAuthLoading(false));
+  };
+
+  const handleResetPassword = (e) => {
+    e.preventDefault();
+    if (authLoading) return;
+    if (!resetPasswordToken || resetPasswordToken.length < 16) {
+      setAuthError('ลิงก์ตั้งรหัสผ่านใหม่ไม่ถูกต้อง กรุณาขอลิงก์ใหม่อีกครั้ง');
+      return;
+    }
+    if (!resetForm.newPassword || resetForm.newPassword.length < 8) {
+      setAuthError('รหัสผ่านใหม่ต้องมีความยาวอย่างน้อย 8 ตัวอักษร');
+      return;
+    }
+    if (resetForm.newPassword !== resetForm.confirmPassword) {
+      setAuthError('รหัสผ่านใหม่และการยืนยันรหัสผ่านไม่ตรงกัน');
+      return;
+    }
+    setAuthError('');
+    setResetNotice('');
+    setAuthLoading(true);
+    fetch(`${API_BASE}/auth/reset-password`, buildApiFetchOptions({
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        token: resetPasswordToken,
+        newPassword: resetForm.newPassword
+      })
+    }, ''))
+      .then(async (res) => {
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.success) {
+          setResetNotice(data.message || 'ตั้งรหัสผ่านใหม่เรียบร้อยแล้ว กรุณาเข้าสู่ระบบด้วยรหัสผ่านใหม่');
+          setResetForm({ newPassword: '', confirmPassword: '' });
+          setResetPasswordToken('');
+          if (window.location.hash.startsWith('#/reset-password')) {
+            window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#/`);
+          }
+          setPortalTab('login');
+        } else {
+          setAuthError(data.message || 'ลิงก์ตั้งรหัสผ่านใหม่ไม่ถูกต้องหรือหมดอายุแล้ว');
+        }
+      })
+      .catch(() => {
+        setAuthError('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้ กรุณาลองใหม่อีกครั้ง');
+      })
+      .finally(() => setAuthLoading(false));
+  };
+
+  const handleAdminResetUserPassword = (e) => {
+    e.preventDefault();
+    if (adminResetLoading) return;
+    const cleanEmail = String(adminResetForm.email || '').trim();
+    const customPass = String(adminResetForm.customPassword || '').trim();
+    if (!cleanEmail || !isValidEmailFormat(cleanEmail)) {
+      setJudgingError('กรุณากรอกอีเมลผู้ใช้ที่ต้องการรีเซ็ตรหัสผ่านให้ถูกต้อง');
+      return;
+    }
+    if (customPass && customPass.length < 8) {
+      setJudgingError('หากกำหนดรหัสผ่านเอง ต้องมีความยาวอย่างน้อย 8 ตัวอักษร');
+      return;
+    }
+    setJudgingError('');
+    setJudgingNotice('');
+    setAdminResetResult(null);
+    setAdminResetLoading(true);
+    fetch(`${API_BASE}/auth/admin/reset-password`, buildApiFetchOptions({
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: cleanEmail,
+        ...(customPass ? { newPassword: customPass } : {})
+      })
+    }))
+      .then(async (res) => {
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.success && data.data) {
+          setAdminResetResult(data.data);
+          setAdminResetForm({ email: '', customPassword: '' });
+          setJudgingNotice(data.message || `รีเซ็ตรหัสผ่านสำหรับ ${data.data.email} สำเร็จ`);
+        } else {
+          setJudgingError(data.message || 'ไม่สามารถรีเซ็ตรหัสผ่านผู้ใช้ได้');
+        }
+      })
+      .catch(() => {
+        setJudgingError('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้');
+      })
+      .finally(() => setAdminResetLoading(false));
+  };
+
+  const canEditSubmissionRecord = (rec) => {
+    if (!rec || !rec.id) return false;
+    if (user?.role === 'ADMIN') return true;
+    if (deadlinePassed) return false;
+    const recYear = Number(rec.year || activeCompetitionYear);
+    if (recYear !== Number(activeCompetitionYear)) return false;
+    return rec.status === 'DRAFT' || rec.status === 'SUBMITTED';
+  };
+
   const selectedSubmissionTier = dynamicLevels.find(
     l => (l.code || l.id) === subForm.educationLevel
   );
@@ -2858,74 +3026,113 @@ export default function App() {
       return;
     }
 
-    setSubError('');
-    setInvalidFieldId('');
-    setDraftNotice('');
-    setSubmissionLoading(true);
-
     const apiPayload = buildSubmissionApiPayload(subForm, false, user?.id || 'guest-user');
+    const isEditingSubmitted = Boolean(
+      subForm.id &&
+        mySubmissions.some((p) => p.id === subForm.id && p.status === 'SUBMITTED')
+    );
 
-    const finishSuccessSubmission = (code, serverData = null) => {
-      const submissionRecord = normalizeStatusDossier({
-        ...apiPayload,
-        ...(serverData || {}),
-        userId: user?.id || serverData?.userId || '',
-        canEditArtifacts: true,
-        trackingCode: code,
-        submittedAt: new Date().toLocaleDateString('th-TH', { day: 'numeric', month: 'long', year: 'numeric' }),
-        status: 'SUBMITTED',
-        rounds: {
-          round1: { label: 'รอบคัดเลือกเอกสาร', status: serverData?.round1Status || 'PENDING' },
-          round2: { label: 'รอบการประกวดออนไลน์', status: serverData?.round2Status || 'PENDING' },
-          round3: { label: 'รอบตัดสิน', status: serverData?.round3Status || 'PENDING', result: serverData?.round3Result || 'รอประกาศผล' }
+    const executeFinalSubmission = () => {
+      setSubError('');
+      setInvalidFieldId('');
+      setDraftNotice('');
+      setSubmissionLoading(true);
+
+      const finishSuccessSubmission = (code, serverData = null) => {
+        const submissionRecord = normalizeStatusDossier({
+          ...apiPayload,
+          ...(serverData || {}),
+          userId: user?.id || serverData?.userId || '',
+          canEditArtifacts: true,
+          trackingCode: code,
+          submittedAt: new Date().toLocaleDateString('th-TH', { day: 'numeric', month: 'long', year: 'numeric' }),
+          status: 'SUBMITTED',
+          rounds: {
+            round1: { label: 'รอบคัดเลือกเอกสาร', status: serverData?.round1Status || 'PENDING' },
+            round2: { label: 'รอบการประกวดออนไลน์', status: serverData?.round2Status || 'PENDING' },
+            round3: { label: 'รอบตัดสิน', status: serverData?.round3Status || 'PENDING', result: serverData?.round3Result || 'รอประกาศผล' }
+          },
+          feedback: 'เอกสารข้อเสนอโครงการได้รับการบันทึกในระบบเรียบร้อยแล้ว อยู่ระหว่างการตรวจสอบคุณสมบัติและเอกสารโดยคณะกรรมการ'
+        });
+
+        try {
+          const history = JSON.parse(localStorage.getItem('kmutnb_submissions_history') || '[]');
+          const safeRecord = stripIdCardsForStorage(submissionRecord);
+          const filtered = Array.isArray(history)
+            ? history.filter(item => item?.trackingCode !== code).map(stripIdCardsForStorage)
+            : [];
+          localStorage.setItem('kmutnb_submissions_history', JSON.stringify([safeRecord, ...filtered]));
+          localStorage.removeItem('kmutnb_draft_submission');
+        } catch {}
+
+        if (authToken || user) {
+          fetchMySubmissions(authToken);
+        }
+        const emptyNext = createInitialSubmissionForm();
+        setSubSuccess(submissionRecord);
+        setSubForm(emptyNext);
+        setPortalBaselineJson(JSON.stringify(emptyNext));
+        setSubmissionStep(1);
+        if (!prefersReducedMotion()) {
+          fireConfetti({ particleCount: 120, spread: 80, origin: { y: 0.6 } });
+        }
+      };
+
+      fetch(`${API_BASE}/submissions`, buildApiFetchOptions({
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
         },
-        feedback: 'เอกสารข้อเสนอโครงการได้รับการบันทึกในระบบเรียบร้อยแล้ว อยู่ระหว่างการตรวจสอบคุณสมบัติและเอกสารโดยคณะกรรมการ'
-      });
-
-      try {
-        const history = JSON.parse(localStorage.getItem('kmutnb_submissions_history') || '[]');
-        const safeRecord = stripIdCardsForStorage(submissionRecord);
-        const filtered = Array.isArray(history)
-          ? history.filter(item => item?.trackingCode !== code).map(stripIdCardsForStorage)
-          : [];
-        localStorage.setItem('kmutnb_submissions_history', JSON.stringify([safeRecord, ...filtered]));
-        localStorage.removeItem('kmutnb_draft_submission');
-      } catch {}
-
-      if (authToken || user) {
-        fetchMySubmissions(authToken);
-      }
-      const emptyNext = createInitialSubmissionForm();
-      setSubSuccess(submissionRecord);
-      setSubForm(emptyNext);
-      setPortalBaselineJson(JSON.stringify(emptyNext));
-      setSubmissionStep(1);
-      if (!prefersReducedMotion()) {
-        fireConfetti({ particleCount: 120, spread: 80, origin: { y: 0.6 } });
-      }
+        body: JSON.stringify(apiPayload)
+      }))
+        .then(res => res.json())
+        .then(data => {
+          if (data.success && data.data?.trackingCode) {
+            finishSuccessSubmission(data.data.trackingCode, data.data);
+          } else {
+            setSubError(data.message || 'ไม่สามารถบันทึกการส่งผลงานได้ กรุณาตรวจสอบข้อมูลและลองใหม่อีกครั้ง');
+            scrollPortalErrorIntoView();
+          }
+        })
+        .catch(() => {
+          setSubError('ไม่สามารถเชื่อมต่อระบบเซิร์ฟเวอร์ได้ กรุณากด “บันทึกแบบร่าง” เพื่อสำรองข้อมูลไว้ในเครื่องและลองส่งใหม่อีกครั้ง');
+          scrollPortalErrorIntoView();
+        })
+        .finally(() => setSubmissionLoading(false));
     };
 
-    fetch(`${API_BASE}/submissions`, buildApiFetchOptions({
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json'
+    const matchedCat = activeDomains.find(d => d.id === subForm.category);
+    const matchedLvl = dynamicLevels.find(l => (l.code || l.id) === subForm.educationLevel);
+    setConfirmModal({
+      type: 'submission_review',
+      title: isEditingSubmitted
+        ? 'ตรวจสอบข้อมูลก่อนบันทึกการแก้ไข'
+        : 'ตรวจสอบข้อมูลก่อนส่งผลงานฉบับสมบูรณ์',
+      message: isEditingSubmitted
+        ? `ยืนยันบันทึกการแก้ไขข้อมูลผลงาน "${subForm.titleTh}" และส่งอีเมลยืนยันฉบับอัปเดตไปยังบัญชีของคุณหรือไม่?`
+        : 'กรุณาตรวจสอบความถูกต้องของข้อมูล อีเมลติดต่อ และไฟล์ประกอบ ก่อนยืนยันส่งผลงานเข้าประกวด',
+      reviewSummary: {
+        trackingCode: subForm.trackingCode || '',
+        titleTh: subForm.titleTh,
+        categoryName: matchedCat?.titleTh || subForm.category,
+        levelName: matchedLvl?.nameTh || subForm.educationLevel,
+        teamName: subForm.teamName || 'ทีมสร้างสรรค์นวัตกรรม',
+        memberCount: Array.isArray(subForm.members) ? subForm.members.length : 1,
+        accountEmail: user?.email || '',
+        coordEmail: subForm.primaryCoordinator?.email || '',
+        coordPhone: subForm.primaryCoordinator?.phone || '',
+        hasProposalPdf: Boolean(subForm.documentUrl),
+        hasVideo: Boolean(subForm.videoUrl),
+        hasCoverImage: Boolean(subForm.coverImage),
       },
-      body: JSON.stringify(apiPayload)
-    }))
-      .then(res => res.json())
-      .then(data => {
-        if (data.success && data.data?.trackingCode) {
-          finishSuccessSubmission(data.data.trackingCode, data.data);
-        } else {
-          setSubError(data.message || 'ไม่สามารถบันทึกการส่งผลงานได้ กรุณาตรวจสอบข้อมูลและลองใหม่อีกครั้ง');
-          scrollPortalErrorIntoView();
-        }
-      })
-      .catch(() => {
-        setSubError('ไม่สามารถเชื่อมต่อระบบเซิร์ฟเวอร์ได้ กรุณากด “บันทึกแบบร่าง” เพื่อสำรองข้อมูลไว้ในเครื่องและลองส่งใหม่อีกครั้ง');
-        scrollPortalErrorIntoView();
-      })
-      .finally(() => setSubmissionLoading(false));
+      confirmLabel: isEditingSubmitted ? 'ยืนยันบันทึกการแก้ไขผลงาน' : 'ยืนยันส่งผลงานฉบับสมบูรณ์',
+      cancelLabel: 'กลับไปแก้ไข',
+      tone: 'primary',
+      onConfirm: () => {
+        setConfirmModal(null);
+        executeFinalSubmission();
+      }
+    });
   };
 
   const executeStatusSearch = (rawQuery, tokenOverride = authToken) => {
@@ -5782,7 +5989,9 @@ export default function App() {
                 <h2 id="portal-modal-title" style={{ fontSize: '1.35rem', margin: 0 }}>
                   {!user && portalTab === 'login'
                     ? 'เข้าสู่ระบบ (ผู้สมัคร / กรรมการ / เจ้าหน้าที่)'
-                    : 'บัญชีผู้สมัครและยื่นผลงานประกวด'}
+                    : !user && (portalTab === 'forgot' || portalTab === 'reset')
+                      ? 'กู้คืนและตั้งรหัสผ่านใหม่'
+                      : 'บัญชีผู้สมัครและยื่นผลงานประกวด'}
                 </h2>
               </div>
               <button
@@ -5797,7 +6006,11 @@ export default function App() {
             <p className="modal-reassurance-line">
               {!user && portalTab === 'login'
                 ? 'ใช้อีเมลและรหัสผ่านที่ลงทะเบียนไว้เพื่อเข้าใช้งานระบบตามสิทธิ์บัญชีของคุณ'
-                : 'กรอกครบ 3 ขั้นตอนหรือบันทึกแบบร่างไว้แก้ไขต่อได้จนถึงวันปิดรับสมัคร — สมัครฟรีไม่มีค่าใช้จ่าย'}
+                : !user && portalTab === 'forgot'
+                  ? 'กรอกอีเมลที่ใช้ลงทะเบียนเพื่อรับลิงก์ตั้งรหัสผ่านใหม่ทางอีเมล (ลิงก์มีอายุ 30 นาที)'
+                  : !user && portalTab === 'reset'
+                    ? 'กำหนดรหัสผ่านใหม่ (อย่างน้อย 8 ตัวอักษร) เพื่อกลับเข้าใช้งานบัญชีของคุณ'
+                    : 'กรอกครบ 3 ขั้นตอนหรือบันทึกแบบร่างไว้แก้ไขต่อได้จนถึงวันปิดรับสมัคร — สมัครฟรีไม่มีค่าใช้จ่าย'}
             </p>
 
             <div className="modal-tabs">
@@ -5806,16 +6019,16 @@ export default function App() {
                   <button
                     type="button"
                     aria-pressed={portalTab === 'register'}
-                    onClick={() => { setAuthError(''); setPortalTab('register'); }}
+                    onClick={() => { setAuthError(''); setForgotNotice(''); setPortalTab('register'); }}
                     className={`modal-tab-btn ${portalTab === 'register' ? 'active' : ''}`}
                   >
                     ลงทะเบียนบัญชีใหม่
                   </button>
                   <button
                     type="button"
-                    aria-pressed={portalTab === 'login'}
-                    onClick={() => { setAuthError(''); setPortalTab('login'); }}
-                    className={`modal-tab-btn ${portalTab === 'login' ? 'active' : ''}`}
+                    aria-pressed={portalTab === 'login' || portalTab === 'forgot' || portalTab === 'reset'}
+                    onClick={() => { setAuthError(''); setForgotNotice(''); setPortalTab('login'); }}
+                    className={`modal-tab-btn ${['login', 'forgot', 'reset'].includes(portalTab) ? 'active' : ''}`}
                   >
                     เข้าสู่ระบบ
                   </button>
@@ -5833,9 +6046,14 @@ export default function App() {
               )}
             </div>
 
-            {!user && authError && (portalTab === 'register' || portalTab === 'login') && (
+            {!user && authError && ['register', 'login', 'forgot', 'reset'].includes(portalTab) && (
               <div role="alert" className="editorial-alert-error">
                 {authError}
+              </div>
+            )}
+            {!user && resetNotice && portalTab === 'login' && (
+              <div role="status" className="editorial-alert-success" style={{ marginBottom: '12px' }}>
+                {resetNotice}
               </div>
             )}
 
@@ -5988,6 +6206,151 @@ export default function App() {
                   <LogIn className="w-4 h-4" />
                   <span>{authLoading ? 'กำลังเข้าสู่ระบบ...' : 'เข้าสู่ระบบ'}</span>
                 </button>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginTop: '12px' }}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthError('');
+                      setForgotNotice('');
+                      setForgotEmail(regForm.email || '');
+                      setPortalTab('forgot');
+                    }}
+                    style={{
+                      background: 'transparent',
+                      border: 'none',
+                      padding: '6px 0',
+                      minHeight: '44px',
+                      color: 'var(--kmutnb-vermilion)',
+                      fontSize: '0.86rem',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                      textDecoration: 'underline'
+                    }}
+                  >
+                    ลืมรหัสผ่าน?
+                  </button>
+                  <span style={{ fontSize: '0.78rem', color: 'var(--ink-muted)' }}>
+                    หากมีปัญหาเข้าสู่ระบบ ติดต่อเจ้าหน้าที่โครงการได้
+                  </span>
+                </div>
+              </form>
+            )}
+
+            {/* TAB: FORGOT PASSWORD */}
+            {!user && portalTab === 'forgot' && (
+              <form noValidate onSubmit={handleForgotPassword}>
+                {forgotNotice && (
+                  <div role="status" className="editorial-alert-success" style={{ marginBottom: '12px' }}>
+                    {forgotNotice}
+                  </div>
+                )}
+                <div className="form-group">
+                  <label htmlFor="forgot-email" className="form-label">อีเมลที่ใช้ลงทะเบียน *</label>
+                  <input
+                    id="forgot-email"
+                    type="email"
+                    required
+                    autoComplete="email"
+                    className="form-input"
+                    placeholder="name@example.com"
+                    value={forgotEmail}
+                    onChange={e => setForgotEmail(e.target.value)}
+                  />
+                </div>
+                <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginTop: '8px' }}>
+                  <button type="submit" disabled={authLoading} className="btn-solid-primary" style={{ flex: '1 1 200px', minHeight: '44px' }}>
+                    <Send className="w-4 h-4" />
+                    <span>{authLoading ? 'กำลังส่งคำขอ...' : 'ส่งลิงก์ตั้งรหัสผ่านใหม่'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthError('');
+                      setForgotNotice('');
+                      setPortalTab('login');
+                    }}
+                    className="btn-outline-editorial"
+                    style={{ minHeight: '44px' }}
+                  >
+                    <ArrowLeft className="w-4 h-4" />
+                    <span>กลับหน้าเข้าสู่ระบบ</span>
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {/* TAB: RESET PASSWORD */}
+            {!user && portalTab === 'reset' && (
+              <form noValidate onSubmit={handleResetPassword}>
+                <div className="form-group">
+                  <label htmlFor="reset-new-password" className="form-label">รหัสผ่านใหม่ (อย่างน้อย 8 ตัวอักษร) *</label>
+                  <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                    <input
+                      id="reset-new-password"
+                      type={showResetPassword ? 'text' : 'password'}
+                      required
+                      minLength={8}
+                      autoComplete="new-password"
+                      className="form-input"
+                      style={{ paddingRight: '48px' }}
+                      placeholder="••••••••"
+                      value={resetForm.newPassword}
+                      onChange={e => setResetForm(prev => ({ ...prev, newPassword: e.target.value }))}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowResetPassword(prev => !prev)}
+                      aria-label={showResetPassword ? 'ซ่อนรหัสผ่านใหม่' : 'แสดงรหัสผ่านใหม่'}
+                      aria-pressed={showResetPassword}
+                      style={{
+                        position: 'absolute',
+                        right: '4px',
+                        minWidth: '44px',
+                        minHeight: '44px',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        background: 'transparent',
+                        border: 'none',
+                        color: 'var(--ink-muted)',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      {showResetPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </div>
+                <div className="form-group">
+                  <label htmlFor="reset-confirm-password" className="form-label">ยืนยันรหัสผ่านใหม่อีกครั้ง *</label>
+                  <input
+                    id="reset-confirm-password"
+                    type={showResetPassword ? 'text' : 'password'}
+                    required
+                    minLength={8}
+                    autoComplete="new-password"
+                    className="form-input"
+                    placeholder="••••••••"
+                    value={resetForm.confirmPassword}
+                    onChange={e => setResetForm(prev => ({ ...prev, confirmPassword: e.target.value }))}
+                  />
+                </div>
+                <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginTop: '8px' }}>
+                  <button type="submit" disabled={authLoading} className="btn-solid-primary" style={{ flex: '1 1 200px', minHeight: '44px' }}>
+                    <KeyRound className="w-4 h-4" />
+                    <span>{authLoading ? 'กำลังบันทึกรหัสผ่าน...' : 'ยืนยันตั้งรหัสผ่านใหม่'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthError('');
+                      setPortalTab('forgot');
+                    }}
+                    className="btn-outline-editorial"
+                    style={{ minHeight: '44px' }}
+                  >
+                    <span>ขอลิงก์ใหม่</span>
+                  </button>
+                </div>
               </form>
             )}
 
@@ -6108,7 +6471,7 @@ export default function App() {
                                   </div>
                                 </div>
                                 <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                                  {(!deadlinePassed || user?.role === 'ADMIN') && (
+                                  {canEditSubmissionRecord(proj) && (
                                     <button
                                       type="button"
                                       onClick={() => {
@@ -6117,7 +6480,9 @@ export default function App() {
                                           setSubSuccess(null);
                                           setSubError('');
                                           setInvalidFieldId('');
-                                          setDraftNotice(`กำลังแก้ไขโครงการ ${proj.trackingCode} (สามารถแก้ไขข้อมูลและบันทึกซ้ำได้จนถึงวันปิดรับสมัคร)`);
+                                          setDraftNotice(
+                                            `กำลังแก้ไขโครงการ ${proj.trackingCode} (แก้ไขข้อมูลและเปลี่ยนไฟล์ได้จนถึงวันปิดรับสมัคร หรือก่อนเจ้าหน้าที่รับเข้าตรวจคัดกรอง)`
+                                          );
                                           setSubForm(hydrated);
                                           setPortalBaselineJson(JSON.stringify(hydrated));
                                           setSubmissionStep(1);
@@ -6188,9 +6553,14 @@ export default function App() {
                     <CheckCircle2 className="w-14 h-14" style={{ margin: '0 auto 14px', color: 'var(--status-success-ink)' }} />
                     <h3 style={{ fontSize: '1.35rem', marginBottom: '8px' }}>ยื่นผลงานเรียบร้อยแล้ว!</h3>
                     <p style={{ fontSize: '0.9rem', color: 'var(--ink-secondary)', marginBottom: '12px' }}>รหัสติดตามผลงานของคุณคือ:</p>
-                    <div style={{ fontFamily: 'var(--font-mono)', fontSize: '1.55rem', fontWeight: 800, color: 'var(--kmutnb-vermilion)', background: 'var(--bg-canvas)', padding: '14px', borderRadius: '12px', border: '1px solid var(--border-strong)', marginBottom: '16px' }}>
+                    <div style={{ fontFamily: 'var(--font-mono)', fontSize: '1.55rem', fontWeight: 800, color: 'var(--kmutnb-vermilion)', background: 'var(--bg-canvas)', padding: '14px', borderRadius: '12px', border: '1px solid var(--border-strong)', marginBottom: '10px' }}>
                       {subSuccess.trackingCode}
                     </div>
+                    {user?.email && (
+                      <p style={{ fontSize: '0.84rem', color: 'var(--ink-secondary)', marginBottom: '16px' }}>
+                        ระบบได้ส่งอีเมลยืนยันพร้อมรหัสติดตามผลงานไปยัง <strong>{user.email}</strong> เรียบร้อยแล้ว
+                      </p>
+                    )}
                     <div style={{ display: 'flex', gap: '10px', justifyContent: 'center', flexWrap: 'wrap', marginBottom: '18px' }}>
                       <button
                         type="button"
@@ -6212,6 +6582,19 @@ export default function App() {
                       >
                         <Copy className="w-4 h-4" />
                         <span>{copiedTrackingCode ? 'คัดลอกรหัสแล้ว!' : 'คัดลอกรหัสติดตาม'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openPrintableSubmissionReceipt(subSuccess, {
+                            year: activeCompetitionYear,
+                            onBlocked: () => showShareToast('เบราว์เซอร์บล็อกหน้าต่างพิมพ์ กรุณาอนุญาตป๊อปอัปเพื่อพิมพ์ใบยืนยัน')
+                          })
+                        }
+                        className="btn-outline-editorial"
+                      >
+                        <Printer className="w-4 h-4" />
+                        <span>พิมพ์ / บันทึกใบยืนยันการสมัคร (PDF)</span>
                       </button>
                       <button
                         type="button"
@@ -7354,28 +7737,44 @@ export default function App() {
                       </div>
                     )}
 
-                    <div style={{ display: 'flex', gap: '12px', marginTop: '20px', borderTop: '1px solid var(--border-hairline)', paddingTop: '16px', flexWrap: 'wrap' }}>
-                      <button
-                        type="button"
-                        disabled={submissionLoading || (deadlinePassed && user?.role !== 'ADMIN')}
-                        onClick={() => handleSubmission(true)}
-                        className="btn-outline-editorial"
-                        style={{ flex: '1 1 200px' }}
-                      >
-                        <Save className="w-4 h-4" />
-                        <span>{submissionLoading ? 'กำลังบันทึก...' : 'บันทึกแบบร่าง'}</span>
-                      </button>
-                      <button
-                        type="button"
-                        disabled={submissionLoading || ((isRegistrationExpired || deadlinePassed) && user?.role !== 'ADMIN')}
-                        onClick={() => handleSubmission(false)}
-                        className="btn-solid-primary"
-                        style={{ flex: '1 1 200px' }}
-                      >
-                        <Send className="w-4 h-4" />
-                        <span>{submissionLoading ? 'กำลังส่ง...' : 'ส่งผลงานฉบับสมบูรณ์'}</span>
-                      </button>
-                    </div>
+                    {(() => {
+                      const isEditingSubmitted = Boolean(
+                        subForm.id &&
+                          mySubmissions.some((p) => p.id === subForm.id && p.status === 'SUBMITTED')
+                      );
+                      return (
+                        <div style={{ display: 'flex', gap: '12px', marginTop: '20px', borderTop: '1px solid var(--border-hairline)', paddingTop: '16px', flexWrap: 'wrap' }}>
+                          {(!isEditingSubmitted || user?.role === 'ADMIN') && (
+                            <button
+                              type="button"
+                              disabled={submissionLoading || (deadlinePassed && user?.role !== 'ADMIN')}
+                              onClick={() => handleSubmission(true)}
+                              className="btn-outline-editorial"
+                              style={{ flex: '1 1 200px' }}
+                            >
+                              <Save className="w-4 h-4" />
+                              <span>{submissionLoading ? 'กำลังบันทึก...' : 'บันทึกแบบร่าง'}</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            disabled={submissionLoading || ((isRegistrationExpired || deadlinePassed) && user?.role !== 'ADMIN')}
+                            onClick={() => handleSubmission(false)}
+                            className="btn-solid-primary"
+                            style={{ flex: '1 1 200px' }}
+                          >
+                            <Send className="w-4 h-4" />
+                            <span>
+                              {submissionLoading
+                                ? 'กำลังส่ง...'
+                                : isEditingSubmitted
+                                  ? 'บันทึกการแก้ไขผลงาน'
+                                  : 'ส่งผลงานฉบับสมบูรณ์'}
+                            </span>
+                          </button>
+                        </div>
+                      );
+                    })()}
                   </fieldset>
                 )}
               </div>
@@ -7671,7 +8070,21 @@ export default function App() {
                     <strong style={{ color: 'var(--ink-primary)', fontSize: '0.9rem' }}>ไฟล์ประกอบผลงาน (5 รายการ)</strong>
                     {user && (statusResult.canEditArtifacts || statusResult.userId === user.id || user.role === 'ADMIN') ? (
                       <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                        {(!deadlinePassed || user?.role === 'ADMIN') && statusResult.id && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            openPrintableSubmissionReceipt(statusResult, {
+                              year: statusResult.year || activeCompetitionYear,
+                              onBlocked: () => showShareToast('เบราว์เซอร์บล็อกหน้าต่างพิมพ์ กรุณาอนุญาตป๊อปอัปเพื่อพิมพ์ใบยืนยัน')
+                            })
+                          }
+                          className="btn-outline-editorial"
+                          style={{ padding: '5px 12px', fontSize: '0.78rem', minHeight: '44px' }}
+                        >
+                          <Printer className="w-3.5 h-3.5" />
+                          <span>พิมพ์ / บันทึกใบยืนยันการสมัคร (PDF)</span>
+                        </button>
+                        {canEditSubmissionRecord(statusResult) && (
                           <button
                             type="button"
                             onClick={() => {
@@ -7680,6 +8093,9 @@ export default function App() {
                               setPortalBaselineJson(JSON.stringify(hydrated));
                               setSubmissionStep(1);
                               setSubSuccess(null);
+                              setDraftNotice(
+                                `กำลังแก้ไขโครงการ ${statusResult.trackingCode} (แก้ไขข้อมูลและเปลี่ยนไฟล์ได้จนถึงวันปิดรับสมัคร หรือก่อนเจ้าหน้าที่รับเข้าตรวจคัดกรอง)`
+                              );
                               setShowMyProjectsPanel(false);
                               setShowStatusModal(false);
                               setShowPortalModal(true);
@@ -9864,6 +10280,92 @@ export default function App() {
                     </div>
                   ))}
                 </div>
+
+                {/* Admin Fallback: Reset User / Contestant Password */}
+                <form
+                  noValidate
+                  onSubmit={handleAdminResetUserPassword}
+                  className="admin-panel-section"
+                  style={{ marginTop: '18px' }}
+                >
+                  <h3 style={{ margin: '0 0 6px 0', color: 'var(--ink-primary)', fontSize: '0.96rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <KeyRound className="w-4 h-4" style={{ color: 'var(--kmutnb-vermilion)' }} />
+                    <span>รีเซ็ตรหัสผ่านให้ผู้สมัคร / กรรมการ (กรณีผู้สมัครไม่ได้รับอีเมลหรือเข้าบัญชีไม่ได้)</span>
+                  </h3>
+                  <p style={{ fontSize: '0.8rem', color: 'var(--ink-secondary)', marginTop: 0, marginBottom: '12px' }}>
+                    กรอกอีเมลของบัญชีผู้สมัครหรือกรรมการ ระบบจะสร้างรหัสผ่านชั่วคราวให้ทราบทันที (หรือกรอกรหัสผ่านใหม่ที่ต้องการเอง)
+                  </p>
+                  <div className="form-grid-2 form-row-gap">
+                    <div className="form-group" style={{ marginBottom: 0 }}>
+                      <label htmlFor="admin-reset-user-email" className="form-label">อีเมลบัญชีผู้ใช้ *</label>
+                      <input
+                        id="admin-reset-user-email"
+                        type="email"
+                        required
+                        className="form-input"
+                        placeholder="contestant@example.com"
+                        value={adminResetForm.email}
+                        onChange={e => setAdminResetForm(prev => ({ ...prev, email: e.target.value }))}
+                      />
+                    </div>
+                    <div className="form-group" style={{ marginBottom: 0 }}>
+                      <label htmlFor="admin-reset-custom-pass" className="form-label">รหัสผ่านใหม่ (เว้นว่างให้ระบบสุ่มอัตโนมัติ)</label>
+                      <input
+                        id="admin-reset-custom-pass"
+                        type="text"
+                        className="form-input"
+                        placeholder="อย่างน้อย 8 ตัวอักษร (ถ้าต้องการกำหนดเอง)"
+                        value={adminResetForm.customPassword}
+                        onChange={e => setAdminResetForm(prev => ({ ...prev, customPassword: e.target.value }))}
+                      />
+                    </div>
+                  </div>
+                  <div style={{ marginTop: '12px' }}>
+                    <button type="submit" disabled={adminResetLoading} className="btn-outline-editorial" style={{ minHeight: '44px', fontSize: '0.84rem' }}>
+                      <KeyRound className="w-4 h-4" />
+                      <span>{adminResetLoading ? 'กำลังรีเซ็ตรหัสผ่าน...' : 'สร้างรหัสผ่านชั่วคราว'}</span>
+                    </button>
+                  </div>
+                  {adminResetResult && (
+                    <div
+                      role="status"
+                      style={{
+                        marginTop: '12px',
+                        padding: '12px 14px',
+                        borderRadius: '10px',
+                        background: 'var(--status-success-bg)',
+                        border: '1px solid var(--status-success-border)',
+                        color: 'var(--status-success-ink)',
+                        fontSize: '0.84rem',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        flexWrap: 'wrap',
+                        gap: '10px'
+                      }}
+                    >
+                      <div>
+                        รหัสผ่านชั่วคราวสำหรับ <strong>{adminResetResult.email}</strong>:{' '}
+                        <code style={{ fontFamily: 'var(--font-mono)', fontWeight: 800, fontSize: '0.96rem', padding: '2px 8px', background: 'rgba(255,255,255,0.75)', borderRadius: '6px' }}>
+                          {adminResetResult.temporaryPassword}
+                        </code>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn-outline-editorial"
+                        style={{ minHeight: '44px', padding: '4px 12px', fontSize: '0.78rem' }}
+                        onClick={() => {
+                          navigator.clipboard?.writeText?.(adminResetResult.temporaryPassword)
+                            .then(() => setJudgingNotice(`คัดลอกรหัสผ่านชั่วคราวของ ${adminResetResult.email} แล้ว`))
+                            .catch(() => {});
+                        }}
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>คัดลอกรหัส</span>
+                      </button>
+                    </div>
+                  )}
+                </form>
               </div>
             )}
 
@@ -10903,6 +11405,54 @@ export default function App() {
             <p style={{ margin: '0 0 16px 0', fontSize: '0.9rem', color: 'var(--ink-secondary)', lineHeight: 1.6 }}>
               {confirmModal.message}
             </p>
+
+            {confirmModal.type === 'submission_review' && confirmModal.reviewSummary && (
+              <div
+                style={{
+                  padding: '12px 14px',
+                  borderRadius: '10px',
+                  background: 'var(--bg-canvas)',
+                  border: '1px solid var(--border-hairline)',
+                  marginBottom: '16px',
+                  fontSize: '0.84rem',
+                  lineHeight: 1.6,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '4px'
+                }}
+              >
+                {confirmModal.reviewSummary.trackingCode && (
+                  <div>
+                    <strong>รหัสผลงาน:</strong>{' '}
+                    <span style={{ fontFamily: 'var(--font-mono)', color: 'var(--kmutnb-vermilion)', fontWeight: 700 }}>
+                      {confirmModal.reviewSummary.trackingCode}
+                    </span>
+                  </div>
+                )}
+                <div><strong>ชื่อผลงาน:</strong> {confirmModal.reviewSummary.titleTh}</div>
+                <div><strong>หมวดนวัตกรรม:</strong> {confirmModal.reviewSummary.categoryName}</div>
+                <div><strong>ประเภทการแข่งขัน:</strong> {confirmModal.reviewSummary.levelName}</div>
+                <div>
+                  <strong>ทีม:</strong> {confirmModal.reviewSummary.teamName} ({confirmModal.reviewSummary.memberCount} คน)
+                </div>
+                <div>
+                  <strong>อีเมลรับผล &amp; ยืนยัน:</strong>{' '}
+                  <span style={{ color: 'var(--kmutnb-vermilion)', fontWeight: 700 }}>
+                    {confirmModal.reviewSummary.accountEmail || '-'}
+                  </span>
+                  {confirmModal.reviewSummary.coordEmail &&
+                    confirmModal.reviewSummary.coordEmail !== confirmModal.reviewSummary.accountEmail && (
+                      <span> (CC: {confirmModal.reviewSummary.coordEmail})</span>
+                    )}
+                </div>
+                <div>
+                  <strong>ไฟล์หลัก:</strong>{' '}
+                  PDF ข้อเสนอ ({confirmModal.reviewSummary.hasProposalPdf ? 'แนบแล้ว' : 'ยังไม่แนบ'}) •{' '}
+                  วิดีโอ ({confirmModal.reviewSummary.hasVideo ? 'แนบแล้ว' : 'ยังไม่แนบ'}) •{' '}
+                  รูปชิ้นงาน ({confirmModal.reviewSummary.hasCoverImage ? 'แนบแล้ว' : 'ยังไม่แนบ'})
+                </div>
+              </div>
+            )}
 
             {(confirmModal.showFeedbackInput || confirmModal.type === 'award_winner') && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '18px' }}>

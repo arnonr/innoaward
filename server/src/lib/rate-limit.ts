@@ -119,3 +119,8 @@ export const authRegisterLimiter = new SlidingWindowRateLimiter({
   windowMs: 15 * 60 * 1000,
   maxAttempts: 5,
 });
+
+export const authForgotPasswordLimiter = new SlidingWindowRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  maxAttempts: 5,
+});

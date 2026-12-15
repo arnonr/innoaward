@@ -3,6 +3,7 @@ import { Elysia } from "elysia";
 import { submissionsController } from "../src/modules/submissions/submissions.controller";
 import { authController } from "../src/modules/auth/auth.controller";
 import { prisma } from "../src/lib/prisma";
+import { clearTestEmailOutbox, testEmailOutbox } from "../src/lib/mailer";
 import { EvaluationRound, Role } from "@prisma/client";
 
 describe("Submissions & Tracking Module (/api/submissions)", () => {
@@ -320,8 +321,9 @@ describe("Submissions & Tracking Module (/api/submissions)", () => {
     expect(updateJson.data.titleTh).toContain("แก้ไขครั้งที่ 1");
     expect(updateJson.data.status).toBe("SUBMITTED");
 
-    // Once SUBMITTED, contestant can no longer overwrite full form via POST /api/submissions (F-15)
-    const postSubmitEditRes = await app.handle(
+    // Once SUBMITTED, owner cannot downgrade back to DRAFT (400), CAN update while SUBMITTED (200 + confirmation email),
+    // and is blocked (403) once status advances to UNDER_REVIEW
+    const downgradeRes = await app.handle(
       new Request("http://localhost/api/submissions", {
         method: "POST",
         headers: {
@@ -330,16 +332,102 @@ describe("Submissions & Tracking Module (/api/submissions)", () => {
         },
         body: JSON.stringify({
           id: secondSubmissionId,
-          titleTh: "พยายามแก้ไขหลังส่งแล้ว",
+          titleTh: "พยายามถอยกลับเป็นฉบับร่าง",
           category: "others",
           educationLevel: "higher_education",
           teamName: "เขาชื่ออะไร",
+          isDraft: true,
+        }),
+      })
+    );
+    expect(downgradeRes.status).toBe(400);
+
+    clearTestEmailOutbox();
+    const submittedEditRes = await app.handle(
+      new Request("http://localhost/api/submissions", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${contestantToken}`,
+        },
+        body: JSON.stringify({
+          id: secondSubmissionId,
+          titleTh: "เครื่องเชื่อมท่อ HDPE อัตโนมัติ (แก้ไขขณะ SUBMITTED)",
+          titleEn: "Smart HDPE Pipe Welding Controller",
+          category: "others",
+          educationLevel: "higher_education",
+          teamName: "เขาชื่ออะไร",
+          affiliation: "คณะครุศาสตร์อุตสาหกรรม มหาวิทยาลัยเทคโนโลยีพระจอมเกล้าพระนครเหนือ",
+          advisorName: "อ.สมมติ ทดสอบระบบ",
+          abstractTh: "ระบบควบคุมและบันทึกข้อมูลการเชื่อมท่อ HDPE แบบ Butt Fusion",
+          members: [
+            { fullName: "อ.สมมติ ทดสอบระบบ", role: "หัวหน้าทีม", idCard: "5-1601-00000-00-1" },
+            { fullName: "นาย นวัตกร วิจัยดี", role: "สมาชิก", idCard: "1100100234567" },
+          ],
+          primaryCoordinator: {
+            name: "อ.สมมติ ทดสอบระบบ",
+            idCard: "5-1601-00000-00-1",
+            phone: "089-000-1234",
+            email: "mock-lead@example.ac.th",
+          },
+          secondaryCoordinator: {
+            name: "อ.สมมติ ทดสอบระบบ",
+            idCard: "AA9876543",
+            phone: "089-000-1234",
+            email: "mock-backup@example.ac.th",
+          },
+          files: {
+            proposalPdfUrl: "https://drive.google.com/proposal.pdf",
+            videoUrl: "https://youtube.com/watch?v=hdpe123",
+            imageUrl: "/hdpe-poster.jpg",
+          },
           hasPrototypeConfirmed: true,
           isDraft: false,
         }),
       })
     );
-    expect(postSubmitEditRes.status).toBe(403);
+    expect(submittedEditRes.status).toBe(200);
+    const submittedEditJson: any = await submittedEditRes.json();
+    expect(submittedEditJson.data.status).toBe("SUBMITTED");
+    expect(submittedEditJson.data.titleTh).toContain("แก้ไขขณะ SUBMITTED");
+    const confirmEmail = testEmailOutbox.find(
+      (m) => m.kind === "submission_confirmation" && m.to === freshEmail
+    );
+    expect(confirmEmail).toBeDefined();
+    expect(confirmEmail?.cc).toBe("mock-lead@example.ac.th");
+    expect(confirmEmail?.text).toContain(secondTrackingCode);
+
+    // Advance temporarily to UNDER_REVIEW -> owner edit is locked with 403, then restore SUBMITTED
+    await prisma.submission.update({
+      where: { id: secondSubmissionId },
+      data: { status: "UNDER_REVIEW" },
+    });
+    try {
+      const lockedEditRes = await app.handle(
+        new Request("http://localhost/api/submissions", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${contestantToken}`,
+          },
+          body: JSON.stringify({
+            id: secondSubmissionId,
+            titleTh: "พยายามแก้ไขหลังเจ้าหน้าที่รับตรวจ",
+            category: "others",
+            educationLevel: "higher_education",
+            teamName: "เขาชื่ออะไร",
+            hasPrototypeConfirmed: true,
+            isDraft: false,
+          }),
+        })
+      );
+      expect(lockedEditRes.status).toBe(403);
+    } finally {
+      await prisma.submission.update({
+        where: { id: secondSubmissionId },
+        data: { status: "SUBMITTED" },
+      });
+    }
   });
 
   test("GET /api/submissions/status/:trackingCode redacts PII & private artifacts for public, encrypts idCards at rest, and unmasks for owner", async () => {
@@ -1490,5 +1578,25 @@ describe("Submissions & Tracking Module (/api/submissions)", () => {
     });
     expect(updatedDbSub?.category.code).toBe("agri_food");
     expect(updatedDbSub?.competitionYearCategory?.categoryId).toBe(updatedDbSub?.categoryId);
+
+    // Admin returning submission to DRAFT queues a notification email with feedback
+    clearTestEmailOutbox();
+    const returnDraftRes = await app.handle(
+      new Request(`http://localhost/api/submissions/${subId}/status`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({
+          status: "DRAFT",
+          feedback: "กรุณาอัปโหลดไฟล์ PDF แบบฟอร์มเวอร์ชันล่าสุด",
+        }),
+      })
+    );
+    expect(returnDraftRes.status).toBe(200);
+    const returnMail = testEmailOutbox.find((m) => m.kind === "submission_returned_draft");
+    expect(returnMail).toBeDefined();
+    expect(returnMail?.text).toContain("กรุณาอัปโหลดไฟล์ PDF แบบฟอร์มเวอร์ชันล่าสุด");
   });
 });

@@ -1,7 +1,14 @@
+import { createHash, randomBytes } from 'node:crypto';
 import { Elysia } from 'elysia';
 import { prisma } from '../../lib/prisma';
 import { getDummyPasswordHash, hashPassword, verifyPassword } from '../../lib/auth-utils';
-import { authLoginLimiter, authRegisterLimiter, buildIpEmailRateLimitKey } from '../../lib/rate-limit';
+import {
+  authForgotPasswordLimiter,
+  authLoginLimiter,
+  authRegisterLimiter,
+  buildIpEmailRateLimitKey,
+} from '../../lib/rate-limit';
+import { getAppPublicUrl, sendPasswordResetEmail } from '../../lib/mailer';
 import {
   authPlugin,
   JWT_AUDIENCE,
@@ -9,7 +16,13 @@ import {
   revokeToken,
   SESSION_COOKIE_NAME,
 } from '../../middlewares/auth.middleware';
-import { registerSchema, loginSchema } from './auth.schema';
+import {
+  adminResetPasswordSchema,
+  forgotPasswordSchema,
+  loginSchema,
+  registerSchema,
+  resetPasswordSchema,
+} from './auth.schema';
 import { Role } from '@prisma/client';
 
 const SESSION_COOKIE_MAX_AGE_SECONDS = 28800; // 8 hours
@@ -277,4 +290,170 @@ export const authController = new Elysia({ prefix: '/api/auth' })
         educationLevel: currentUser.educationLevel,
       },
     };
-  });
+  })
+
+  // Request Password Reset Link (Public, rate-limited, non-enumerating)
+  .post(
+    '/forgot-password',
+    async ({ body, request, set }) => {
+      const normalizedEmail = body.email.toLowerCase().trim();
+      const rateLimitKey = buildIpEmailRateLimitKey('forgot-password', request, normalizedEmail);
+      const rateLimit = authForgotPasswordLimiter.check(rateLimitKey);
+      if (!rateLimit.allowed) {
+        set.status = 429;
+        set.headers['retry-after'] = String(rateLimit.retryAfterSeconds);
+        return {
+          success: false,
+          message: 'มีการร้องขอรีเซ็ตรหัสผ่านบ่อยเกินไป โปรดลองใหม่ในภายหลัง',
+        };
+      }
+
+      const user = await prisma.user.findUnique({
+        where: { email: normalizedEmail },
+        select: { id: true, email: true, fullName: true },
+      });
+
+      if (user) {
+        const rawToken = randomBytes(32).toString('hex');
+        const tokenHash = createHash('sha256').update(rawToken, 'utf8').digest('hex');
+        const expiresMinutes = 30;
+        const expiresAt = new Date(Date.now() + expiresMinutes * 60 * 1000);
+
+        await prisma.$transaction(async (tx) => {
+          await tx.passwordResetToken.deleteMany({
+            where: { userId: user.id },
+          });
+          await tx.passwordResetToken.create({
+            data: {
+              userId: user.id,
+              tokenHash,
+              expiresAt,
+            },
+          });
+        });
+
+        const resetUrl = `${getAppPublicUrl()}/#/reset-password?token=${encodeURIComponent(rawToken)}`;
+        void sendPasswordResetEmail({
+          to: user.email,
+          fullName: user.fullName,
+          resetUrl,
+          expiresMinutes,
+        });
+      }
+
+      return {
+        success: true,
+        message:
+          'หากอีเมลนี้ลงทะเบียนอยู่ในระบบ เราได้ส่งลิงก์สำหรับตั้งรหัสผ่านใหม่ไปยังกล่องจดหมายของคุณแล้ว (ลิงก์มีอายุ 30 นาที)',
+      };
+    },
+    {
+      body: forgotPasswordSchema,
+    }
+  )
+
+  // Complete Password Reset using Single-Use Token
+  .post(
+    '/reset-password',
+    async ({ body, set }) => {
+      const tokenHash = createHash('sha256').update(body.token.trim(), 'utf8').digest('hex');
+      const now = new Date();
+
+      const record = await prisma.passwordResetToken.findUnique({
+        where: { tokenHash },
+      });
+
+      if (!record || record.usedAt !== null || record.expiresAt.getTime() <= now.getTime()) {
+        set.status = 400;
+        return {
+          success: false,
+          message: 'ลิงก์ตั้งรหัสผ่านใหม่ไม่ถูกต้องหรือหมดอายุแล้ว กรุณาขอลิงก์ใหม่อีกครั้ง',
+        };
+      }
+
+      const nextHash = await hashPassword(body.newPassword);
+
+      await prisma.$transaction(async (tx) => {
+        await tx.user.update({
+          where: { id: record.userId },
+          data: { passwordHash: nextHash },
+        });
+        await tx.passwordResetToken.updateMany({
+          where: { userId: record.userId, usedAt: null },
+          data: { usedAt: now },
+        });
+      });
+
+      return {
+        success: true,
+        message: 'ตั้งรหัสผ่านใหม่เรียบร้อยแล้ว กรุณาเข้าสู่ระบบด้วยรหัสผ่านใหม่',
+      };
+    },
+    {
+      body: resetPasswordSchema,
+    }
+  )
+
+  // Admin Fallback: Reset Contestant / Judge Password (ADMIN only)
+  .post(
+    '/admin/reset-password',
+    async ({ body, currentUser, set }) => {
+      if (!currentUser) {
+        set.status = 401;
+        return { success: false, message: 'กรุณาเข้าสู่ระบบก่อนดำเนินการ' };
+      }
+      if (currentUser.role !== Role.ADMIN) {
+        set.status = 403;
+        return { success: false, message: 'เฉพาะผู้ดูแลระบบ (ADMIN) เท่านั้น' };
+      }
+
+      const normalizedEmail = body.email.toLowerCase().trim();
+      const targetUser = await prisma.user.findUnique({
+        where: { email: normalizedEmail },
+        select: { id: true, email: true, fullName: true, role: true },
+      });
+
+      if (!targetUser) {
+        set.status = 404;
+        return { success: false, message: `ไม่พบบัญชีผู้ใช้สำหรับอีเมล ${normalizedEmail}` };
+      }
+
+      if (targetUser.role === Role.ADMIN && targetUser.id !== currentUser.id) {
+        set.status = 403;
+        return {
+          success: false,
+          message: 'ไม่อนุญาตให้รีเซ็ตรหัสผ่านของบัญชีผู้ดูแลระบบรายอื่นผ่านเครื่องมือนี้',
+        };
+      }
+
+      const tempPassword =
+        body.newPassword?.trim() ||
+        `Km@${randomBytes(6).toString('base64url').slice(0, 9)}`;
+      const nextHash = await hashPassword(tempPassword);
+      const now = new Date();
+
+      await prisma.$transaction(async (tx) => {
+        await tx.user.update({
+          where: { id: targetUser.id },
+          data: { passwordHash: nextHash },
+        });
+        await tx.passwordResetToken.updateMany({
+          where: { userId: targetUser.id, usedAt: null },
+          data: { usedAt: now },
+        });
+      });
+
+      return {
+        success: true,
+        message: `รีเซ็ตรหัสผ่านสำหรับ ${targetUser.email} เรียบร้อยแล้ว`,
+        data: {
+          email: targetUser.email,
+          fullName: targetUser.fullName,
+          temporaryPassword: tempPassword,
+        },
+      };
+    },
+    {
+      body: adminResetPasswordSchema,
+    }
+  );

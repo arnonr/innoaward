@@ -13,3 +13,17 @@ export const loginSchema = t.Object({
   email: t.String({ minLength: 1, maxLength: 254 }),
   password: t.Optional(t.String({ maxLength: 128 })),
 });
+
+export const forgotPasswordSchema = t.Object({
+  email: t.String({ format: 'email', minLength: 3, maxLength: 254 }),
+});
+
+export const resetPasswordSchema = t.Object({
+  token: t.String({ minLength: 16, maxLength: 256 }),
+  newPassword: t.String({ minLength: 8, maxLength: 128 }),
+});
+
+export const adminResetPasswordSchema = t.Object({
+  email: t.String({ format: 'email', minLength: 3, maxLength: 254 }),
+  newPassword: t.Optional(t.String({ minLength: 8, maxLength: 128 })),
+});

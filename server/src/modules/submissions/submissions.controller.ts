@@ -4,6 +4,11 @@ import { authPlugin } from '../../middlewares/auth.middleware';
 import { generateTrackingCode } from '../../lib/tracking';
 import { validateArtifactUrl } from '../../lib/url-validator';
 import {
+  getAppPublicUrl,
+  sendSubmissionConfirmationEmail,
+  sendSubmissionReturnedDraftEmail,
+} from '../../lib/mailer';
+import {
   reassignCategorySchema,
   submissionPayloadSchema,
   updateArtifactsSchema,
@@ -531,18 +536,44 @@ export const submissionsController = new Elysia({ prefix: '/api/submissions' })
           };
         }
 
-        if (existing.status !== SubmissionStatus.DRAFT && currentUser.role !== Role.ADMIN) {
+        const isOwnerEditableStatus =
+          existing.status === SubmissionStatus.DRAFT ||
+          existing.status === SubmissionStatus.SUBMITTED;
+        if (!isOwnerEditableStatus && currentUser.role !== Role.ADMIN) {
           set.status = 403;
           return {
             success: false,
-            message: 'ไม่สามารถแก้ไขข้อมูลผลงานที่ส่งเข้าประกวดแล้วได้ (แก้ไขได้เฉพาะฉบับร่างเท่านั้น)',
+            message:
+              'ไม่สามารถแก้ไขข้อมูลผลงานที่อยู่ระหว่างการพิจารณาหรือตัดสินแล้วได้ (กรุณาติดต่อเจ้าหน้าที่หากต้องการขอแก้ไข)',
           };
         }
+
+        if (
+          existing.status === SubmissionStatus.SUBMITTED &&
+          isDraft &&
+          currentUser.role !== Role.ADMIN
+        ) {
+          set.status = 400;
+          return {
+            success: false,
+            message: 'ผลงานนี้ส่งเข้าประกวดแล้ว กรุณากดบันทึกการแก้ไขผลงานแทนการบันทึกแบบร่าง',
+          };
+        }
+
+        const nextStatusAfterUpdate =
+          existing.status === SubmissionStatus.DRAFT
+            ? isDraft
+              ? SubmissionStatus.DRAFT
+              : SubmissionStatus.SUBMITTED
+            : existing.status;
 
         submission = await prisma.$transaction(async (tx) => {
           const updated = await tx.submission.update({
             where: { id: payloadId },
-            data: commonData,
+            data: {
+              ...commonData,
+              status: nextStatusAfterUpdate,
+            },
           });
 
           await tx.teamMember.deleteMany({ where: { submissionId: updated.id } });
@@ -621,21 +652,46 @@ export const submissionsController = new Elysia({ prefix: '/api/submissions' })
 
       const fresh = await prisma.submission.findUnique({
         where: { id: submission.id },
-        include: submissionRelationsInclude,
+        include: {
+          ...submissionRelationsInclude,
+          user: { select: { email: true, fullName: true } },
+        },
       });
+
+      if (fresh && fresh.status === SubmissionStatus.SUBMITTED) {
+        void sendSubmissionConfirmationEmail({
+          to: fresh.user?.email || '',
+          cc: fresh.primaryCoordEmail,
+          trackingCode: fresh.trackingCode,
+          titleTh: fresh.titleTh,
+          categoryNameTh: fresh.competitionYearCategory?.customNameTh || fresh.category?.nameTh,
+          levelNameTh: fresh.competitionYearLevel?.customNameTh || fresh.educationLevel?.nameTh,
+          teamName: fresh.teamName,
+          year: fresh.competitionYear?.year,
+          isUpdate: Boolean(payloadId),
+          statusUrl: `${getAppPublicUrl()}`,
+        });
+      }
+
+      if (fresh) {
+        const { user: _ownerMeta, ...freshWithoutUser } = fresh;
+        return {
+          success: true,
+          message: isDraft ? 'บันทึกร่างผลงานเรียบร้อยแล้ว' : 'ส่งผลงานเข้าประกวดสำเร็จเรียบร้อย!',
+          data: {
+            ...maskSubmissionRecordForApi(freshWithoutUser),
+            members: freshWithoutUser.members.map((m) => ({
+              ...m,
+              idCard: decryptPii(m.idCard),
+            })),
+          },
+        };
+      }
 
       return {
         success: true,
         message: isDraft ? 'บันทึกร่างผลงานเรียบร้อยแล้ว' : 'ส่งผลงานเข้าประกวดสำเร็จเรียบร้อย!',
-        data: fresh
-          ? {
-              ...maskSubmissionRecordForApi(fresh),
-              members: fresh.members.map((m) => ({
-                ...m,
-                idCard: decryptPii(m.idCard),
-              })),
-            }
-          : fresh,
+        data: fresh,
       };
     },
     {
@@ -1009,12 +1065,31 @@ export const submissionsController = new Elysia({ prefix: '/api/submissions' })
           awardBadgeText: resolvedAwardBadgeText,
           prizeDetails: resolvedPrizeDetails,
         },
-        include: submissionRelationsInclude,
+        include: {
+          ...submissionRelationsInclude,
+          user: { select: { email: true } },
+        },
       });
 
+      if (
+        nextStatus === SubmissionStatus.DRAFT &&
+        existing.status !== SubmissionStatus.DRAFT &&
+        updated.user?.email
+      ) {
+        void sendSubmissionReturnedDraftEmail({
+          to: updated.user.email,
+          cc: updated.primaryCoordEmail,
+          trackingCode: updated.trackingCode,
+          titleTh: updated.titleTh,
+          feedback: updated.feedback,
+          portalUrl: getAppPublicUrl(),
+        });
+      }
+
+      const { user: _ownerEmailMeta, ...updatedClean } = updated;
       return {
         success: true,
-        data: formatDossierResponse(updated, true),
+        data: formatDossierResponse(updatedClean, true),
       };
     },
     {
