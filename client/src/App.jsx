@@ -7,8 +7,9 @@ import {
   BookOpen, Layers, Calendar, MapPin, Phone, Mail, Globe,
   Leaf, Users, Activity, Cpu, Building2, ArrowLeft, ArrowRight,
   User, CheckSquare, Menu, TrainFront, Bus, Clock, TriangleAlert,
-  Play, Pause, Copy, Maximize2, Film, Plus, Trash2, Share2, Volume2, VolumeX
+  Play, Pause, Copy, Maximize2, Film, Plus, Trash2, Share2, Volume2, VolumeX, Eye, EyeOff
 } from 'lucide-react';
+import HeroCountdown from './components/HeroCountdown';
 import {
   HonorCrestMark,
   TrophyChaliceMark,
@@ -145,9 +146,79 @@ const DOMAIN_ICONS_BY_KEY = {
   Activity,
   Cpu,
   Zap: CompassMark,
-  Sparkles: CompassMark,
+  Compass: CompassMark,
   Users,
   Box: PrototypeCubeMark,
+};
+
+const prefersReducedMotion = () =>
+  typeof window !== 'undefined' &&
+  typeof window.matchMedia === 'function' &&
+  window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+const SUBMISSION_STATUS_META_TH = {
+  DRAFT: { label: 'ฉบับร่าง', tone: 'warn' },
+  SUBMITTED: { label: 'ส่งผลงานแล้ว', tone: 'info' },
+  UNDER_REVIEW: { label: 'อยู่ระหว่างพิจารณา', tone: 'info' },
+  PASSED_FIRST_ROUND: { label: 'ผ่านรอบที่ 1', tone: 'success' },
+  FINALIST: { label: 'ผู้ผ่านเข้ารอบชิงชนะเลิศ', tone: 'success' },
+  AWARDED: { label: 'ได้รับรางวัล', tone: 'honor' },
+  REJECTED: { label: 'ไม่ผ่านการคัดเลือก', tone: 'danger' },
+};
+
+const getSubmissionStatusMeta = (status) => {
+  const key = String(status || '').toUpperCase();
+  return SUBMISSION_STATUS_META_TH[key] || { label: status || 'รอตรวจสอบ', tone: 'neutral' };
+};
+
+const ROUND_LABELS_TH = {
+  ROUND_1: 'รอบที่ 1 (คัดเลือกเอกสาร)',
+  ROUND_2: 'รอบที่ 2 (ออนไลน์และโปสเตอร์)',
+  ROUND_3: 'รอบที่ 3 (รอบชิงชนะเลิศ)',
+};
+
+const AWARD_TIER_OPTIONS = [
+  { value: 'GRAND_WINNER', labelTh: 'รางวัลชนะเลิศ' },
+  { value: 'RUNNER_UP_1', labelTh: 'รองชนะเลิศอันดับ 1' },
+  { value: 'RUNNER_UP_2', labelTh: 'รองชนะเลิศอันดับ 2' },
+  { value: 'HONORABLE_MENTION', labelTh: 'รางวัลชมเชย' },
+];
+
+const isoToDatetimeLocal = (isoStr) => {
+  if (!isoStr) return '';
+  const d = new Date(isoStr);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n) => String(n).padStart(2, '0');
+  const bangkokMs = d.getTime() + 7 * 60 * 60 * 1000;
+  const bd = new Date(bangkokMs);
+  return `${bd.getUTCFullYear()}-${pad(bd.getUTCMonth() + 1)}-${pad(bd.getUTCDate())}T${pad(bd.getUTCHours())}:${pad(bd.getUTCMinutes())}`;
+};
+
+const datetimeLocalToIso = (localStr) => {
+  if (!localStr) return '';
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(localStr)) {
+    const withSec = localStr.length === 16 ? `${localStr}:00` : localStr;
+    return `${withSec}+07:00`;
+  }
+  const d = new Date(localStr);
+  return Number.isNaN(d.getTime()) ? localStr : d.toISOString();
+};
+
+const getImageDimensions = (srcPath, fallback = { width: 1920, height: 1080 }) => {
+  const s = String(srcPath || '').split('?')[0];
+  if (s.endsWith('/logo-68.png')) return { width: 262, height: 99 };
+  if (s.endsWith('/hero-wordmark-2027.png')) return { width: 880, height: 205 };
+  if (s.endsWith('/technopark-bg.jpg') || s.endsWith('/winner-eco.jpg') || s.endsWith('/winner-robot.jpg')) {
+    return { width: 1024, height: 1024 };
+  }
+  if (s.endsWith('/domain-engineering.jpg') || s.endsWith('/domain-softpower.jpg') || s.endsWith('/hero-bg.jpg')) {
+    return { width: 1376, height: 768 };
+  }
+  if (s.includes('/domain-')) return { width: 2752, height: 1536 };
+  if (s.endsWith('/schedule-mrt-transit.jpg')) return { width: 1400, height: 787 };
+  if (s.includes('/schedule-')) return { width: 1344, height: 756 };
+  if (s.endsWith('/osbi-poster.jpg')) return { width: 1918, height: 1080 };
+  return fallback;
 };
 
 const createEmptyCategoryForm = () => ({
@@ -242,14 +313,43 @@ const ROYAL_TROPHY_SHORT_LABEL = 'ถ้วยพระราชทานฯ';
 const ROYAL_TROPHY_FULL_LABEL =
   'ถ้วยพระราชทาน สมเด็จพระกนิษฐาธิราชเจ้า กรมสมเด็จพระเทพรัตนราชสุดาฯ สยามบรมราชกุมารี';
 
+const resolveTierDisplayMeta = (lvl, royalTrophyPublished, topTrophyShort) => {
+  const isRoyal = Boolean(lvl?.isRoyalTrophy);
+  const trophyShort = lvl?.trophyShortTh || (isRoyal ? topTrophyShort : 'ถ้วยรางวัล มจพ.');
+  const trophyTitle =
+    lvl?.trophyTitleTh ||
+    (isRoyal
+      ? (royalTrophyPublished ? ROYAL_TROPHY_FULL_LABEL : HONORARY_TROPHY_LABEL)
+      : 'ถ้วยรางวัล มจพ.');
+  const totalPrize = Number(lvl?.totalPrizeAmount) || 0;
+  const hasBreakdown = Array.isArray(lvl?.prizeBreakdown) && lvl.prizeBreakdown.length > 0;
+  const breakdown = hasBreakdown
+    ? lvl.prizeBreakdown
+    : totalPrize === 105000 || totalPrize === 75000
+    ? [
+        { tier: 'GRAND_WINNER', labelTh: 'ชนะเลิศ', count: 1, amountEach: isRoyal ? 40000 : 30000, totalAmount: isRoyal ? 40000 : 30000, honorTextTh: `${trophyShort} + เกียรติบัตร` },
+        { tier: 'RUNNER_UP_1', labelTh: 'รองชนะเลิศอันดับ 1', count: 1, amountEach: isRoyal ? 30000 : 20000, totalAmount: isRoyal ? 30000 : 20000, honorTextTh: 'เกียรติบัตร' },
+        { tier: 'RUNNER_UP_2', labelTh: 'รองชนะเลิศอันดับ 2', count: 1, amountEach: isRoyal ? 20000 : 10000, totalAmount: isRoyal ? 20000 : 10000, honorTextTh: 'เกียรติบัตร' },
+        { tier: 'HONORABLE_MENTION', labelTh: 'ชมเชย', count: 3, amountEach: 5000, totalAmount: 15000, honorTextTh: 'เกียรติบัตร' },
+      ]
+    : [
+        { tier: 'GRAND_WINNER', labelTh: 'ชนะเลิศและรางวัลประจำประเภท', count: 1, amountEach: totalPrize, totalAmount: totalPrize, honorTextTh: `${trophyShort} + เกียรติบัตร` },
+      ];
+  const awardCount = breakdown.reduce((s, item) => s + (Number(item?.count) > 0 ? Number(item.count) : 1), 0);
+  const championPrize = Number(breakdown[0]?.amountEach) || 0;
+  return { isRoyal, trophyShort, trophyTitle, totalPrize, breakdown, awardCount, championPrize };
+};
+
 const normalizeAnnouncementsList = (items) =>
   items.map(ann => {
     let pdf = ann.pdfUrl;
     if (!pdf || pdf === '#') {
-      if (ann.id === 'ann-2027-01' || ann.title?.includes('2027') || ann.title?.includes('2570')) {
+      if (ann.id === 'ann-2027-01') {
         pdf = '/docs/KMUTNB_Innovation_Awards_2027_Announcement.pdf';
-      } else {
+      } else if (ann.id === 'ann-2026-01') {
         pdf = '/docs/KMUTNB_Innovation_Awards_2026_Winners.pdf';
+      } else {
+        pdf = '';
       }
     }
     return { ...ann, pdfUrl: pdf };
@@ -485,7 +585,6 @@ const ANNOUNCEMENTS = [
 // Default target deadline (can be overridden by VITE_SUBMISSION_DEADLINE or GET /api/config)
 const DEFAULT_SUBMISSION_DEADLINE_ISO =
   import.meta.env.VITE_SUBMISSION_DEADLINE || '2027-02-28T23:59:59+07:00';
-const TARGET_DEADLINE = new Date(DEFAULT_SUBMISSION_DEADLINE_ISO).getTime();
 
 export default function App() {
   // Navigation & View Routing State
@@ -529,6 +628,11 @@ export default function App() {
   const [showPortalModal, setShowPortalModal] = useState(false);
   const [showStatusModal, setShowStatusModal] = useState(false);
   const [portalTab, setPortalTab] = useState('register'); // 'register' | 'login' | 'submission'
+  const [returnToStatusCode, setReturnToStatusCode] = useState('');
+  const [showRegPassword, setShowRegPassword] = useState(false);
+  const [showLoginPassword, setShowLoginPassword] = useState(false);
+  const [showMyProjectsPanel, setShowMyProjectsPanel] = useState(true);
+  const [confirmModal, setConfirmModal] = useState(null);
 
   // User & Forms
   const [user, setUser] = useState(() => {
@@ -550,11 +654,14 @@ export default function App() {
   });
 
   const [subForm, setSubForm] = useState(createInitialSubmissionForm);
+  const [portalBaselineJson, setPortalBaselineJson] = useState(() => JSON.stringify(createInitialSubmissionForm()));
   const [submissionStep, setSubmissionStep] = useState(1);
   const [showLateArtifactEditor, setShowLateArtifactEditor] = useState(false);
   const [lateArtifactsForm, setLateArtifactsForm] = useState({ posterUrl: '', presentationUrl: '' });
   const [lateArtifactSaving, setLateArtifactSaving] = useState(false);
   const [lateArtifactNotice, setLateArtifactNotice] = useState('');
+  const [lateArtifactError, setLateArtifactError] = useState('');
+  const [invalidFieldId, setInvalidFieldId] = useState('');
 
   const [subSuccess, setSubSuccess] = useState(null);
   const [draftNotice, setDraftNotice] = useState('');
@@ -641,6 +748,9 @@ export default function App() {
   const [judgingLoading, setJudgingLoading] = useState(false);
   const [judgingNotice, setJudgingNotice] = useState('');
   const [judgingError, setJudgingError] = useState('');
+  const [judgeSearchQuery, setJudgeSearchQuery] = useState('');
+  const [judgeUnscoredOnly, setJudgeUnscoredOnly] = useState(false);
+  const [setupSubTab, setSetupSubTab] = useState('year_publish'); // 'year_publish' | 'categories_criteria' | 'awards_rules'
   const [expandedAbstractIds, setExpandedAbstractIds] = useState({});
   const [reassignOpenId, setReassignOpenId] = useState('');
   const [reassignTargetCategory, setReassignTargetCategory] = useState('');
@@ -650,6 +760,9 @@ export default function App() {
   const [evalRound, setEvalRound] = useState('ROUND_1');
   const [evalScores, setEvalScores] = useState({});
   const [evalComment, setEvalComment] = useState('');
+  const [evalBaselineJson, setEvalBaselineJson] = useState('');
+  const [evalShowValidation, setEvalShowValidation] = useState(false);
+  const [evalMissingLeafCodes, setEvalMissingLeafCodes] = useState([]);
   const [evalSaving, setEvalSaving] = useState(false);
   const [judgesList, setJudgesList] = useState([]);
   const [newJudgeForm, setNewJudgeForm] = useState({
@@ -682,6 +795,12 @@ export default function App() {
   const [deadlineEditValue, setDeadlineEditValue] = useState(DEFAULT_SUBMISSION_DEADLINE_ISO);
 
   const deadlinePassed = isSubmissionDeadlinePassed(submissionDeadlineIso);
+  const [isRegistrationExpired, setIsRegistrationExpired] = useState(() =>
+    isSubmissionDeadlinePassed(DEFAULT_SUBMISSION_DEADLINE_ISO)
+  );
+  useEffect(() => {
+    setIsRegistrationExpired(isSubmissionDeadlinePassed(submissionDeadlineIso));
+  }, [submissionDeadlineIso]);
 
   const fetchConfigForYear = (yearParam = null, options = {}) => {
     const query = yearParam ? `?year=${encodeURIComponent(yearParam)}` : '';
@@ -887,6 +1006,20 @@ export default function App() {
     return resolveCategoryCriteriaTree(matchedCat || catCode, selectedJudgeYear);
   };
 
+  const isEvalDirty = Boolean(
+    activeEvalSubmission &&
+      evalBaselineJson &&
+      JSON.stringify({ round: evalRound, scores: evalScores, comment: evalComment }) !== evalBaselineJson
+  );
+
+  const hasJudgeScoredRound = (sub, roundKey) => {
+    if (!sub?.myEvaluations) return false;
+    if (Array.isArray(sub.myEvaluations)) {
+      return sub.myEvaluations.some(ev => ev.round === roundKey);
+    }
+    return Boolean(sub.myEvaluations[roundKey]);
+  };
+
   const openEvaluationDrawer = (sub, defaultRound = judgeRoundFilter) => {
     const targetRound = ['ROUND_1', 'ROUND_2', 'ROUND_3'].includes(defaultRound)
       ? defaultRound
@@ -894,53 +1027,89 @@ export default function App() {
     const tree = getSubmissionCriteriaTree(sub);
     setActiveEvalSubmission(sub);
     setEvalRound(targetRound);
+    setEvalShowValidation(false);
+    setEvalMissingLeafCodes([]);
     const existing = Array.isArray(sub.myEvaluations)
       ? sub.myEvaluations.find(ev => ev.round === targetRound)
       : sub.myEvaluations?.[targetRound];
+    let nextScores = {};
+    let nextComment = '';
     if (existing && existing.scores) {
       if (tree) {
         const hasTreeKeys = Object.keys(existing.scores).some(k =>
           tree.leaves?.some(l => l.code === k)
         );
-        if (hasTreeKeys) {
-          setEvalScores({
-            ...getInitialLeafScoresForRound(tree, targetRound, 4),
-            ...existing.scores
-          });
-        } else {
-          setEvalScores(getInitialLeafScoresForRound(tree, targetRound, 4));
-        }
+        nextScores = hasTreeKeys
+          ? { ...getInitialLeafScoresForRound(tree, targetRound, 4), ...existing.scores }
+          : getInitialLeafScoresForRound(tree, targetRound, 4);
       } else {
-        setEvalScores(existing.scores);
+        nextScores = existing.scores;
       }
-      setEvalComment(existing.comment || '');
+      nextComment = existing.comment || '';
     } else {
       if (tree) {
-        setEvalScores(getInitialLeafScoresForRound(tree, targetRound, 4));
+        nextScores = getInitialLeafScoresForRound(tree, targetRound, 4);
       } else {
         const initialScores = {};
         for (const crit of rubricCriteria) {
           initialScores[crit.id] = 4;
         }
-        setEvalScores(initialScores);
+        nextScores = initialScores;
       }
-      setEvalComment('');
+      nextComment = '';
     }
+    setEvalScores(nextScores);
+    setEvalComment(nextComment);
+    setEvalBaselineJson(JSON.stringify({ round: targetRound, scores: nextScores, comment: nextComment }));
+    window.setTimeout(() => {
+      document.getElementById('judge-scoring-workspace')?.scrollIntoView({
+        behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+        block: 'nearest'
+      });
+    }, 60);
   };
 
-  const handleSaveEvaluation = (e) => {
-    e.preventDefault();
+  const closeEvalDrawerWithGuard = (onAfterClose = null) => {
+    if (!isEvalDirty) {
+      setActiveEvalSubmission(null);
+      setEvalShowValidation(false);
+      setEvalMissingLeafCodes([]);
+      if (typeof onAfterClose === 'function') onAfterClose();
+      return;
+    }
+    setConfirmModal({
+      title: 'ยังไม่ได้บันทึกคะแนนประเมิน',
+      message: `คุณมีการแก้ไขคะแนนหรือความเห็นของผลงาน ${activeEvalSubmission?.trackingCode || ''} ที่ยังไม่ได้บันทึก ต้องการละทิ้งการเปลี่ยนแปลงหรือไม่?`,
+      confirmLabel: 'ละทิ้งและปิด',
+      cancelLabel: 'กลับไปบันทึก',
+      tone: 'danger',
+      onConfirm: () => {
+        setConfirmModal(null);
+        setActiveEvalSubmission(null);
+        setEvalShowValidation(false);
+        setEvalMissingLeafCodes([]);
+        if (typeof onAfterClose === 'function') onAfterClose();
+      }
+    });
+  };
+
+  const handleSaveEvaluation = (e, { saveAndNext = false } = {}) => {
+    if (e?.preventDefault) e.preventDefault();
     if (!activeEvalSubmission || evalSaving) return;
     const activeTree = getSubmissionCriteriaTree(activeEvalSubmission);
     let scoresPayload = evalScores;
     if (activeTree) {
       const leafValidation = validateLeafScores(evalScores, activeTree, evalRound);
       if (!leafValidation.valid) {
+        setEvalShowValidation(true);
+        setEvalMissingLeafCodes(leafValidation.missingCodes || []);
         setJudgingError(
-          `กรุณาให้คะแนนระดับ 0–5 ครบทุกข้อในรอบ ${evalRound} (ขาดข้อ: ${leafValidation.missingCodes.join(', ')})`
+          `กรุณาให้คะแนนระดับ 0–5 ครบทุกข้อใน${ROUND_LABELS_TH[evalRound] || evalRound} (ขาดข้อ: ${leafValidation.missingCodes.join(', ')})`
         );
         return;
       }
+      setEvalShowValidation(false);
+      setEvalMissingLeafCodes([]);
       const activeLeaves = getActiveLeavesForRound(activeTree, evalRound);
       scoresPayload = {};
       for (const leaf of activeLeaves) {
@@ -948,10 +1117,11 @@ export default function App() {
       }
     }
 
+    const currentSubId = activeEvalSubmission.id;
     setEvalSaving(true);
     setJudgingError('');
     setJudgingNotice('');
-    fetch(`${API_BASE}/judging/submissions/${activeEvalSubmission.id}/evaluate`, {
+    fetch(`${API_BASE}/judging/submissions/${currentSubId}/evaluate`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -970,8 +1140,26 @@ export default function App() {
             ? calculateCriteriaTreeScore(scoresPayload, activeTree, evalRound)
             : calculateWeightedRubricScore(scoresPayload, rubricCriteria);
           const savedTotal = data.data?.weightedTotal ?? data.evaluation?.weightedTotal ?? fallbackScore;
-          setJudgingNotice(`บันทึกคะแนน ${evalRound} สำเร็จ (คะแนนรวมถ่วงน้ำหนัก ${savedTotal} / 100)`);
-          setActiveEvalSubmission(null);
+          setJudgingNotice(`บันทึกคะแนน${ROUND_LABELS_TH[evalRound] || evalRound} สำเร็จ (คะแนนรวมถ่วงน้ำหนัก ${savedTotal} / 100)`);
+          if (saveAndNext) {
+            const nextUnscored = judgingSubmissions.find(s => {
+              if (s.id === currentSubId) return false;
+              if (!matchesMultiValueFilter(s.category, judgeCategoryFilters)) return false;
+              if (!matchesMultiValueFilter(s.educationLevel, judgeLevelFilters)) return false;
+              if (judgeRoundFilter === 'ROUND_1' && (s.status === 'DRAFT' || s.status === 'REJECTED')) return false;
+              if (judgeRoundFilter === 'ROUND_2' && !(s.round1Status === 'PASSED' || s.status === 'PASSED_FIRST_ROUND' || s.status === 'FINALIST' || s.status === 'AWARDED')) return false;
+              if (judgeRoundFilter === 'ROUND_3' && !(s.round2Status === 'PASSED' || s.status === 'FINALIST' || s.status === 'AWARDED')) return false;
+              return !hasJudgeScoredRound(s, evalRound);
+            });
+            if (nextUnscored) {
+              openEvaluationDrawer(nextUnscored, evalRound);
+            } else {
+              setActiveEvalSubmission(null);
+              setJudgingNotice(`บันทึกคะแนนสำเร็จ (${savedTotal} / 100) — ประเมินครบทุกผลงานในรายการนี้แล้ว!`);
+            }
+          } else {
+            setActiveEvalSubmission(null);
+          }
           fetchJudgingWorkspace(selectedJudgeYear, authToken);
           setLeaderboardRefreshKey(prev => prev + 1);
         } else {
@@ -1504,8 +1692,7 @@ export default function App() {
   };
 
 
-  const handlePublishRoundResults = (e) => {
-    e.preventDefault();
+  const executePublishRoundResults = () => {
     setJudgingError('');
     setJudgingNotice('');
     fetch(`${API_BASE}/judging/publish-results`, {
@@ -1523,7 +1710,7 @@ export default function App() {
       .then(res => res.json())
       .then(data => {
         if (data.success) {
-          setJudgingNotice(`เผยแพร่ประกาศผล ${publishRoundForm.round} ประจำปี ${selectedJudgeYear} ขึ้นหน้าเว็บไซต์เรียบร้อยแล้ว`);
+          setJudgingNotice(`เผยแพร่ประกาศผล${ROUND_LABELS_TH[publishRoundForm.round] || publishRoundForm.round} ประจำปี ${selectedJudgeYear} ขึ้นหน้าเว็บไซต์เรียบร้อยแล้ว`);
           fetch(`${API_BASE}/announcements`)
             .then(r => r.json())
             .then(annData => {
@@ -1539,9 +1726,23 @@ export default function App() {
       .catch(() => setJudgingError('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้'));
   };
 
-
-  const handleCreateNextYear = (e) => {
+  const handlePublishRoundResults = (e) => {
     e.preventDefault();
+    const roundLabel = ROUND_LABELS_TH[publishRoundForm.round] || publishRoundForm.round;
+    setConfirmModal({
+      title: 'ยืนยันการเผยแพร่ประกาศผลสู่สาธารณะ',
+      message: `ต้องการเผยแพร่ประกาศผล "${roundLabel}" ประจำปี พ.ศ. ${selectedJudgeYear} ขึ้นหน้าเว็บไซต์หลักและหน้าประกาศผลทันทีหรือไม่?`,
+      confirmLabel: 'ยืนยันเผยแพร่ประกาศผล',
+      cancelLabel: 'ยกเลิก',
+      tone: 'primary',
+      onConfirm: () => {
+        setConfirmModal(null);
+        executePublishRoundResults();
+      }
+    });
+  };
+
+  const executeCreateNextYear = () => {
     setJudgingError('');
     setJudgingNotice('');
     fetch(`${API_BASE}/config/years`, {
@@ -1572,6 +1773,26 @@ export default function App() {
         }
       })
       .catch(() => setJudgingError('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้'));
+  };
+
+  const handleCreateNextYear = (e) => {
+    e.preventDefault();
+    const nextYr = Number(newYearForm.year);
+    if (!Number.isFinite(nextYr) || nextYr < 2568) {
+      setJudgingError('กรุณาระบุปี พ.ศ. ตั้งแต่ 2568 ขึ้นไป');
+      return;
+    }
+    setConfirmModal({
+      title: `ยืนยันเปิดใช้งานปีการแข่งขัน พ.ศ. ${nextYr}`,
+      message: `ระบบจะสร้างปี พ.ศ. ${nextYr} และตั้งเป็นปีที่เปิดรับสมัครปัจจุบัน พร้อมคัดลอกกลุ่มนวัตกรรม ประเภทการแข่งขัน ถ้วยรางวัล และเกณฑ์คะแนนจากปี ${newYearForm.cloneFromYear} ยืนยันดำเนินการหรือไม่?`,
+      confirmLabel: `เปิดใช้งานปี ${nextYr}`,
+      cancelLabel: 'ยกเลิก',
+      tone: 'primary',
+      onConfirm: () => {
+        setConfirmModal(null);
+        executeCreateNextYear();
+      }
+    });
   };
 
 
@@ -1617,25 +1838,32 @@ export default function App() {
         if (data.success && Array.isArray(data.data)) {
           setMySubmissions(data.data);
           setSubForm(prev => {
+            let nextForm = prev;
             const belongsToCurrentUser = prev.id && data.data.some(s => s.id === prev.id);
             if (prev.id && !belongsToCurrentUser) {
-              return data.data.length > 0
+              nextForm = data.data.length > 0
                 ? hydrateSubmissionFormFromServer(data.data[0])
                 : prefillSubmissionFromUser(createInitialSubmissionForm(), activeUser);
+            } else if (data.data.length > 0 && !prev.id && !prev.titleTh) {
+              nextForm = hydrateSubmissionFormFromServer(data.data[0]);
+            } else if (data.data.length === 0 && !prev.id) {
+              nextForm = prefillSubmissionFromUser(prev, activeUser);
             }
-            if (data.data.length > 0 && !prev.id && !prev.titleTh) {
-              return hydrateSubmissionFormFromServer(data.data[0]);
+            if (nextForm !== prev) {
+              setPortalBaselineJson(JSON.stringify(nextForm));
+              if (nextForm.id) setShowMyProjectsPanel(false);
             }
-            if (data.data.length === 0 && !prev.id) {
-              return prefillSubmissionFromUser(prev, activeUser);
-            }
-            return prev;
+            return nextForm;
           });
         }
       })
       .catch(() => {})
       .finally(() => setMySubmissionsLoading(false));
   };
+  const fetchMySubmissionsRef = useRef(fetchMySubmissions);
+  fetchMySubmissionsRef.current = fetchMySubmissions;
+  const fetchConfigForYearRef = useRef(fetchConfigForYear);
+  fetchConfigForYearRef.current = fetchConfigForYear;
 
   // Restore draft submission from localStorage if available
   useEffect(() => {
@@ -1644,7 +1872,9 @@ export default function App() {
       if (savedDraft) {
         const parsed = JSON.parse(savedDraft);
         if (parsed && typeof parsed === 'object') {
-          setSubForm(normalizeDraftSubmission(parsed));
+          const normalized = normalizeDraftSubmission(parsed);
+          setSubForm(normalized);
+          setPortalBaselineJson(JSON.stringify(normalized));
         }
       }
     } catch {}
@@ -1652,7 +1882,7 @@ export default function App() {
 
   useEffect(() => {
     if (authToken) {
-      fetchMySubmissions(authToken);
+      fetchMySubmissionsRef.current(authToken);
     }
   }, [authToken]);
 
@@ -1660,44 +1890,44 @@ export default function App() {
   const navigateTo = (view, subSection = null) => {
     setCurrentView(view);
     setMobileNavOpen(false);
+    const behavior = prefersReducedMotion() ? 'auto' : 'smooth';
     if (view === 'home') {
       window.location.hash = '#/';
     } else if (subSection) {
       window.location.hash = `#/${view}`;
       setTimeout(() => {
         const el = document.getElementById(subSection);
-        if (el) el.scrollIntoView({ behavior: 'smooth' });
+        if (el) el.scrollIntoView({ behavior });
       }, 100);
     } else {
       window.location.hash = `#/${view}`;
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      window.scrollTo({ top: 0, behavior });
     }
   };
 
-  // Real-time Countdown Engine
-  const calculateTimeLeft = (deadlineStr = submissionDeadlineIso) => {
-    const now = new Date().getTime();
-    const targetMs = new Date(deadlineStr || DEFAULT_SUBMISSION_DEADLINE_ISO).getTime() || TARGET_DEADLINE;
-    const diff = targetMs - now;
-
-    if (diff > 0) {
-      return {
-        days: String(Math.floor(diff / (1000 * 60 * 60 * 24))).padStart(2, '0'),
-        hours: String(Math.floor((diff % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60))).padStart(2, '0'),
-        minutes: String(Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60))).padStart(2, '0'),
-        seconds: String(Math.floor((diff % (1000 * 60)) / 1000)).padStart(2, '0')
-      };
-    } else {
-      return { days: '00', hours: '00', minutes: '00', seconds: '00', expired: true };
-    }
-  };
-
-  const [timeLeft, setTimeLeft] = useState(() => calculateTimeLeft(DEFAULT_SUBMISSION_DEADLINE_ISO));
   const [detailDomainModal, setDetailDomainModal] = useState(null);
   const [domainModalFromSubmission, setDomainModalFromSubmission] = useState(false);
   const [subError, setSubError] = useState('');
   const [showSecondaryCoord, setShowSecondaryCoord] = useState(false);
   const [shareToast, setShareToast] = useState('');
+  const previouslyFocusedRef = useRef(null);
+  const wasAnyModalOpenRef = useRef(false);
+
+  const isPortalDirty = Boolean(
+    showPortalModal &&
+      portalTab === 'submission' &&
+      !subSuccess &&
+      JSON.stringify(subForm) !== portalBaselineJson
+  );
+
+  const saveLocalDraftBackup = (formObj = subForm) => {
+    try {
+      localStorage.setItem('kmutnb_draft_submission', JSON.stringify(formObj));
+      return true;
+    } catch {
+      return false;
+    }
+  };
 
   const showShareToast = (msg) => {
     setShareToast(msg);
@@ -1735,17 +1965,60 @@ export default function App() {
     showShareToast(`ลิงก์สำหรับแชร์: ${targetUrl}`);
   };
 
+  const runWithPortalUnsavedGuard = (onProceed) => {
+    if (!isPortalDirty) {
+      onProceed();
+      return;
+    }
+    saveLocalDraftBackup(subForm);
+    setConfirmModal({
+      title: 'มีการแก้ไขที่ยังไม่ได้บันทึกขึ้นระบบ',
+      message:
+        'ระบบสำรองข้อมูลที่กรอกไว้ในเบราว์เซอร์ให้แล้ว แต่ยังไม่ได้บันทึกลงบัญชีเซิร์ฟเวอร์ ต้องการดำเนินการต่อและละทิ้งการแก้ไขในเซสชันนี้หรือไม่?',
+      confirmLabel: 'ดำเนินการต่อ',
+      cancelLabel: 'กลับไปแก้ไขต่อ',
+      tone: 'danger',
+      onConfirm: () => {
+        setConfirmModal(null);
+        onProceed();
+      }
+    });
+  };
+
   const closePortalWithGuard = () => {
-    if (subForm.titleTh && !subSuccess && !subForm.id && portalTab === 'submission') {
-      try {
-        localStorage.setItem('kmutnb_draft_submission', JSON.stringify(subForm));
-      } catch {}
-      setDraftNotice('บันทึกข้อมูลที่กรอกค้างไว้ในเครื่องชั่วคราวแล้ว — เปิดหน้าต่างกลับมาพิมพ์ต่อได้ทันที');
+    if (portalTab === 'submission' && !subSuccess && isPortalDirty) {
+      saveLocalDraftBackup(subForm);
+      setConfirmModal({
+        title: 'ยังไม่ได้บันทึกข้อมูลขึ้นระบบ',
+        message:
+          'คุณมีการแก้ไขข้อมูลที่ยังไม่ได้กดบันทึกขึ้นระบบ (ระบบสำรองข้อมูลไว้ในเครื่องชั่วคราวแล้ว) ต้องการปิดหน้าต่างนี้หรือไม่?',
+        confirmLabel: 'ปิดหน้าต่าง',
+        cancelLabel: 'อยู่ต่อเพื่อบันทึก',
+        tone: 'danger',
+        onConfirm: () => {
+          setConfirmModal(null);
+          setShowPortalModal(false);
+        }
+      });
+      return;
+    }
+    if (portalTab === 'submission' && !subSuccess) {
+      saveLocalDraftBackup(subForm);
     }
     setShowPortalModal(false);
   };
   const closePortalWithGuardRef = useRef(closePortalWithGuard);
   closePortalWithGuardRef.current = closePortalWithGuard;
+
+  const closeJudgingWithGuard = () => {
+    if (activeEvalSubmission && isEvalDirty) {
+      closeEvalDrawerWithGuard(() => setShowJudgingModal(false));
+      return;
+    }
+    setShowJudgingModal(false);
+  };
+  const closeJudgingWithGuardRef = useRef(closeJudgingWithGuard);
+  closeJudgingWithGuardRef.current = closeJudgingWithGuard;
 
   useEffect(() => {
     const handleHashChange = () => {
@@ -1753,7 +2026,7 @@ export default function App() {
     };
     window.addEventListener('hashchange', handleHashChange);
 
-    fetchConfigForYear();
+    fetchConfigForYearRef.current();
 
     fetch(`${API_BASE}/winners`)
       .then(res => res.json())
@@ -1775,30 +2048,50 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    setTimeLeft(calculateTimeLeft(submissionDeadlineIso));
-    const interval = setInterval(() => {
-      setTimeLeft(calculateTimeLeft(submissionDeadlineIso));
-    }, 1000);
-    return () => clearInterval(interval);
-  }, [submissionDeadlineIso]);
-
-  useEffect(() => {
-    if (user && portalTab !== 'submission') {
+    if (user && portalTab !== 'submission' && !returnToStatusCode) {
       setPortalTab('submission');
     }
-  }, [user, portalTab]);
+  }, [user, portalTab, returnToStatusCode]);
 
   useEffect(() => {
-    const hasOpenModal = mobileNavOpen || showPortalModal || showStatusModal || selectedWinnerModal || detailDomainModal || showJudgingModal;
+    const hasOpenModal = Boolean(
+      mobileNavOpen ||
+        showPortalModal ||
+        showStatusModal ||
+        selectedWinnerModal ||
+        detailDomainModal ||
+        showJudgingModal ||
+        confirmModal
+    );
+
+    if (hasOpenModal && !wasAnyModalOpenRef.current) {
+      previouslyFocusedRef.current = document.activeElement;
+    }
+    if (!hasOpenModal && wasAnyModalOpenRef.current) {
+      const prevEl = previouslyFocusedRef.current;
+      previouslyFocusedRef.current = null;
+      if (prevEl && typeof prevEl.focus === 'function' && prevEl.isConnected) {
+        window.setTimeout(() => prevEl.focus({ preventScroll: true }), 0);
+      }
+    }
+    wasAnyModalOpenRef.current = hasOpenModal;
+
     if (!hasOpenModal) return undefined;
 
-    const dialogs = document.querySelectorAll('[role="dialog"]');
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const dialogs = document.querySelectorAll('[role="dialog"], [role="alertdialog"]');
     const modal = dialogs[dialogs.length - 1];
     modal?.focus({ preventScroll: true });
 
     const handleModalKeyDown = (event) => {
       if (event.key === 'Escape') {
         if (event.defaultPrevented || document.querySelector('[data-editorial-select-popup]')) {
+          return;
+        }
+        if (confirmModal) {
+          setConfirmModal(null);
           return;
         }
         if (detailDomainModal) {
@@ -1814,11 +2107,14 @@ export default function App() {
           closePortalWithGuardRef.current();
           return;
         }
+        if (showJudgingModal) {
+          closeJudgingWithGuardRef.current();
+          return;
+        }
         setShowStatusModal(false);
         setSelectedWinnerModal(null);
         setDetailDomainModal(null);
         setDomainModalFromSubmission(false);
-        setShowJudgingModal(false);
         return;
       }
 
@@ -1848,8 +2144,11 @@ export default function App() {
     };
 
     document.addEventListener('keydown', handleModalKeyDown);
-    return () => document.removeEventListener('keydown', handleModalKeyDown);
-  }, [mobileNavOpen, showPortalModal, showStatusModal, selectedWinnerModal, detailDomainModal, showJudgingModal]);
+    return () => {
+      document.removeEventListener('keydown', handleModalKeyDown);
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [mobileNavOpen, showPortalModal, showStatusModal, selectedWinnerModal, detailDomainModal, showJudgingModal, confirmModal]);
 
   useEffect(() => {
     if (currentView !== 'guidelines') return undefined;
@@ -1887,7 +2186,10 @@ export default function App() {
     setActiveGuidelineSection(sectionId);
     window.location.hash = `#/guidelines#${sectionId}`;
     window.setTimeout(() => {
-      document.getElementById(sectionId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      document.getElementById(sectionId)?.scrollIntoView({
+        behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+        block: 'start'
+      });
     }, 0);
   };
 
@@ -1921,19 +2223,24 @@ export default function App() {
     return true;
   });
 
-  const handleLogout = () => {
+  const executeLogout = () => {
     const resetYear = activeCompetitionYear || 2570;
+    const emptyForm = createInitialSubmissionForm();
     setUser(null);
     setAuthToken('');
     setMySubmissions([]);
-    setSubForm(createInitialSubmissionForm());
+    setSubForm(emptyForm);
+    setPortalBaselineJson(JSON.stringify(emptyForm));
     setSubSuccess(null);
     setAuthError('');
     setSubError('');
+    setInvalidFieldId('');
     setDraftNotice('');
+    setReturnToStatusCode('');
     setPortalTab('login');
     setShowJudgingModal(false);
     setJudgingTab('queue');
+    setActiveEvalSubmission(null);
     setCategoryCriteriaTrees({});
     setSelectedJudgeYear(resetYear);
     setJudgeRoyalTrophyPublished(royalTrophyPublished);
@@ -1947,6 +2254,59 @@ export default function App() {
       localStorage.removeItem('innoaward_user');
       localStorage.removeItem('kmutnb_draft_submission');
     } catch {}
+  };
+
+  const handleLogout = () => {
+    if (isPortalDirty) {
+      runWithPortalUnsavedGuard(executeLogout);
+      return;
+    }
+    executeLogout();
+  };
+
+  const handleDeleteDraft = (proj) => {
+    if (!proj?.id || !authToken) return;
+    setConfirmModal({
+      title: 'ยืนยันการลบฉบับร่าง',
+      message: `ต้องการลบฉบับร่างผลงาน "${proj.titleTh || proj.trackingCode}" (${proj.trackingCode}) ออกจากบัญชีหรือไม่? การลบนี้ไม่สามารถกู้คืนได้`,
+      confirmLabel: 'ลบฉบับร่างถาวร',
+      cancelLabel: 'ยกเลิก',
+      tone: 'danger',
+      onConfirm: () => {
+        setConfirmModal(null);
+        setSubmissionLoading(true);
+        setSubError('');
+        setDraftNotice('');
+        fetch(`${API_BASE}/submissions/${encodeURIComponent(proj.id)}`, {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${authToken}` }
+        })
+          .then(async (res) => {
+            const data = await res.json().catch(() => ({}));
+            if (res.ok && data.success) {
+              setMySubmissions(prev => prev.filter(item => item.id !== proj.id));
+              if (subForm.id === proj.id) {
+                const fresh = prefillSubmissionFromUser(createInitialSubmissionForm(), user);
+                setSubForm(fresh);
+                setPortalBaselineJson(JSON.stringify(fresh));
+                setSubmissionStep(1);
+                setShowMyProjectsPanel(true);
+                try {
+                  localStorage.removeItem('kmutnb_draft_submission');
+                } catch {}
+              }
+              setDraftNotice(`ลบฉบับร่าง ${proj.trackingCode} เรียบร้อยแล้ว`);
+              fetchMySubmissions(authToken);
+            } else {
+              setSubError(data.message || 'ไม่สามารถลบฉบับร่างได้');
+            }
+          })
+          .catch(() => {
+            setSubError('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์เพื่อลบฉบับร่างได้ กรุณาลองใหม่อีกครั้ง');
+          })
+          .finally(() => setSubmissionLoading(false));
+      }
+    });
   };
 
   const handleAuthRegister = (e) => {
@@ -1976,10 +2336,17 @@ export default function App() {
             setShowPortalModal(false);
             setShowJudgingModal(true);
           } else {
-            setSubForm(prev => (prev.id ? prev : prefillSubmissionFromUser(prev, data.user)));
+            setSubForm(prev => {
+              if (prev.id) return prev;
+              const next = prefillSubmissionFromUser(prev, data.user);
+              setPortalBaselineJson(JSON.stringify(next));
+              return next;
+            });
             setPortalTab('submission');
           }
-          confetti({ particleCount: 50, spread: 60, origin: { y: 0.7 } });
+          if (!prefersReducedMotion()) {
+            confetti({ particleCount: 50, spread: 60, origin: { y: 0.7 } });
+          }
         } else {
           setAuthError(data.message || 'ไม่สามารถลงทะเบียนได้ กรุณาตรวจสอบข้อมูลอีกครั้ง');
         }
@@ -2017,11 +2384,23 @@ export default function App() {
               fetchJudgingWorkspace(selectedJudgeYear, data.token, data.user?.role);
             }
           }
-          if (data.user?.role === 'ADMIN' || data.user?.role === 'JUDGE') {
+          if (returnToStatusCode) {
+            const targetCode = returnToStatusCode;
+            setReturnToStatusCode('');
+            setShowPortalModal(false);
+            setShowStatusModal(true);
+            setTrackingSearch(targetCode);
+            executeStatusSearch(targetCode, data.token || authToken);
+          } else if (data.user?.role === 'ADMIN' || data.user?.role === 'JUDGE') {
             setShowPortalModal(false);
             setShowJudgingModal(true);
           } else {
-            setSubForm(prev => (prev.id ? prev : prefillSubmissionFromUser(prev, data.user)));
+            setSubForm(prev => {
+              if (prev.id) return prev;
+              const next = prefillSubmissionFromUser(prev, data.user);
+              setPortalBaselineJson(JSON.stringify(next));
+              return next;
+            });
             setPortalTab('submission');
           }
         } else {
@@ -2041,6 +2420,57 @@ export default function App() {
     ? selectedSubmissionTier.requiresPrototype !== false
     : true;
 
+  const focusFirstInvalidSubmissionField = (step, errMsg) => {
+    const msg = String(errMsg || '');
+    let targetId = '';
+    if (step === 1) {
+      if (msg.includes('ชื่อผลงาน')) targetId = 'submission-title-th';
+      else if (msg.includes('ชื่อทีม')) targetId = 'submission-team';
+      else if (msg.includes('สังกัด')) targetId = 'submission-affiliation';
+      else if (msg.includes('สรุปผลงาน')) targetId = 'submission-abstract';
+      else if (msg.includes('พัฒนาเพิ่มเติม') || msg.includes('ต่อยอด')) targetId = 'submission-development-note';
+      else if (msg.includes('ชื่อรางวัล') || (msg.includes('ประวัติการได้รับรางวัล') && subForm.priorAwardStatus === 'AWARDED')) targetId = 'submission-prior-award-detail';
+      else if (msg.includes('สถานะการพัฒนา')) targetId = 'screening-group-dev';
+      else if (msg.includes('ประวัติการได้รับรางวัล')) targetId = 'screening-group-award';
+      else if (msg.includes('ระดับความพร้อม')) targetId = 'screening-group-proto';
+      else if (msg.includes('กลุ่มเป้าหมาย')) targetId = 'screening-group-target';
+      else if (msg.includes('ทรัพย์สินทางปัญญา')) targetId = 'screening-group-ip';
+    } else if (step === 2) {
+      if (msg.includes('สมาชิก')) targetId = 'submission-members-box';
+      else if (msg.includes('อาจารย์ที่ปรึกษา')) {
+        if (!String(subForm.advisorName || '').trim()) targetId = 'submission-advisor-name';
+        else if (!String(subForm.advisorAffiliation || '').trim()) targetId = 'submission-advisor-affiliation';
+        else if (!String(subForm.advisorPhone || '').trim()) targetId = 'submission-advisor-phone';
+        else targetId = 'submission-advisor-email';
+      } else if (msg.includes('ผู้ประสานงาน') || msg.includes('อีเมล') || msg.includes('โทรศัพท์') || msg.includes('เบอร์')) {
+        if (!String(subForm.primaryCoordinator?.name || '').trim() && msg.includes('ชื่อ')) targetId = 'primary-coord-name';
+        else if (!String(subForm.primaryCoordinator?.email || '').trim() || msg.includes('อีเมล')) targetId = 'primary-coord-email';
+        else targetId = 'primary-coord-phone';
+      }
+    } else if (step === 3) {
+      if (msg.includes('ข้อเสนอโครงการ') || msg.includes('PDF')) targetId = 'submission-document-url';
+      else if (msg.includes('วิดีโอ') || msg.includes('VDO')) targetId = 'submission-video';
+      else if (msg.includes('รูปภาพ') || msg.includes('Image')) targetId = 'submission-cover-image';
+      else if (msg.includes('Prototype') || msg.includes('ต้นแบบ')) targetId = 'submission-prototype-confirmed';
+      else if (msg.includes('ทรัพย์สินทางปัญญา')) targetId = 'submission-ip-originality-confirmed';
+      else if (msg.includes('เผยแพร่')) targetId = 'submission-publication-consent-confirmed';
+    }
+    setInvalidFieldId(targetId);
+    if (targetId) {
+      window.setTimeout(() => {
+        const el = document.getElementById(targetId);
+        if (el) {
+          el.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'center' });
+          if (typeof el.focus === 'function' && ['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON'].includes(el.tagName)) {
+            el.focus({ preventScroll: true });
+          } else {
+            el.querySelector('input, textarea, select, button')?.focus({ preventScroll: true });
+          }
+        }
+      }, 60);
+    }
+  };
+
   const handleSubmission = (isDraft = false) => {
     if (submissionLoading) return;
 
@@ -2057,16 +2487,17 @@ export default function App() {
     if (isDraft) {
       const draftErr = validateSubmissionStep(subForm, 0, true);
       if (draftErr) {
+        setSubmissionStep(1);
         setSubError(draftErr);
+        focusFirstInvalidSubmissionField(1, draftErr);
         return;
       }
-      try {
-        localStorage.setItem('kmutnb_draft_submission', JSON.stringify(subForm));
-      } catch {}
+      saveLocalDraftBackup(subForm);
 
       if (authToken) {
         setSubmissionLoading(true);
         setSubError('');
+        setInvalidFieldId('');
         const draftPayload = buildSubmissionApiPayload(subForm, true, user?.id || 'guest-user');
         fetch(`${API_BASE}/submissions`, {
           method: 'POST',
@@ -2079,7 +2510,9 @@ export default function App() {
           .then(res => res.json())
           .then(data => {
             if (data.success && data.data) {
-              setSubForm(hydrateSubmissionFormFromServer(data.data));
+              const hydrated = hydrateSubmissionFormFromServer(data.data);
+              setSubForm(hydrated);
+              setPortalBaselineJson(JSON.stringify(hydrated));
               fetchMySubmissions(authToken);
               setDraftNotice(`บันทึกแบบร่างขึ้นระบบบัญชีสำเร็จ (${data.data.trackingCode})! คุณสามารถล็อกอินกลับมาแก้ไขต่อได้จนถึงวันปิดรับสมัคร`);
             } else {
@@ -2087,14 +2520,16 @@ export default function App() {
             }
           })
           .catch(() => {
-            setDraftNotice('บันทึกแบบร่างไว้ในเครื่องเรียบร้อยแล้ว');
+            setSubError('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์เพื่อบันทึกแบบร่างขึ้นบัญชีได้ (สำรองข้อมูลไว้ในเบราว์เซอร์ชั่วคราวแล้ว) กรุณาลองใหม่อีกครั้ง');
           })
           .finally(() => setSubmissionLoading(false));
         return;
       }
 
+      setPortalBaselineJson(JSON.stringify(subForm));
       setDraftNotice('บันทึกแบบร่างสำเร็จเรียบร้อยแล้ว! ข้อมูลถูกเก็บไว้ในเครื่องของคุณและสามารถแก้ไขหรือส่งต่อได้ตลอดเวลา');
       setSubError('');
+      setInvalidFieldId('');
       return;
     }
 
@@ -2106,11 +2541,13 @@ export default function App() {
       if (stepErr) {
         setSubmissionStep(s);
         setSubError(stepErr);
+        focusFirstInvalidSubmissionField(s, stepErr);
         return;
       }
     }
 
     setSubError('');
+    setInvalidFieldId('');
     setDraftNotice('');
     setSubmissionLoading(true);
 
@@ -2143,10 +2580,14 @@ export default function App() {
       if (authToken) {
         fetchMySubmissions(authToken);
       }
+      const emptyNext = createInitialSubmissionForm();
       setSubSuccess(submissionRecord);
-      setSubForm(createInitialSubmissionForm());
+      setSubForm(emptyNext);
+      setPortalBaselineJson(JSON.stringify(emptyNext));
       setSubmissionStep(1);
-      confetti({ particleCount: 120, spread: 80, origin: { y: 0.6 } });
+      if (!prefersReducedMotion()) {
+        confetti({ particleCount: 120, spread: 80, origin: { y: 0.6 } });
+      }
     };
 
     fetch(`${API_BASE}/submissions`, {
@@ -2171,15 +2612,23 @@ export default function App() {
       .finally(() => setSubmissionLoading(false));
   };
 
-  const executeStatusSearch = (rawQuery) => {
+  const executeStatusSearch = (rawQuery, tokenOverride = authToken) => {
     const query = String(rawQuery || '').trim();
-    if (!query) return;
+    if (!query) {
+      setStatusError('กรุณากรอกรหัสติดตามผลงาน (เช่น KMUTNB-2570-XXXX) ก่อนกดค้นหา');
+      window.setTimeout(() => {
+        document.getElementById('status-search')?.focus();
+      }, 0);
+      return;
+    }
 
+    const activeToken = tokenOverride || authToken;
     setStatusLoading(true);
     setStatusError('');
     setStatusResult(null);
     setShowLateArtifactEditor(false);
     setLateArtifactNotice('');
+    setLateArtifactError('');
 
     const applyStatusDossier = (rawDossier) => {
       const normalized = normalizeStatusDossier(rawDossier);
@@ -2211,8 +2660,8 @@ export default function App() {
       }
     };
 
-    fetch(`${API_BASE}/submissions/status/${query}`, {
-      headers: authToken ? { 'Authorization': `Bearer ${authToken}` } : {}
+    fetch(`${API_BASE}/submissions/status/${encodeURIComponent(query)}`, {
+      headers: activeToken ? { 'Authorization': `Bearer ${activeToken}` } : {}
     })
       .then(res => res.json())
       .then(data => {
@@ -2239,32 +2688,10 @@ export default function App() {
     if (!statusResult?.trackingCode || lateArtifactSaving) return;
     setLateArtifactSaving(true);
     setLateArtifactNotice('');
+    setLateArtifactError('');
 
     const code = statusResult.trackingCode;
-    const applyUpdatedArtifacts = (nextPoster, nextPresentation) => {
-      const updatedDossier = normalizeStatusDossier({
-        ...statusResult,
-        posterUrl: nextPoster,
-        presentationUrl: nextPresentation,
-        artifacts: {
-          ...(statusResult.artifacts || {}),
-          posterUrl: nextPoster,
-          presentationUrl: nextPresentation
-        }
-      });
-      setStatusResult(updatedDossier);
-      try {
-        const history = JSON.parse(localStorage.getItem('kmutnb_submissions_history') || '[]');
-        const nextHistory = history.map(item =>
-          item.trackingCode.toUpperCase() === code.toUpperCase() ? updatedDossier : item
-        );
-        localStorage.setItem('kmutnb_submissions_history', JSON.stringify(nextHistory));
-      } catch {}
-      setLateArtifactNotice('บันทึกไฟล์ Poster และ Presentation เพิ่มเติมเรียบร้อยแล้ว!');
-      setShowLateArtifactEditor(false);
-    };
-
-    fetch(`${API_BASE}/submissions/tracking/${code}/artifacts`, {
+    fetch(`${API_BASE}/submissions/tracking/${encodeURIComponent(code)}/artifacts`, {
       method: 'PATCH',
       headers: {
         'Content-Type': 'application/json',
@@ -2275,23 +2702,31 @@ export default function App() {
         presentationUrl: lateArtifactsForm.presentationUrl.trim()
       })
     })
-      .then(res => res.json())
-      .then(data => {
-        if (data.success && data.data) {
-          setStatusResult(normalizeStatusDossier(data.data));
+      .then(async (res) => {
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.success && data.data) {
+          const updatedDossier = normalizeStatusDossier(data.data);
+          setStatusResult(updatedDossier);
+          try {
+            const history = JSON.parse(localStorage.getItem('kmutnb_submissions_history') || '[]');
+            const nextHistory = history.map(item =>
+              item.trackingCode.toUpperCase() === code.toUpperCase() ? updatedDossier : item
+            );
+            localStorage.setItem('kmutnb_submissions_history', JSON.stringify(nextHistory));
+          } catch {}
           if (authToken) {
             fetchMySubmissions(authToken);
           }
-          setLateArtifactNotice('บันทึกไฟล์ Poster และ Presentation เพิ่มเติมเรียบร้อยแล้ว!');
+          setLateArtifactNotice('บันทึกไฟล์ Poster และ Presentation เพิ่มเติมเรียบร้อยแล้ว');
           setShowLateArtifactEditor(false);
-        } else if (data.message) {
-          setStatusError(data.message);
         } else {
-          applyUpdatedArtifacts(lateArtifactsForm.posterUrl.trim(), lateArtifactsForm.presentationUrl.trim());
+          setLateArtifactError(
+            data.message || 'ไม่สามารถบันทึกไฟล์เพิ่มเติมได้ กรุณาตรวจสอบลิงก์หรือสิทธิ์เจ้าของผลงานแล้วลองใหม่อีกครั้ง'
+          );
         }
       })
       .catch(() => {
-        applyUpdatedArtifacts(lateArtifactsForm.posterUrl.trim(), lateArtifactsForm.presentationUrl.trim());
+        setLateArtifactError('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์เพื่อบันทึกไฟล์ได้ กรุณาตรวจสอบอินเทอร์เน็ตแล้วกด “บันทึกไฟล์เพิ่มเติม” ใหม่อีกครั้ง');
       })
       .finally(() => setLateArtifactSaving(false));
   };
@@ -2557,6 +2992,8 @@ export default function App() {
                   <img
                     src={posterUrl}
                     alt={activeHighlightItem.titleTh}
+                    width={getImageDimensions(posterUrl).width}
+                    height={getImageDimensions(posterUrl).height}
                     loading="lazy"
                     decoding="async"
                     className="winner-card-image"
@@ -2620,11 +3057,11 @@ export default function App() {
                 <span className="event-mode-tab-badge">01:29</span>
               </div>
 
-              <h3 className="event-highlight-title">
+              <h2 className="event-highlight-title">
                 {royalTrophyPublished
                   ? 'ประมวลภาพบรรยากาศการประกวดและพิธีมอบถ้วยพระราชทานฯ ปี 2569'
                   : 'ประมวลภาพบรรยากาศการประกวดและพิธีมอบรางวัลเกียรติยศ ปี 2569'}
-              </h3>
+              </h2>
               <div className="event-highlight-en">
                 {royalTrophyPublished
                   ? 'KMUTNB INNOVATION AWARDS 2026 • 6 AWARDED INNOVATIONS & CEREMONY'
@@ -2754,6 +3191,8 @@ export default function App() {
               <img
                 src={posterUrl}
                 alt={w.titleTh}
+                width={getImageDimensions(posterUrl).width}
+                height={getImageDimensions(posterUrl).height}
                 loading="lazy"
                 decoding="async"
                 className="winner-card-image"
@@ -2856,7 +3295,13 @@ export default function App() {
               className="pro-brand"
               aria-label="หน้าแรก KMUTNB Innovation Awards 2027"
             >
-              <img className="pro-brand-logo" src={getAssetUrl('/logo-68.png')} alt="KMUTNB Techno Park" />
+              <img
+                className="pro-brand-logo"
+                src={getAssetUrl('/logo-68.png')}
+                alt="KMUTNB Techno Park"
+                width={262}
+                height={99}
+              />
               <span className="pro-brand-divider" aria-hidden="true" />
               <span className="pro-brand-text">
                 <span className="brand-heading">
@@ -2867,12 +3312,13 @@ export default function App() {
               </span>
             </button>
 
-            {/* 5 Desktop Nav Links */}
+            {/* 6 Desktop Nav Links */}
             <nav className="pro-nav" aria-label="เมนูหลักของเว็บไซต์">
               <button
                 type="button"
                 onClick={() => navigateTo('home')}
                 className={`pro-nav-link ${currentView === 'home' ? 'active' : ''}`}
+                aria-current={currentView === 'home' ? 'page' : undefined}
               >
                 หน้าแรก
               </button>
@@ -2880,6 +3326,7 @@ export default function App() {
                 type="button"
                 onClick={() => navigateTo('guidelines')}
                 className={`pro-nav-link ${currentView === 'guidelines' ? 'active' : ''}`}
+                aria-current={currentView === 'guidelines' ? 'page' : undefined}
               >
                 กติกาและรางวัล
               </button>
@@ -2887,6 +3334,7 @@ export default function App() {
                 type="button"
                 onClick={() => navigateTo('schedule')}
                 className={`pro-nav-link ${currentView === 'schedule' ? 'active' : ''}`}
+                aria-current={currentView === 'schedule' ? 'page' : undefined}
               >
                 กำหนดการ
               </button>
@@ -2894,6 +3342,7 @@ export default function App() {
                 type="button"
                 onClick={() => navigateTo('announcements')}
                 className={`pro-nav-link ${currentView === 'announcements' ? 'active' : ''}`}
+                aria-current={currentView === 'announcements' ? 'page' : undefined}
               >
                 ประกาศผล
               </button>
@@ -2901,8 +3350,17 @@ export default function App() {
                 type="button"
                 onClick={() => navigateTo('halloffame')}
                 className={`pro-nav-link ${currentView === 'halloffame' ? 'active' : ''}`}
+                aria-current={currentView === 'halloffame' ? 'page' : undefined}
               >
                 คลังผลงาน
+              </button>
+              <button
+                type="button"
+                onClick={() => navigateTo('contact')}
+                className={`pro-nav-link ${currentView === 'contact' ? 'active' : ''}`}
+                aria-current={currentView === 'contact' ? 'page' : undefined}
+              >
+                ติดต่อ
               </button>
             </nav>
 
@@ -2994,11 +3452,23 @@ export default function App() {
           {/* Mobile Navigation Drawer */}
           {mobileNavOpen && (
             <div className="mobile-nav-drawer" role="dialog" aria-modal="true" tabIndex={-1} aria-label="เมนูการนำทางบนมือถือ">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', paddingBottom: '10px', borderBottom: '1px solid var(--border-hairline)' }}>
+                <strong style={{ fontSize: '0.94rem', color: 'var(--ink-primary)' }}>เมนูนำทางเว็บไซต์</strong>
+                <button
+                  type="button"
+                  onClick={() => setMobileNavOpen(false)}
+                  aria-label="ปิดเมนูการนำทาง"
+                  className="modal-close-btn"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
               <div className="mobile-nav-links">
                 <button
                   type="button"
                   onClick={() => navigateTo('home')}
                   className={`mobile-nav-item ${currentView === 'home' ? 'active' : ''}`}
+                  aria-current={currentView === 'home' ? 'page' : undefined}
                 >
                   หน้าแรก
                 </button>
@@ -3006,6 +3476,7 @@ export default function App() {
                   type="button"
                   onClick={() => navigateTo('guidelines')}
                   className={`mobile-nav-item ${currentView === 'guidelines' ? 'active' : ''}`}
+                  aria-current={currentView === 'guidelines' ? 'page' : undefined}
                 >
                   กติกาและรางวัล
                 </button>
@@ -3013,6 +3484,7 @@ export default function App() {
                   type="button"
                   onClick={() => navigateTo('schedule')}
                   className={`mobile-nav-item ${currentView === 'schedule' ? 'active' : ''}`}
+                  aria-current={currentView === 'schedule' ? 'page' : undefined}
                 >
                   กำหนดการ
                 </button>
@@ -3020,6 +3492,7 @@ export default function App() {
                   type="button"
                   onClick={() => navigateTo('announcements')}
                   className={`mobile-nav-item ${currentView === 'announcements' ? 'active' : ''}`}
+                  aria-current={currentView === 'announcements' ? 'page' : undefined}
                 >
                   ประกาศผล
                 </button>
@@ -3027,6 +3500,7 @@ export default function App() {
                   type="button"
                   onClick={() => navigateTo('halloffame')}
                   className={`mobile-nav-item ${currentView === 'halloffame' ? 'active' : ''}`}
+                  aria-current={currentView === 'halloffame' ? 'page' : undefined}
                 >
                   คลังผลงาน
                 </button>
@@ -3034,6 +3508,7 @@ export default function App() {
                   type="button"
                   onClick={() => navigateTo('contact')}
                   className={`mobile-nav-item ${currentView === 'contact' ? 'active' : ''}`}
+                  aria-current={currentView === 'contact' ? 'page' : undefined}
                 >
                   ติดต่อ &amp; ดาวน์โหลดเอกสาร
                 </button>
@@ -3133,6 +3608,8 @@ export default function App() {
               <img
                 src={getAssetUrl('/hero-stage-keyvisual.jpg')}
                 alt=""
+                width={1920}
+                height={1080}
                 className="hero-stage-bg-img"
                 fetchPriority="high"
                 decoding="async"
@@ -3158,6 +3635,8 @@ export default function App() {
                       src={getAssetUrl('/hero-wordmark-2027.png')}
                       alt=""
                       aria-hidden="true"
+                      width={880}
+                      height={205}
                       className="hero-wordmark-img"
                       decoding="async"
                       fetchPriority="high"
@@ -3186,37 +3665,11 @@ export default function App() {
                     </div>
                   </div>
 
-                  <div className="hero-countdown-bar" aria-live="polite">
-                    {timeLeft.expired ? (
-                      <div className="deadline-expired-message">ปิดรับสมัครประจำปี 2570 แล้ว</div>
-                    ) : (
-                      <div className="hero-countdown-digits">
-                        <div className="hud-digit-cell">
-                          <span className="hud-num">{timeLeft.days}</span>
-                          <span className="hud-unit">วัน</span>
-                        </div>
-                        <span className="hud-sep">:</span>
-                        <div className="hud-digit-cell">
-                          <span className="hud-num">{timeLeft.hours}</span>
-                          <span className="hud-unit">ชม.</span>
-                        </div>
-                        <span className="hud-sep">:</span>
-                        <div className="hud-digit-cell">
-                          <span className="hud-num">{timeLeft.minutes}</span>
-                          <span className="hud-unit">นาที</span>
-                        </div>
-                        <span className="hud-sep">:</span>
-                        <div className="hud-digit-cell accent">
-                          <span className="hud-num">{timeLeft.seconds}</span>
-                          <span className="hud-unit">วิ</span>
-                        </div>
-                      </div>
-                    )}
-                    <div className="hero-deadline-note">
-                      <span className="hud-dot" />
-                      <span>เปิดรับข้อเสนอโครงการถึง 28 ก.พ. 2570 • สมัครฟรีไม่มีค่าใช้จ่าย</span>
-                    </div>
-                  </div>
+                  <HeroCountdown
+                    deadlineIso={submissionDeadlineIso}
+                    expiredLabel="ปิดรับสมัครประจำปี 2570 แล้ว"
+                    onExpiredChange={setIsRegistrationExpired}
+                  />
 
                   <div className="hero-cta-row">
                     <button
@@ -3227,9 +3680,9 @@ export default function App() {
                         else setPortalTab('register');
                       }}
                       className="btn-solid-primary"
-                      disabled={timeLeft.expired}
+                      disabled={isRegistrationExpired}
                     >
-                      <span>{timeLeft.expired ? 'ปิดรับสมัครแล้ว' : (user ? 'เข้าสู่หน้ายื่นผลงาน' : 'สมัครส่งผลงานฟรี')}</span>
+                      <span>{isRegistrationExpired ? 'ปิดรับสมัครแล้ว' : (user ? 'เข้าสู่หน้ายื่นผลงาน' : 'สมัครส่งผลงานฟรี')}</span>
                       <EditorialArrowUpRight className="w-4 h-4" />
                     </button>
 
@@ -3259,23 +3712,19 @@ export default function App() {
                     <div className="hero-cinema-viewport">
                       <video
                         ref={heroVideoRef}
-                        src={getAssetUrl('/promo-2570.mp4')}
+                        src={getAssetUrl('/hero-promo-2570-preview.mp4')}
                         poster={getAssetUrl('/promo-2570-poster.jpg')}
                         muted={heroAudioMuted}
                         loop
                         playsInline
-                        preload="auto"
+                        preload="metadata"
                         className="hero-cinema-video"
-                        onClick={() => {
-                          if (heroAudioMuted) handleToggleHeroAudio();
-                          else setHeroPreviewPaused(prev => !prev);
-                        }}
                       />
                       <div className="hero-cinema-stage-scrim" aria-hidden="true" />
 
                       <div className="hero-cinema-stage-top">
                         <span className="hero-cinema-live-tag">
-                          <span className="hud-dot" aria-hidden="true" />
+                          <span className="live-status-dot" aria-hidden="true" />
                           <span>วิดีโอประชาสัมพันธ์ ปี 2570</span>
                         </span>
                         <div className="hero-cinema-controls">
@@ -3336,7 +3785,7 @@ export default function App() {
                     <button
                       type="button"
                       className="hero-stage-footlink"
-                      onClick={() => document.getElementById('home-domains')?.scrollIntoView({ behavior: 'smooth' })}
+                      onClick={() => document.getElementById('home-domains')?.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth' })}
                     >
                       <Layers className="w-4 h-4" />
                       <span>ดู {activeDomains.length} หมวดนวัตกรรม</span>
@@ -3344,7 +3793,7 @@ export default function App() {
                     <button
                       type="button"
                       className="hero-stage-footlink"
-                      onClick={() => document.getElementById('home-tiers')?.scrollIntoView({ behavior: 'smooth' })}
+                      onClick={() => document.getElementById('home-tiers')?.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth' })}
                     >
                       <TrophyChaliceMark className="w-4 h-4" />
                       <span>ประเภทและเงินรางวัล</span>
@@ -3474,43 +3923,40 @@ export default function App() {
               </div>
 
               <div className="domains-grid">
-                {activeDomains.map((domain, idx) => (
-                  <div
-                    key={domain.id}
-                    className="domain-card"
-                    onClick={() => {
-                      setDomainModalFromSubmission(false);
-                      setDetailDomainModal(domain);
-                    }}
-                  >
-                    <span className="domain-card-index">{String(idx + 1).padStart(2, '0')}</span>
-                    <img
-                      src={getAssetUrl(domain.bgImage)}
-                      alt=""
-                      className="domain-card-bg"
-                      loading="lazy"
-                      decoding="async"
-                    />
-                    <div className="domain-card-overlay" aria-hidden="true" />
-                    <div className="domain-card-content">
-                      <h3>{domain.nameTh}</h3>
-                      <div className="domain-card-domain-label">{domain.titleEn}</div>
-                      <p>{domain.summaryTh || domain.desc}</p>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setDomainModalFromSubmission(false);
-                          setDetailDomainModal(domain);
-                        }}
-                        className="domain-card-btn"
-                      >
-                        <span>ดูขอบเขตและตัวอย่างผลงาน</span>
-                        <ArrowRight className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </div>
-                ))}
+                {activeDomains.map((domain, idx) => {
+                  const dim = getImageDimensions(domain.bgImage, { width: 1376, height: 768 });
+                  return (
+                    <article key={domain.id} className="domain-card">
+                      <span className="domain-card-index">{String(idx + 1).padStart(2, '0')}</span>
+                      <img
+                        src={getAssetUrl(domain.bgImage)}
+                        alt=""
+                        width={dim.width}
+                        height={dim.height}
+                        className="domain-card-bg"
+                        loading="lazy"
+                        decoding="async"
+                      />
+                      <div className="domain-card-overlay" aria-hidden="true" />
+                      <div className="domain-card-content">
+                        <h3>{domain.nameTh}</h3>
+                        <div className="domain-card-domain-label">{domain.titleEn}</div>
+                        <p>{domain.summaryTh || domain.desc}</p>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDomainModalFromSubmission(false);
+                            setDetailDomainModal(domain);
+                          }}
+                          className="domain-card-btn"
+                        >
+                          <span>ดูขอบเขตและตัวอย่างผลงาน</span>
+                          <ArrowRight className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
               </div>
             </div>
           </section>
@@ -3521,6 +3967,8 @@ export default function App() {
               <img
                 src={getAssetUrl('/hero-stage-keyvisual.jpg')}
                 alt=""
+                width={1920}
+                height={1080}
                 className="stage-top-backdrop-img"
                 loading="lazy"
                 decoding="async"
@@ -3604,7 +4052,15 @@ export default function App() {
                         className="prep-download-link"
                       >
                         <FileText className="w-3.5 h-3.5" />
-                        <span>ตัวอย่างแบบฟอร์ม (.pdf)</span>
+                        <span>ตัวอย่างแบบฟอร์มข้อเสนอโครงการ (.pdf)</span>
+                      </a>
+                      <a
+                        href={getAssetUrl('/docs/KMUTNB_Innovation_Awards_2027_Guidelines.pdf')}
+                        download="KMUTNB_Innovation_Awards_2027_Guidelines.pdf"
+                        className="prep-download-link"
+                      >
+                        <BookOpen className="w-3.5 h-3.5" />
+                        <span>คู่มือและกติกาการประกวด 2570 (.pdf)</span>
                       </a>
                       <a
                         href={getAssetUrl('/docs/KMUTNB_Innovation_Awards_2027_Criteria_Overview.pdf')}
@@ -3639,6 +4095,8 @@ export default function App() {
               <img
                 src={getAssetUrl('/technopark-bg.jpg')}
                 alt=""
+                width={1024}
+                height={1024}
                 className="home-closing-bg-img"
                 loading="lazy"
                 decoding="async"
@@ -3661,9 +4119,9 @@ export default function App() {
                     else setPortalTab('register');
                   }}
                   className="btn-solid-primary"
-                  disabled={timeLeft.expired}
+                  disabled={isRegistrationExpired}
                 >
-                  <span>{timeLeft.expired ? 'ปิดรับสมัครแล้ว' : (user ? 'เข้าสู่หน้ายื่นผลงาน' : 'สมัครส่งผลงานฟรี')}</span>
+                  <span>{isRegistrationExpired ? 'ปิดรับสมัครแล้ว' : (user ? 'เข้าสู่หน้ายื่นผลงาน' : 'สมัครส่งผลงานฟรี')}</span>
                   <EditorialArrowUpRight className="w-4 h-4" />
                 </button>
                 <button
@@ -3749,67 +4207,56 @@ export default function App() {
             <section id="eligibility">
               <div className="section-header" style={{ marginBottom: '20px' }}>
                 <h2>1. คุณสมบัติและเงื่อนไขผู้เข้าร่วมประกวด</h2>
-                <p>เปิดรับ {dynamicLevels.length} ประเภทการแข่งขัน ครอบคลุมประชาชนทั่วไป นิสิตนักศึกษา และนักเรียนระดับมัธยมศึกษา/อาชีวศึกษา</p>
+                <p>สรุปประเภทการแข่งขัน {dynamicLevels.length} ระดับที่เปิดรับ คุณสมบัติผู้สมัคร และข้อกำหนดกลางสำหรับทุกทีม</p>
               </div>
 
-              <div className={`ledger-grid${dynamicLevels.length === 2 ? ' levels-count-2' : ''}`}>
-                {dynamicLevels.map((lvl, idx) => {
-                  const lvlCode = lvl.code || lvl.id;
-                  const isRoyal = Boolean(lvl.isRoyalTrophy);
-                  const lvlTotalPrize = Number(lvl.totalPrizeAmount) || 0;
-                  const hasBreakdown = Array.isArray(lvl.prizeBreakdown) && lvl.prizeBreakdown.length > 0;
-                  const championPrize = hasBreakdown
-                    ? Number(lvl.prizeBreakdown[0]?.amountEach) || 0
-                    : lvlTotalPrize === 105000
-                    ? 40000
-                    : lvlTotalPrize === 75000
-                    ? 30000
-                    : lvlTotalPrize;
-                  const eligibilityAwardCount = hasBreakdown
-                    ? lvl.prizeBreakdown.reduce(
-                        (sum, item) => sum + (Number(item?.count) > 0 ? Number(item.count) : 1),
-                        0
-                      )
-                    : lvlTotalPrize === 105000 || lvlTotalPrize === 75000
-                    ? 6
-                    : 1;
-                  const trophyFull =
-                    lvl.trophyTitleTh ||
-                    (isRoyal
-                      ? (royalTrophyPublished ? ROYAL_TROPHY_FULL_LABEL : HONORARY_TROPHY_LABEL)
-                      : 'ถ้วยรางวัล มจพ.');
-
-                  return (
-                    <article key={lvlCode} className={`ledger-column${isRoyal ? ' is-honor-tier' : ''}`}>
-                      <span className="ledger-tier-badge">
-                        {isRoyal ? <HonorCrestMark className="w-3.5 h-3.5" /> : <AcademyMark className="w-3.5 h-3.5" />}
-                        <span>ประเภทที่ {idx + 1}</span>
-                      </span>
-                      <h3>{lvl.nameTh}</h3>
-                      <div className="ledger-prize-row">
-                        <span className="ledger-prize-amount">{lvlTotalPrize.toLocaleString('en-US')} บาท</span>
-                        <span style={{ fontSize: '0.84rem', color: 'var(--ink-muted)', fontWeight: 600 }}>
-                          รวม {eligibilityAwardCount} รางวัล
-                        </span>
-                      </div>
-                      <p className="ledger-eligible-copy">
-                        <strong>คุณสมบัติผู้สมัคร:</strong> {lvl.eligible}
-                      </p>
-                      <ul className="ledger-meta-list">
-                        <li>
-                          <TrophyChaliceMark className="w-4 h-4 shrink-0" style={{ color: 'var(--kmutnb-vermilion)' }} />
-                          <span>รางวัลชนะเลิศ ({championPrize.toLocaleString('en-US')} บาท): {trophyFull} พร้อมเกียรติบัตร</span>
-                        </li>
-                        {lvl.requiresPrototype !== false && (
-                          <li>
-                            <PrototypeCubeMark className="w-4 h-4 shrink-0" style={{ color: 'var(--kmutnb-vermilion)' }} />
-                            <span>ต้องมีชิ้นงานต้นแบบ (Prototype) เป็นขั้นต่ำ</span>
-                          </li>
-                        )}
-                      </ul>
-                    </article>
-                  );
-                })}
+              <div className="general-rules-box" style={{ marginBottom: '20px', overflowX: 'auto' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.88rem', minWidth: '640px' }}>
+                  <caption className="sr-only">ตารางสรุปประเภทการแข่งขัน คุณสมบัติ และรางวัลประจำปี {activeCompetitionYear}</caption>
+                  <thead>
+                    <tr style={{ borderBottom: '2px solid var(--border-strong)', textAlign: 'left', color: 'var(--ink-primary)' }}>
+                      <th scope="col" style={{ padding: '10px 12px' }}>ประเภทการแข่งขัน</th>
+                      <th scope="col" style={{ padding: '10px 12px' }}>คุณสมบัติผู้สมัคร</th>
+                      <th scope="col" style={{ padding: '10px 12px' }}>เกณฑ์ชิ้นงานต้นแบบ</th>
+                      <th scope="col" style={{ padding: '10px 12px', textAlign: 'right' }}>รางวัลรวม / ชนะเลิศ</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {dynamicLevels.map((lvl, idx) => {
+                      const lvlCode = lvl.code || lvl.id;
+                      const meta = resolveTierDisplayMeta(lvl, royalTrophyPublished, activeTopTrophyShort);
+                      return (
+                        <tr key={lvlCode} style={{ borderBottom: '1px solid var(--border-hairline)', verticalAlign: 'top' }}>
+                          <td style={{ padding: '12px' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 700, color: meta.isRoyal ? 'var(--honor-gold)' : 'var(--ink-primary)' }}>
+                              {meta.isRoyal ? <HonorCrestMark className="w-4 h-4 shrink-0" /> : <AcademyMark className="w-4 h-4 shrink-0" />}
+                              <span>{idx + 1}. {lvl.nameTh}</span>
+                            </div>
+                            <div style={{ fontSize: '0.78rem', color: 'var(--ink-muted)', marginTop: '2px' }}>
+                              ชิง{meta.trophyTitle}
+                            </div>
+                          </td>
+                          <td style={{ padding: '12px', color: 'var(--ink-secondary)', lineHeight: 1.6 }}>
+                            {lvl.eligible}
+                          </td>
+                          <td style={{ padding: '12px', color: 'var(--ink-secondary)' }}>
+                            {lvl.requiresPrototype !== false
+                              ? 'ต้องมีชิ้นงานต้นแบบ (Prototype) เป็นขั้นต่ำ'
+                              : 'เปิดรับตามเกณฑ์เฉพาะประเภท'}
+                          </td>
+                          <td style={{ padding: '12px', textAlign: 'right', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+                            <strong style={{ color: 'var(--kmutnb-vermilion)', display: 'block' }}>
+                              {meta.totalPrize.toLocaleString('en-US')} บาท ({meta.awardCount} รางวัล)
+                            </strong>
+                            <span style={{ fontSize: '0.78rem', color: 'var(--ink-muted)' }}>
+                              ชนะเลิศ {meta.championPrize.toLocaleString('en-US')} บาท
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
 
               {/* General Rules Box */}
@@ -3847,45 +4294,58 @@ export default function App() {
               <div className="section-header" style={{ marginBottom: '20px' }}>
                 <h2>2. หมวดของผลงานนวัตกรรมเป้าหมาย ({activeDomains.length} หมวด)</h2>
                 <p>
-                  ผู้สมัครทั้ง {dynamicLevels.length} ประเภทการแข่งขัน สามารถเลือกส่งผลงานได้ทุกหมวด คลิกที่การ์ดเพื่อดูขอบเขต ตัวอย่างผลงาน และเกณฑ์เฉพาะหมวด
+                  ผู้สมัครทั้ง {dynamicLevels.length} ประเภทการแข่งขัน สามารถเลือกส่งผลงานได้ทุกหมวด กดปุ่มเพื่อดูขอบเขต ตัวอย่างผลงาน และเกณฑ์เฉพาะหมวด
                 </p>
               </div>
 
-              <div className="domains-grid">
-                {activeDomains.map(domain => (
+              <div className="general-rules-box" style={{ padding: '8px 20px' }}>
+                {activeDomains.map((domain, idx) => (
                   <div
                     key={domain.id}
-                    className="domain-card"
-                    onClick={() => {
-                      setDomainModalFromSubmission(false);
-                      setDetailDomainModal(domain);
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: '16px',
+                      flexWrap: 'wrap',
+                      padding: '16px 0',
+                      borderTop: idx > 0 ? '1px solid var(--border-hairline)' : 'none',
                     }}
                   >
-                    <img
-                      src={getAssetUrl(domain.bgImage)}
-                      alt=""
-                      className="domain-card-bg"
-                      loading="lazy"
-                      decoding="async"
-                    />
-                    <div className="domain-card-overlay" aria-hidden="true" />
-                    <div className="domain-card-content">
-                      <h3>{domain.nameTh}</h3>
-                      <div className="domain-card-domain-label">{domain.titleEn}</div>
-                      <p>{domain.summaryTh || domain.desc}</p>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setDomainModalFromSubmission(false);
-                          setDetailDomainModal(domain);
-                        }}
-                        className="domain-card-btn"
-                      >
-                        <span>ดูรายละเอียดและสมัคร</span>
-                        <ArrowRight className="w-4 h-4" />
-                      </button>
+                    <div style={{ flex: '1 1 320px', minWidth: 0 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginBottom: '4px' }}>
+                        <span
+                          aria-hidden="true"
+                          style={{
+                            width: '10px',
+                            height: '10px',
+                            borderRadius: '2px',
+                            background: domain.color || 'var(--kmutnb-vermilion)',
+                            flexShrink: 0,
+                          }}
+                        />
+                        <span style={{ fontFamily: 'var(--font-display)', fontSize: '0.82rem', fontWeight: 700, color: 'var(--ink-muted)', fontVariantNumeric: 'tabular-nums' }}>
+                          {String(idx + 1).padStart(2, '0')}
+                        </span>
+                        <h3 style={{ fontSize: '1.05rem', margin: 0, color: 'var(--ink-primary)' }}>{domain.nameTh}</h3>
+                        <span style={{ fontSize: '0.8rem', color: 'var(--ink-muted)' }}>({domain.titleEn})</span>
+                      </div>
+                      <p style={{ fontSize: '0.88rem', color: 'var(--ink-secondary)', margin: 0, lineHeight: 1.6, maxWidth: '72ch' }}>
+                        {domain.summaryTh || domain.desc}
+                      </p>
                     </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDomainModalFromSubmission(false);
+                        setDetailDomainModal(domain);
+                      }}
+                      className="btn-outline-editorial"
+                      style={{ minHeight: '44px', flexShrink: 0 }}
+                    >
+                      <span>ดูขอบเขตและตัวอย่างผลงาน</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
                   </div>
                 ))}
               </div>
@@ -3903,44 +4363,9 @@ export default function App() {
               <div className="prizes-container">
                 {dynamicLevels.map((lvl) => {
                   const lvlCode = lvl.code || lvl.id;
-                  const isRoyal = Boolean(lvl.isRoyalTrophy);
-                  const trophyShort = lvl.trophyShortTh || (isRoyal ? activeTopTrophyShort : 'ถ้วยรางวัล มจพ.');
                   const TierHeadingIcon = lvlCode === 'general_public' ? Building2 : AcademyMark;
-                  const lvlTotalPrize = Number(lvl.totalPrizeAmount) || 0;
-                  const isStandardPool = lvlTotalPrize === 105000 || lvlTotalPrize === 75000;
-                  const fallbackBreakdown = isRoyal
-                    ? [
-                        { tier: 'GRAND_WINNER', labelTh: 'ชนะเลิศ', count: 1, amountEach: 40000, totalAmount: 40000, honorTextTh: `${trophyShort} + เกียรติบัตร` },
-                        { tier: 'RUNNER_UP_1', labelTh: 'รองชนะเลิศอันดับ 1', count: 1, amountEach: 30000, totalAmount: 30000, honorTextTh: 'เกียรติบัตร' },
-                        { tier: 'RUNNER_UP_2', labelTh: 'รองชนะเลิศอันดับ 2', count: 1, amountEach: 20000, totalAmount: 20000, honorTextTh: 'เกียรติบัตร' },
-                        { tier: 'HONORABLE_MENTION', labelTh: 'ชมเชย', count: 3, amountEach: 5000, totalAmount: 15000, honorTextTh: 'เกียรติบัตร' }
-                      ]
-                    : [
-                        { tier: 'GRAND_WINNER', labelTh: 'ชนะเลิศ', count: 1, amountEach: 30000, totalAmount: 30000, honorTextTh: `${trophyShort} + เกียรติบัตร` },
-                        { tier: 'RUNNER_UP_1', labelTh: 'รองชนะเลิศอันดับ 1', count: 1, amountEach: 20000, totalAmount: 20000, honorTextTh: 'เกียรติบัตร' },
-                        { tier: 'RUNNER_UP_2', labelTh: 'รองชนะเลิศอันดับ 2', count: 1, amountEach: 10000, totalAmount: 10000, honorTextTh: 'เกียรติบัตร' },
-                        { tier: 'HONORABLE_MENTION', labelTh: 'ชมเชย', count: 3, amountEach: 5000, totalAmount: 15000, honorTextTh: 'เกียรติบัตร' }
-                      ];
-                  const customSummaryBreakdown = [
-                    {
-                      tier: 'GRAND_WINNER',
-                      labelTh: 'ชนะเลิศและรางวัลประจำประเภท',
-                      count: 1,
-                      amountEach: lvlTotalPrize,
-                      totalAmount: lvlTotalPrize,
-                      honorTextTh: `${trophyShort} + เกียรติบัตร`
-                    }
-                  ];
-                  const breakdown =
-                    Array.isArray(lvl.prizeBreakdown) && lvl.prizeBreakdown.length > 0
-                      ? lvl.prizeBreakdown
-                      : isStandardPool
-                      ? fallbackBreakdown
-                      : customSummaryBreakdown;
-                  const tierAwardCount = breakdown.reduce(
-                    (sum, item) => sum + (Number(item.count) > 0 ? Number(item.count) : 1),
-                    0
-                  );
+                  const meta = resolveTierDisplayMeta(lvl, royalTrophyPublished, activeTopTrophyShort);
+                  const { isRoyal, trophyShort, breakdown, awardCount: tierAwardCount } = meta;
 
                   return (
                     <div key={lvlCode} className="prizes-tier-card">
@@ -3983,13 +4408,15 @@ export default function App() {
                             <div
                               key={prize.tier || pIdx}
                               className={`prize-card ${
-                                isChampion ? (isRoyal ? 'gold-champion' : 'cyan-champion') : ''
+                                isChampion ? (isRoyal ? 'gold-champion' : 'tier-champion') : ''
                               }`}
                             >
-                              <div className="prize-medal-icon" aria-hidden="true">
-                                {isChampion ? <HonorCrestMark /> : <LaurelMedalMark />}
-                              </div>
-                              <h4>{displayHeading}</h4>
+                              <h4 style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                                <span aria-hidden="true" style={{ display: 'inline-flex', color: isChampion ? (isRoyal ? 'var(--honor-gold)' : 'var(--kmutnb-vermilion)') : 'var(--ink-muted)' }}>
+                                  {isChampion ? <HonorCrestMark className="w-4 h-4" /> : <LaurelMedalMark className="w-4 h-4" />}
+                                </span>
+                                <span>{displayHeading}</span>
+                              </h4>
                               <div className="prize-cash-amount">
                                 {amountEach.toLocaleString('en-US')} บาท
                               </div>
@@ -4017,7 +4444,6 @@ export default function App() {
 
               <div className="standards-grid">
                 <div className="standard-card">
-                  <span className="standard-num-badge">01 • ข้อเสนอโครงการ</span>
                   <h3 style={{ fontSize: '1.05rem' }}>เอกสารข้อเสนอโครงการ (PDF)</h3>
                   <p style={{ fontSize: '0.9rem', color: 'var(--ink-secondary)', lineHeight: 1.7 }}>
                     เขียนตามแบบฟอร์มที่โครงการกำหนด ความยาวรวมไม่เกิน 20 หน้ากระดาษ A4 แล้วบันทึกเป็นไฟล์ PDF
@@ -4030,7 +4456,6 @@ export default function App() {
                 </div>
 
                 <div className="standard-card">
-                  <span className="standard-num-badge">02 • วิดีโอสาธิตผลงาน</span>
                   <h3 style={{ fontSize: '1.05rem' }}>คลิปวิดีโอแนะนำผลงาน (2–3 นาที)</h3>
                   <p style={{ fontSize: '0.9rem', color: 'var(--ink-secondary)', lineHeight: 1.7 }}>
                     แนะนำความละเอียด 1080p อัปโหลดไฟล์ MP4 เข้าระบบโดยตรง หรือวางลิงก์ YouTube / Google Drive
@@ -4043,7 +4468,6 @@ export default function App() {
                 </div>
 
                 <div className="standard-card">
-                  <span className="standard-num-badge">03 • ชิ้นงานต้นแบบ</span>
                   <h3 style={{ fontSize: '1.05rem' }}>ชิ้นงานต้นแบบและภาพถ่าย</h3>
                   <p style={{ fontSize: '0.9rem', color: 'var(--ink-secondary)', lineHeight: 1.7 }}>
                     ผลงานทุกประเภทต้องอยู่ในระดับชิ้นงานต้นแบบเป็นอย่างน้อย ไม่รับเฉพาะแนวคิด
@@ -4058,8 +4482,8 @@ export default function App() {
 
               <div className="general-rules-box" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
                 <div>
-                  <h3 style={{ fontSize: '1rem', marginBottom: '2px' }}>ดาวน์โหลดแบบฟอร์มส่งผลงาน และเกณฑ์ภาพรวม</h3>
-                  <p style={{ fontSize: '0.86rem', color: 'var(--ink-secondary)' }}>เลือกดาวน์โหลดแบบฟอร์ม (.docx/.pdf) และเกณฑ์การตัดสินภาพรวมทั้ง 5 หมวด</p>
+                  <h3 style={{ fontSize: '1rem', marginBottom: '2px' }}>ดาวน์โหลดแบบฟอร์มส่งผลงาน คู่มือ และเกณฑ์ภาพรวม</h3>
+                  <p style={{ fontSize: '0.86rem', color: 'var(--ink-secondary)' }}>เลือกดาวน์โหลดแบบฟอร์ม (.docx/.pdf) คู่มือการประกวด และเกณฑ์การตัดสินภาพรวมทั้ง 5 หมวด</p>
                 </div>
                 <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
                   <a
@@ -4076,7 +4500,15 @@ export default function App() {
                     className="btn-outline-editorial"
                   >
                     <FileText className="w-4 h-4" />
-                    <span>ตัวอย่างแบบฟอร์ม (.pdf)</span>
+                    <span>ตัวอย่างแบบฟอร์มข้อเสนอโครงการ (.pdf)</span>
+                  </a>
+                  <a
+                    href={getAssetUrl('/docs/KMUTNB_Innovation_Awards_2027_Guidelines.pdf')}
+                    download="KMUTNB_Innovation_Awards_2027_Guidelines.pdf"
+                    className="btn-outline-editorial"
+                  >
+                    <BookOpen className="w-4 h-4" />
+                    <span>คู่มือและกติกาการประกวด 2570 (.pdf)</span>
                   </a>
                   <a
                     href={getAssetUrl('/docs/KMUTNB_Innovation_Awards_2027_Criteria_Overview.pdf')}
@@ -4118,7 +4550,63 @@ export default function App() {
       {/* ============================================================
           VIEW 3: กำหนดการ (TIMELINE & SCHEDULE)
           ============================================================ */}
-      {currentView === 'schedule' && (
+      {currentView === 'schedule' && (() => {
+        const nowMs = Date.now();
+        const deadlineMs = Date.parse(submissionDeadlineIso) || Date.parse(DEFAULT_SUBMISSION_DEADLINE_ISO);
+        const schedulePhase =
+          !isRegistrationExpired && nowMs <= deadlineMs
+            ? 1
+            : nowMs < Date.parse('2027-04-01T00:00:00+07:00')
+            ? 2
+            : nowMs < Date.parse('2027-04-20T00:00:00+07:00')
+            ? 3
+            : nowMs < Date.parse('2027-05-15T00:00:00+07:00')
+            ? 4
+            : nowMs < Date.parse('2027-06-15T00:00:00+07:00')
+            ? 5
+            : 6;
+
+        const phaseMetaMap = {
+          1: {
+            badge: 'ช่วงเวลานี้ • เปิดรับสมัครผลงาน',
+            title: 'ช่วงเปิดรับข้อเสนอผลงาน (บัดนี้ – 28 กุมภาพันธ์ 2570)',
+            desc: 'ผู้สมัครลงทะเบียน กรอกข้อเสนอโครงการ และอัปโหลดหรือแนบลิงก์คลิปวิดีโอผ่านระบบออนไลน์ได้จนถึงวันที่ 28 กุมภาพันธ์ 2570 เวลา 23:59 น.',
+            caption: 'ช่วงรับสมัครออนไลน์ • ปิดรับ 28 ก.พ. 2570 เวลา 23:59 น.',
+          },
+          2: {
+            badge: 'ช่วงเวลานี้ • พิจารณาคัดเลือก รอบที่ 1',
+            title: 'ปิดรับสมัครแล้ว — กำลังประเมินผลและประกาศผลรอบคัดเลือก (มีนาคม 2570)',
+            desc: 'คณะกรรมการผู้ทรงคุณวุฒิกำลังพิจารณาข้อเสนอโครงการรอบที่ 1 ผู้สมัครสามารถตรวจสอบสถานะด้วยรหัสติดตามผลงานได้ตลอดเวลา',
+            caption: 'ปิดรับสมัครแล้ว • อยู่ระหว่างพิจารณารอบคัดเลือกเอกสาร',
+          },
+          3: {
+            badge: 'ช่วงเวลานี้ • จัดส่งโปสเตอร์รอบที่ 2',
+            title: 'ผู้ผ่านรอบคัดเลือกจัดส่งไฟล์โปสเตอร์นำเสนอผลงาน (เมษายน 2570)',
+            desc: 'ทีมที่ผ่านการคัดเลือกรอบที่ 1 สามารถอัปโหลดหรือแนบลิงก์โปสเตอร์และสไลด์เพิ่มเติมผ่านหน้าตรวจสอบสถานะผลงานได้ทันที',
+            caption: 'รอบที่ 2 • ผู้ผ่านคัดเลือกอัปโหลดโปสเตอร์นำเสนอผลงาน',
+          },
+          4: {
+            badge: 'ช่วงเวลานี้ • ประเมินผลงาน รอบที่ 2',
+            title: 'คณะกรรมการประเมินผลงานรอบที่ 2 (เมษายน – พฤษภาคม 2570)',
+            desc: 'คณะกรรมการผู้ทรงคุณวุฒิประเมินผลงานในรอบที่ 2 เพื่อคัดเลือกผลงานเข้าสู่รอบชิงชนะเลิศ',
+            caption: 'รอบที่ 2 • ประเมินผลงานและโปสเตอร์โดยคณะกรรมการ',
+          },
+          5: {
+            badge: 'ช่วงเวลานี้ • เตรียมนำเสนอรอบชิงชนะเลิศ',
+            title: 'ประกาศผลผู้ผ่านเข้าสู่รอบชิงชนะเลิศ (พฤษภาคม 2570)',
+            desc: 'ประกาศรายชื่อผลงานที่ผ่านเข้าสู่รอบชิงชนะเลิศทางเว็บไซต์อย่างเป็นทางการเพื่อเตรียมจัดแสดงชิ้นงานต้นแบบ',
+            caption: 'เตรียมความพร้อมรอบชิงชนะเลิศ ณ อุทยานเทคโนโลยี มจพ.',
+          },
+          6: {
+            badge: 'ช่วงเวลานี้ • รอบชิงชนะเลิศและพิธีมอบรางวัล',
+            title: 'จัดงานประกวดรอบชิงชนะเลิศและพิธีมอบรางวัล (25 มิถุนายน 2570)',
+            desc: 'นำเสนอผลงานรอบชิงชนะเลิศ จัดแสดงนิทรรศการชิ้นงานต้นแบบ และพิธีมอบรางวัล ณ อาคารอุทยานเทคโนโลยี มจพ.',
+            caption: 'วันตัดสินและพิธีมอบรางวัล • 25 มิ.ย. 2570',
+          },
+        };
+        const activePhaseMeta = phaseMetaMap[schedulePhase];
+
+        return (
         <main>
           <section className="section-wrapper">
             <div className="pro-container">
@@ -4134,45 +4622,58 @@ export default function App() {
                 <div className="active-phase-content">
                   <div>
                     <div className="active-phase-badge">
-                      <span>ช่วงเวลานี้ • เปิดรับสมัครผลงาน</span>
+                      <span>{activePhaseMeta.badge}</span>
                     </div>
                     <h2 style={{ fontSize: '1.25rem', marginTop: '10px', marginBottom: '6px' }}>
-                      ช่วงเปิดรับข้อเสนอผลงาน (บัดนี้ – 28 กุมภาพันธ์ 2570)
+                      {activePhaseMeta.title}
                     </h2>
                     <p style={{ fontSize: '0.9rem', color: 'var(--ink-secondary)', lineHeight: 1.7 }}>
-                      ผู้สมัครลงทะเบียน กรอกข้อเสนอโครงการ และอัปโหลดหรือแนบลิงก์คลิปวิดีโอผ่านระบบออนไลน์ได้จนถึงวันที่ 28 กุมภาพันธ์ 2570 เวลา 23:59 น.
+                      {activePhaseMeta.desc}
                     </p>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowPortalModal(true);
-                      if (user) setPortalTab('submission');
-                      else setPortalTab('register');
-                    }}
-                    className="btn-solid-primary"
-                  >
-                    <span>{user ? 'ยื่นผลงาน' : 'สมัครประกวด'}</span>
-                    <EditorialArrowUpRight className="w-4 h-4" />
-                  </button>
+                  {!isRegistrationExpired ? (
+                    <button
+                      type="button"
+                      disabled={isRegistrationExpired}
+                      onClick={() => {
+                        setShowPortalModal(true);
+                        if (user) setPortalTab('submission');
+                        else setPortalTab('register');
+                      }}
+                      className="btn-solid-primary"
+                    >
+                      <span>{user ? 'ยื่นผลงาน' : 'สมัครประกวด'}</span>
+                      <EditorialArrowUpRight className="w-4 h-4" />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={isRegistrationExpired}
+                      className="btn-solid-primary"
+                    >
+                      <span>ปิดรับสมัครแล้ว</span>
+                    </button>
+                  )}
                 </div>
 
                 <div className="active-phase-media">
                   <img
                     src={getAssetUrl('/schedule-submission-workshop.jpg?v=4')}
                     alt="ทีมผู้เข้าประกวดกำลังลงทะเบียนและอัปโหลดข้อเสนอโครงการพร้อมคลิปวิดีโอสาธิตผลงานผ่านระบบออนไลน์"
+                    width={1344}
+                    height={756}
                     decoding="async"
                   />
                   <div className="schedule-media-caption">
-                    ช่วงรับสมัครออนไลน์ • ปิดรับ 28 ก.พ. 2570 เวลา 23:59 น.
+                    {activePhaseMeta.caption}
                   </div>
                 </div>
               </div>
 
               {/* Step-by-Step 6 Milestones */}
               <div className="stepper-grid">
-                <div className="step-card active">
+                <div className={`step-card ${schedulePhase === 1 ? 'active' : ''}`}>
                   <div className="step-card-top">
                     <div className="step-number">01</div>
                     <span className="step-icon-box" aria-hidden="true">
@@ -4184,7 +4685,7 @@ export default function App() {
                   <p>เปิดรับส่งผลงานผ่านระบบออนไลน์และตรวจสอบความครบถ้วนของเอกสาร</p>
                 </div>
 
-                <div className="step-card">
+                <div className={`step-card ${schedulePhase === 2 ? 'active' : ''}`}>
                   <div className="step-card-top">
                     <div className="step-number">02</div>
                     <span className="step-icon-box" aria-hidden="true">
@@ -4196,7 +4697,7 @@ export default function App() {
                   <p>คณะกรรมการพิจารณาประเมินผลงานรอบคัดเลือกและประกาศรายชื่อผู้ผ่านเข้ารอบ</p>
                 </div>
 
-                <div className="step-card">
+                <div className={`step-card ${schedulePhase === 3 ? 'active' : ''}`}>
                   <div className="step-card-top">
                     <div className="step-number">03</div>
                     <span className="step-icon-box" aria-hidden="true">
@@ -4208,7 +4709,7 @@ export default function App() {
                   <p>ผู้ผ่านรอบคัดเลือกจัดทำและส่งโปสเตอร์นำเสนอผลงานตามรูปแบบที่โครงการกำหนด</p>
                 </div>
 
-                <div className="step-card">
+                <div className={`step-card ${schedulePhase === 4 ? 'active' : ''}`}>
                   <div className="step-card-top">
                     <div className="step-number">04</div>
                     <span className="step-icon-box" aria-hidden="true">
@@ -4220,7 +4721,7 @@ export default function App() {
                   <p>คณะกรรมการผู้ทรงคุณวุฒิประเมินผลงานในรอบที่ 2 เพื่อคัดเลือกผลงานเข้าสู่รอบชิงชนะเลิศ</p>
                 </div>
 
-                <div className="step-card">
+                <div className={`step-card ${schedulePhase === 5 ? 'active' : ''}`}>
                   <div className="step-card-top">
                     <div className="step-number">05</div>
                     <span className="step-icon-box" aria-hidden="true">
@@ -4232,7 +4733,7 @@ export default function App() {
                   <p>ประกาศรายชื่อผลงานที่ผ่านเข้าสู่รอบชิงชนะเลิศทางเว็บไซต์อย่างเป็นทางการเพื่อเตรียมนำเสนอในวันจัดงาน</p>
                 </div>
 
-                <div className="step-card step-card-finale">
+                <div className={`step-card step-card-finale ${schedulePhase === 6 ? 'active' : ''}`}>
                   <div className="step-card-top">
                     <div className="step-number">06 • วันตัดสินและมอบรางวัล</div>
                     <span className="step-icon-box" aria-hidden="true">
@@ -4251,6 +4752,8 @@ export default function App() {
                   <img
                     src={getAssetUrl('/schedule-finals-stage.jpg?v=3')}
                     alt="บรรยากาศการจัดแสดงนิทรรศการชิ้นงานต้นแบบและการนำเสนอผลงานรอบชิงชนะเลิศ"
+                    width={1344}
+                    height={756}
                     loading="lazy"
                     decoding="async"
                   />
@@ -4302,6 +4805,8 @@ export default function App() {
                       <img
                         src={getAssetUrl('/schedule-technopark-building.jpg?v=3')}
                         alt="อาคารอุทยานเทคโนโลยี มหาวิทยาลัยเทคโนโลยีพระจอมเกล้าพระนครเหนือ (Techno Park)"
+                        width={1344}
+                        height={756}
                         loading="lazy"
                         decoding="async"
                       />
@@ -4343,6 +4848,8 @@ export default function App() {
                       <img
                         src={getAssetUrl('/schedule-mrt-transit.jpg')}
                         alt="รถไฟฟ้า MRT สำหรับการเดินทางมายังมหาวิทยาลัยเทคโนโลยีพระจอมเกล้าพระนครเหนือ"
+                        width={1400}
+                        height={787}
                         loading="lazy"
                         decoding="async"
                       />
@@ -4378,7 +4885,8 @@ export default function App() {
             </div>
           </section>
         </main>
-      )}
+        );
+      })()}
 
       {/* ============================================================
           VIEW 4: ประกาศผล (ANNOUNCEMENTS & RESULTS HUB)
@@ -4417,9 +4925,10 @@ export default function App() {
                   )}
                 </div>
 
-                <div className="announcement-tabs">
+                <div className="announcement-tabs" role="group" aria-label="กรองประเภทประกาศ">
                   <button
                     type="button"
+                    aria-pressed={annCategory === 'all'}
                     onClick={() => setAnnCategory('all')}
                     className={`subnav-tab-btn ${annCategory === 'all' ? 'active' : ''}`}
                   >
@@ -4427,6 +4936,7 @@ export default function App() {
                   </button>
                   <button
                     type="button"
+                    aria-pressed={annCategory === 'finalists'}
                     onClick={() => setAnnCategory('finalists')}
                     className={`subnav-tab-btn ${annCategory === 'finalists' ? 'active' : ''}`}
                   >
@@ -4434,6 +4944,7 @@ export default function App() {
                   </button>
                   <button
                     type="button"
+                    aria-pressed={annCategory === 'winners'}
                     onClick={() => setAnnCategory('winners')}
                     className={`subnav-tab-btn ${annCategory === 'winners' ? 'active' : ''}`}
                   >
@@ -4441,6 +4952,7 @@ export default function App() {
                   </button>
                   <button
                     type="button"
+                    aria-pressed={annCategory === 'general'}
                     onClick={() => setAnnCategory('general')}
                     className={`subnav-tab-btn ${annCategory === 'general' ? 'active' : ''}`}
                   >
@@ -4451,12 +4963,7 @@ export default function App() {
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
                 {filteredAnnouncements.map(ann => {
-                  const resolvedAnnPdf =
-                    !ann.pdfUrl || ann.pdfUrl === '#'
-                      ? (ann.title?.includes('2027') || ann.title?.includes('2570')
-                          ? '/docs/KMUTNB_Innovation_Awards_2027_Announcement.pdf'
-                          : '/docs/KMUTNB_Innovation_Awards_2026_Winners.pdf')
-                      : ann.pdfUrl;
+                  const resolvedAnnPdf = ann.pdfUrl && ann.pdfUrl !== '#' ? ann.pdfUrl : '';
                   return (
                     <article key={ann.id} className="announcement-card">
                       <div className="announcement-card-header">
@@ -4464,16 +4971,18 @@ export default function App() {
                           <span className={ann.badgeClass}>{ann.badgeText}</span>
                           <span style={{ fontSize: '0.84rem', color: 'var(--ink-muted)' }}>{ann.date}</span>
                         </div>
-                        <a
-                          href={getAssetUrl(resolvedAnnPdf)}
-                          download
-                          aria-label={`ดาวน์โหลดประกาศ PDF: ${ann.title}`}
-                          className="btn-outline-editorial"
-                          style={{ padding: '6px 14px', fontSize: '0.82rem' }}
-                        >
-                          <Download className="w-3.5 h-3.5" />
-                          <span>ดาวน์โหลดประกาศ (PDF)</span>
-                        </a>
+                        {resolvedAnnPdf && (
+                          <a
+                            href={getAssetUrl(resolvedAnnPdf)}
+                            download
+                            aria-label={`ดาวน์โหลดประกาศ PDF: ${ann.title}`}
+                            className="btn-outline-editorial"
+                            style={{ padding: '6px 14px', fontSize: '0.82rem' }}
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            <span>ดาวน์โหลดประกาศ (PDF)</span>
+                          </a>
+                        )}
                       </div>
 
                       <h2 style={{ fontSize: '1.2rem', marginBottom: '6px' }}>{ann.title}</h2>
@@ -4503,10 +5012,24 @@ export default function App() {
                 })}
 
                 {filteredAnnouncements.length === 0 && (
-                  <div style={{ textAlign: 'center', padding: '48px', color: 'var(--ink-muted)', background: 'var(--bg-surface)', borderRadius: '16px', border: '1px solid var(--border-hairline)' }}>
-                    {!annSearch.trim() && annCategory === 'finalists'
-                      ? 'ยังไม่มีประกาศรายชื่อผู้ผ่านเข้ารอบในขณะนี้ (ติดตามประกาศผลรอบคัดเลือก มีนาคม 2570 และรอบชิงชนะเลิศ พฤษภาคม 2570)'
-                      : 'ไม่พบข้อมูลประกาศที่ตรงกับคำค้นหา'}
+                  <div style={{ textAlign: 'center', padding: '48px 24px', color: 'var(--ink-muted)', background: 'var(--bg-surface)', borderRadius: '16px', border: '1px solid var(--border-hairline)' }}>
+                    <p style={{ marginBottom: (annSearch.trim() || annCategory !== 'all') ? '16px' : 0, color: 'var(--ink-secondary)' }}>
+                      {!annSearch.trim() && annCategory === 'finalists'
+                        ? 'ยังไม่มีประกาศรายชื่อผู้ผ่านเข้ารอบในขณะนี้ (ติดตามประกาศผลรอบคัดเลือก มีนาคม 2570 และรอบชิงชนะเลิศ พฤษภาคม 2570)'
+                        : 'ไม่พบข้อมูลประกาศที่ตรงกับคำค้นหา'}
+                    </p>
+                    {(annSearch.trim() || annCategory !== 'all') && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAnnSearch('');
+                          setAnnCategory('all');
+                        }}
+                        className="btn-outline-editorial"
+                      >
+                        ล้างคำค้นหาและตัวกรอง
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
@@ -4636,9 +5159,12 @@ export default function App() {
                   )}
                 </div>
 
-                {(selectedYear === 'all' || selectedYear === '2569') && !winnerSearch.trim() && (
-                  renderEventHighlightShowcase({ isHallOfFame: true })
-                )}
+                {selectedYear === 'all' &&
+                  selectedDomains.length === 0 &&
+                  selectedLevels.length === 0 &&
+                  !winnerSearch.trim() && (
+                    renderEventHighlightShowcase({ isHallOfFame: true })
+                  )}
 
                 <div className="winner-grid">
                   {filteredWinners.length === 0 ? (
@@ -4724,8 +5250,25 @@ export default function App() {
                       <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                         <FileText className="w-5 h-5" style={{ color: 'var(--kmutnb-vermilion)' }} />
                         <div>
-                          <div style={{ color: 'var(--ink-primary)', fontWeight: 700 }}>ตัวอย่างแบบฟอร์มข้อเสนอโครงการ ประจำปี 2570 (.pdf)</div>
+                          <div style={{ color: 'var(--ink-primary)', fontWeight: 700 }}>ตัวอย่างแบบฟอร์มข้อเสนอโครงการ (.pdf)</div>
                           <div style={{ fontSize: '0.78rem', color: 'var(--ink-muted)' }}>ไฟล์ PDF ดูตัวอย่างหัวข้อและรูปแบบเอกสาร • คลิกเพื่อดาวน์โหลด</div>
+                        </div>
+                      </div>
+                      <Download className="w-4 h-4" style={{ color: 'var(--kmutnb-vermilion)' }} />
+                    </a>
+
+                    <a
+                      href={getAssetUrl('/docs/KMUTNB_Innovation_Awards_2027_Guidelines.pdf')}
+                      download="KMUTNB_Innovation_Awards_2027_Guidelines.pdf"
+                      aria-label="ดาวน์โหลดคู่มือและกติกาการประกวด ประจำปี 2570 (.pdf)"
+                      className="contact-download-item"
+                      style={{ textDecoration: 'none' }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                        <BookOpen className="w-5 h-5" style={{ color: 'var(--kmutnb-vermilion)' }} />
+                        <div>
+                          <div style={{ color: 'var(--ink-primary)', fontWeight: 700 }}>คู่มือและกติกาการประกวด ประจำปี 2570 (.pdf)</div>
+                          <div style={{ fontSize: '0.78rem', color: 'var(--ink-muted)' }}>รายละเอียดคุณสมบัติ เงื่อนไข และกำหนดการฉบับสมบูรณ์ • คลิกเพื่อดาวน์โหลด</div>
                         </div>
                       </div>
                       <Download className="w-4 h-4" style={{ color: 'var(--kmutnb-vermilion)' }} />
@@ -4781,21 +5324,31 @@ export default function App() {
                       </div>
                     </a>
 
-                    <div className="contact-info-card" style={{ justifyContent: 'flex-start' }}>
+                    <a
+                      href="mailto:innoawards@technopark.kmutnb.ac.th"
+                      className="contact-info-card"
+                      style={{ textDecoration: 'none', justifyContent: 'flex-start' }}
+                    >
                       <Mail className="w-5 h-5" style={{ color: 'var(--kmutnb-vermilion)' }} />
                       <div>
                         <div style={{ color: 'var(--ink-muted)', fontSize: '0.78rem' }}>อีเมลสอบถามข้อมูล:</div>
                         <div style={{ color: 'var(--ink-primary)', fontWeight: 700 }}>innoawards@technopark.kmutnb.ac.th</div>
                       </div>
-                    </div>
+                    </a>
 
-                    <div className="contact-info-card" style={{ justifyContent: 'flex-start' }}>
+                    <a
+                      href="https://technopark.kmutnb.ac.th/innoawards"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="contact-info-card"
+                      style={{ textDecoration: 'none', justifyContent: 'flex-start' }}
+                    >
                       <Globe className="w-5 h-5" style={{ color: 'var(--kmutnb-vermilion)' }} />
                       <div>
                         <div style={{ color: 'var(--ink-muted)', fontSize: '0.78rem' }}>เว็บไซต์ทางการ:</div>
                         <div style={{ color: 'var(--ink-primary)', fontWeight: 700 }}>https://technopark.kmutnb.ac.th/innoawards</div>
                       </div>
-                    </div>
+                    </a>
                   </div>
                 </div>
               </div>
@@ -4812,13 +5365,35 @@ export default function App() {
               <img
                 src={getAssetUrl('/hero-wordmark-2027.png')}
                 alt="KMUTNB INNOVATION AWARDS 2027"
+                width={880}
+                height={205}
                 className="footer-wordmark-img"
                 decoding="async"
                 loading="lazy"
               />
-              <p style={{ fontSize: '0.86rem', color: 'var(--ink-on-dark-muted)', maxWidth: '46ch' }}>
+              <p style={{ fontSize: '0.86rem', color: 'var(--ink-on-dark-muted)', maxWidth: '46ch', marginBottom: '14px' }}>
                 โครงการประกวดสิ่งประดิษฐ์และนวัตกรรมพระจอมเกล้าพระนครเหนือ ประจำปี 2570 ณ อุทยานเทคโนโลยี มจพ.
               </p>
+              <nav aria-label="ลิงก์ด่วนท้ายเว็บไซต์" style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 16px' }}>
+                {[
+                  { view: 'home', label: 'หน้าแรก' },
+                  { view: 'guidelines', label: 'กติกาและรางวัล' },
+                  { view: 'schedule', label: 'กำหนดการ' },
+                  { view: 'announcements', label: 'ประกาศผล' },
+                  { view: 'halloffame', label: 'คลังผลงาน' },
+                  { view: 'contact', label: 'ติดต่อ & ดาวน์โหลดเอกสาร' },
+                ].map(item => (
+                  <button
+                    key={item.view}
+                    type="button"
+                    onClick={() => navigateTo(item.view)}
+                    className="site-footer-contact-item"
+                    style={{ background: 'transparent', border: 'none', padding: '6px 0', minHeight: '44px', cursor: 'pointer', color: currentView === item.view ? 'var(--honor-gold-bright)' : 'var(--ink-on-dark-muted)', fontWeight: currentView === item.view ? 700 : 500 }}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </nav>
             </div>
 
             <div className="site-footer-contact">
@@ -4826,17 +5401,17 @@ export default function App() {
                 href="https://www.facebook.com/profile.php?id=61580844579823"
                 target="_blank"
                 rel="noreferrer"
-                aria-label="Facebook: KMUTNB Innovation Award"
+                aria-label="Facebook: KMUTNB Innovation Awards"
                 className="site-footer-contact-item"
               >
                 <FacebookLogo size={22} />
-                <span>KMUTNB Innovation Award</span>
+                <span>KMUTNB Innovation Awards</span>
               </a>
               <a
                 href="https://lin.ee/M4J1KKs"
                 target="_blank"
                 rel="noreferrer"
-                aria-label="LINE: KMUTNB Innovation Award"
+                aria-label="LINE: KMUTNB Innovation Awards"
                 className="site-footer-contact-item"
               >
                 <LineLogo size={22} />
@@ -4895,6 +5470,7 @@ export default function App() {
                 <>
                   <button
                     type="button"
+                    aria-pressed={portalTab === 'register'}
                     onClick={() => { setAuthError(''); setPortalTab('register'); }}
                     className={`modal-tab-btn ${portalTab === 'register' ? 'active' : ''}`}
                   >
@@ -4902,6 +5478,7 @@ export default function App() {
                   </button>
                   <button
                     type="button"
+                    aria-pressed={portalTab === 'login'}
                     onClick={() => { setAuthError(''); setPortalTab('login'); }}
                     className={`modal-tab-btn ${portalTab === 'login' ? 'active' : ''}`}
                   >
@@ -4912,6 +5489,7 @@ export default function App() {
               {user && (
                 <button
                   type="button"
+                  aria-pressed={portalTab === 'submission'}
                   onClick={() => setPortalTab('submission')}
                   className={`modal-tab-btn ${portalTab === 'submission' ? 'active' : ''}`}
                 >
@@ -4932,7 +5510,7 @@ export default function App() {
                 <div className="form-group">
                   <label htmlFor="reg-full-name" className="form-label">ชื่อ-นามสกุล ผู้เสนอผลงาน / หัวหน้าทีม *</label>
                   <input
-                    id="reg-full-name" type="text" required
+                    id="reg-full-name" type="text" required autoComplete="name"
                     className="form-input"
                     placeholder="เช่น นายสมชาย วิชาการ"
                     value={regForm.fullName}
@@ -4943,7 +5521,7 @@ export default function App() {
                   <div className="form-group">
                     <label htmlFor="reg-email" className="form-label">อีเมล (สำหรับรับผลการคัดเลือก) *</label>
                     <input
-                      id="reg-email" type="email" required
+                      id="reg-email" type="email" required autoComplete="email"
                       className="form-input"
                       placeholder="name@example.com"
                       value={regForm.email}
@@ -4953,7 +5531,7 @@ export default function App() {
                   <div className="form-group">
                     <label htmlFor="reg-phone" className="form-label">เบอร์โทรศัพท์ติดต่อ *</label>
                     <input
-                      id="reg-phone" type="tel" required
+                      id="reg-phone" type="tel" required autoComplete="tel"
                       className="form-input"
                       placeholder="02-555-2000"
                       value={regForm.phone}
@@ -4964,7 +5542,7 @@ export default function App() {
                 <div className="form-group">
                   <label htmlFor="reg-institution" className="form-label">สถาบัน / โรงเรียน / บริษัท *</label>
                   <input
-                    id="reg-institution" type="text" required
+                    id="reg-institution" type="text" required autoComplete="organization"
                     className="form-input"
                     placeholder="เช่น มหาวิทยาลัยเทคโนโลยีพระจอมเกล้าพระนครเหนือ"
                     value={regForm.institution}
@@ -4973,13 +5551,41 @@ export default function App() {
                 </div>
                 <div className="form-group">
                   <label htmlFor="reg-password" className="form-label">กำหนดรหัสผ่าน (อย่างน้อย 6 ตัวอักษร) *</label>
-                  <input
-                    id="reg-password" type="password" required minLength={6}
-                    className="form-input"
-                    placeholder="••••••••"
-                    value={regForm.password}
-                    onChange={e => setRegForm({...regForm, password: e.target.value})}
-                  />
+                  <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                    <input
+                      id="reg-password"
+                      type={showRegPassword ? 'text' : 'password'}
+                      required
+                      minLength={6}
+                      autoComplete="new-password"
+                      className="form-input"
+                      style={{ paddingRight: '48px' }}
+                      placeholder="••••••••"
+                      value={regForm.password}
+                      onChange={e => setRegForm({...regForm, password: e.target.value})}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowRegPassword(prev => !prev)}
+                      aria-label={showRegPassword ? 'ซ่อนรหัสผ่าน' : 'แสดงรหัสผ่าน'}
+                      aria-pressed={showRegPassword}
+                      style={{
+                        position: 'absolute',
+                        right: '4px',
+                        minWidth: '44px',
+                        minHeight: '44px',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        background: 'transparent',
+                        border: 'none',
+                        color: 'var(--ink-muted)',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      {showRegPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
                 </div>
                 <button type="submit" disabled={authLoading} className="btn-solid-primary" style={{ width: '100%', marginTop: '8px' }}>
                   <UserPlus className="w-4 h-4" />
@@ -4991,10 +5597,15 @@ export default function App() {
             {/* TAB: LOGIN */}
             {!user && portalTab === 'login' && (
               <form onSubmit={handleAuthLogin}>
+                {returnToStatusCode && (
+                  <div role="status" className="editorial-alert-success" style={{ marginBottom: '12px' }}>
+                    เข้าสู่ระบบแล้วระบบจะพาคุณกลับไปยังแฟ้มผลงาน <strong>{returnToStatusCode}</strong> โดยอัตโนมัติ
+                  </div>
+                )}
                 <div className="form-group">
                   <label htmlFor="login-email" className="form-label">กรอกอีเมลที่ใช้ลงทะเบียน *</label>
                   <input
-                    id="login-email" type="email" required
+                    id="login-email" type="email" required autoComplete="email"
                     className="form-input"
                     placeholder="name@example.com"
                     value={regForm.email}
@@ -5003,13 +5614,40 @@ export default function App() {
                 </div>
                 <div className="form-group">
                   <label htmlFor="login-password" className="form-label">รหัสผ่าน *</label>
-                  <input
-                    id="login-password" type="password" required
-                    className="form-input"
-                    placeholder="••••••••"
-                    value={regForm.password}
-                    onChange={e => setRegForm({...regForm, password: e.target.value})}
-                  />
+                  <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                    <input
+                      id="login-password"
+                      type={showLoginPassword ? 'text' : 'password'}
+                      required
+                      autoComplete="current-password"
+                      className="form-input"
+                      style={{ paddingRight: '48px' }}
+                      placeholder="••••••••"
+                      value={regForm.password}
+                      onChange={e => setRegForm({...regForm, password: e.target.value})}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowLoginPassword(prev => !prev)}
+                      aria-label={showLoginPassword ? 'ซ่อนรหัสผ่าน' : 'แสดงรหัสผ่าน'}
+                      aria-pressed={showLoginPassword}
+                      style={{
+                        position: 'absolute',
+                        right: '4px',
+                        minWidth: '44px',
+                        minHeight: '44px',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        background: 'transparent',
+                        border: 'none',
+                        color: 'var(--ink-muted)',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      {showLoginPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
                 </div>
                 <button type="submit" disabled={authLoading} className="btn-solid-primary" style={{ width: '100%', marginTop: '8px' }}>
                   <LogIn className="w-4 h-4" />
@@ -5023,8 +5661,8 @@ export default function App() {
               <div>
                 {/* Contestant Account Bar & My Projects Workspace (Max 2 Projects) */}
                 {user && (
-                  <div style={{ marginBottom: '20px', padding: '16px', borderRadius: '12px', background: 'var(--bg-canvas)', border: '1px solid var(--border-hairline)' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '12px' }}>
+                  <div style={{ marginBottom: '20px', padding: '14px 16px', borderRadius: '12px', background: 'var(--bg-canvas)', border: '1px solid var(--border-hairline)' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: showMyProjectsPanel ? '12px' : '0' }}>
                       <div>
                         <div style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--ink-primary)' }}>
                           บัญชีผู้สมัคร: {user.fullName || user.email}
@@ -5032,19 +5670,39 @@ export default function App() {
                         <div style={{ fontSize: '0.8rem', color: 'var(--ink-secondary)' }}>
                           {user.email} • โควตาผลงานของฉัน:{' '}
                           <strong style={{ color: 'var(--kmutnb-vermilion)' }}>{mySubmissions.length} / {MAX_PROJECTS_PER_ACCOUNT} โครงการ</strong>
+                          {subForm.id && (
+                            <span> • กำลังแก้ไข: <strong style={{ fontFamily: 'var(--font-mono)' }}>{subForm.trackingCode || subForm.titleTh}</strong></span>
+                          )}
                         </div>
                       </div>
                       <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                        {!deadlinePassed && mySubmissions.length < MAX_PROJECTS_PER_ACCOUNT && (
+                        {mySubmissions.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setShowMyProjectsPanel(prev => !prev)}
+                            aria-expanded={showMyProjectsPanel}
+                            className="btn-outline-editorial"
+                            style={{ padding: '6px 12px', fontSize: '0.8rem', minHeight: '44px' }}
+                          >
+                            <span>{showMyProjectsPanel ? 'ซ่อนรายการผลงาน' : `แสดงรายการผลงาน (${mySubmissions.length})`}</span>
+                          </button>
+                        )}
+                        {(!deadlinePassed || user?.role === 'ADMIN') && mySubmissions.length < MAX_PROJECTS_PER_ACCOUNT && (
                           <button
                             type="button"
                             onClick={() => {
-                              setSubSuccess(null);
-                              setSubError('');
-                              setDraftNotice('');
-                              setSubForm(prefillSubmissionFromUser(createInitialSubmissionForm(), user));
-                              setShowSecondaryCoord(false);
-                              setSubmissionStep(1);
+                              runWithPortalUnsavedGuard(() => {
+                                const next = prefillSubmissionFromUser(createInitialSubmissionForm(), user);
+                                setSubSuccess(null);
+                                setSubError('');
+                                setInvalidFieldId('');
+                                setDraftNotice('');
+                                setSubForm(next);
+                                setPortalBaselineJson(JSON.stringify(next));
+                                setShowSecondaryCoord(false);
+                                setSubmissionStep(1);
+                                setShowMyProjectsPanel(false);
+                              });
                             }}
                             className="btn-outline-editorial"
                             style={{ padding: '6px 12px', fontSize: '0.8rem', minHeight: '44px' }}
@@ -5063,100 +5721,126 @@ export default function App() {
                       </div>
                     </div>
 
-                    {mySubmissionsLoading ? (
-                      <div style={{ fontSize: '0.82rem', color: 'var(--ink-muted)' }}>กำลังโหลดรายการผลงานของคุณ...</div>
-                    ) : mySubmissions.length > 0 ? (
-                      <div style={{ display: 'grid', gap: '10px' }}>
-                        {mySubmissions.map((proj, idx) => {
-                          const isSelected = subForm.id === proj.id;
-                          return (
-                            <div
-                              key={proj.id || idx}
-                              style={{
-                                padding: '12px 14px',
-                                borderRadius: '10px',
-                                background: isSelected ? '#FFF9F5' : 'var(--bg-surface)',
-                                border: isSelected ? '1px solid var(--kmutnb-vermilion)' : '1px solid var(--border-hairline)',
-                                display: 'flex',
-                                justifyContent: 'space-between',
-                                alignItems: 'center',
-                                flexWrap: 'wrap',
-                                gap: '10px'
-                              }}
-                            >
-                              <div>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '4px' }}>
-                                  <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.8rem', fontWeight: 700, color: 'var(--kmutnb-vermilion)' }}>
-                                    {proj.trackingCode}
-                                  </span>
-                                  <span style={{
-                                    fontSize: '0.72rem',
-                                    padding: '2px 8px',
-                                    borderRadius: '999px',
-                                    background: proj.status === 'DRAFT' ? '#FEF3C7' : 'var(--status-success-bg)',
-                                    color: proj.status === 'DRAFT' ? 'var(--honor-gold)' : 'var(--status-success-ink)',
-                                    fontWeight: 700
-                                  }}>
-                                    {proj.status === 'DRAFT' ? 'ฉบับร่าง (DRAFT)' : 'ส่งแล้ว (SUBMITTED)'}
-                                  </span>
+                    {showMyProjectsPanel && (
+                      mySubmissionsLoading ? (
+                        <div style={{ fontSize: '0.82rem', color: 'var(--ink-muted)' }}>กำลังโหลดรายการผลงานของคุณ...</div>
+                      ) : mySubmissions.length > 0 ? (
+                        <div style={{ display: 'grid', gap: '10px' }}>
+                          {mySubmissions.map((proj, idx) => {
+                            const isSelected = subForm.id === proj.id;
+                            const projStatusMeta = getSubmissionStatusMeta(proj.status);
+                            return (
+                              <div
+                                key={proj.id || idx}
+                                style={{
+                                  padding: '12px 14px',
+                                  borderRadius: '10px',
+                                  background: isSelected ? 'var(--bg-subtle)' : 'var(--bg-surface)',
+                                  border: isSelected ? '1px solid var(--kmutnb-vermilion)' : '1px solid var(--border-hairline)',
+                                  display: 'flex',
+                                  justifyContent: 'space-between',
+                                  alignItems: 'center',
+                                  flexWrap: 'wrap',
+                                  gap: '10px'
+                                }}
+                              >
+                                <div>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '4px' }}>
+                                    <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.8rem', fontWeight: 700, color: 'var(--kmutnb-vermilion)' }}>
+                                      {proj.trackingCode}
+                                    </span>
+                                    <span style={{
+                                      fontSize: '0.72rem',
+                                      padding: '2px 8px',
+                                      borderRadius: '999px',
+                                      background: proj.status === 'DRAFT' ? 'var(--status-warn-bg)' : 'var(--status-success-bg)',
+                                      color: proj.status === 'DRAFT' ? 'var(--status-warn-ink)' : 'var(--status-success-ink)',
+                                      fontWeight: 700
+                                    }}>
+                                      {projStatusMeta.label}
+                                    </span>
+                                  </div>
+                                  <div style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--ink-primary)' }}>
+                                    {proj.titleTh || 'ยังไม่ได้ระบุชื่อผลงาน'}
+                                  </div>
+                                  <div style={{ fontSize: '0.76rem', color: 'var(--ink-secondary)', marginTop: '2px' }}>
+                                    รอบที่ 1: {proj.rounds?.round1?.status === 'PASSED' ? 'ผ่าน' : proj.rounds?.round1?.status === 'FAILED' ? 'ไม่ผ่าน' : 'รอผล'} •
+                                    รอบที่ 2: {proj.rounds?.round2?.status === 'PASSED' ? 'ผ่าน' : proj.rounds?.round2?.status === 'FAILED' ? 'ไม่ผ่าน' : 'รอผล'} •
+                                    รอบที่ 3: {proj.rounds?.round3?.result || (proj.rounds?.round3?.status === 'PASSED' ? 'ผ่าน' : 'รอผล')}
+                                  </div>
                                 </div>
-                                <div style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--ink-primary)' }}>
-                                  {proj.titleTh || 'ยังไม่ได้ระบุชื่อผลงาน'}
-                                </div>
-                                <div style={{ fontSize: '0.76rem', color: 'var(--ink-secondary)', marginTop: '2px' }}>
-                                  รอบที่ 1: {proj.rounds?.round1?.status === 'PASSED' ? 'ผ่าน' : proj.rounds?.round1?.status === 'FAILED' ? 'ไม่ผ่าน' : 'รอผล'} •
-                                  รอบที่ 2: {proj.rounds?.round2?.status === 'PASSED' ? 'ผ่าน' : proj.rounds?.round2?.status === 'FAILED' ? 'ไม่ผ่าน' : 'รอผล'} •
-                                  รอบที่ 3: {proj.rounds?.round3?.result || (proj.rounds?.round3?.status === 'PASSED' ? 'ผ่าน' : 'รอผล')}
-                                </div>
-                              </div>
-                              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                                {!deadlinePassed && (
+                                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                                  {(!deadlinePassed || user?.role === 'ADMIN') && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        runWithPortalUnsavedGuard(() => {
+                                          const hydrated = hydrateSubmissionFormFromServer(proj);
+                                          setSubSuccess(null);
+                                          setSubError('');
+                                          setInvalidFieldId('');
+                                          setDraftNotice(`กำลังแก้ไขโครงการ ${proj.trackingCode} (สามารถแก้ไขข้อมูลและบันทึกซ้ำได้จนถึงวันปิดรับสมัคร)`);
+                                          setSubForm(hydrated);
+                                          setPortalBaselineJson(JSON.stringify(hydrated));
+                                          setSubmissionStep(1);
+                                          setShowMyProjectsPanel(false);
+                                        });
+                                      }}
+                                      className="btn-outline-editorial"
+                                      style={{ padding: '6px 12px', fontSize: '0.78rem', minHeight: '44px' }}
+                                    >
+                                      แก้ไขข้อมูลใบสมัคร
+                                    </button>
+                                  )}
+                                  {proj.status === 'DRAFT' && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeleteDraft(proj)}
+                                      className="btn-outline-editorial"
+                                      style={{
+                                        padding: '6px 12px',
+                                        fontSize: '0.78rem',
+                                        minHeight: '44px',
+                                        borderColor: 'var(--status-error-border)',
+                                        color: 'var(--status-error-ink)'
+                                      }}
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                      <span>ลบฉบับร่าง</span>
+                                    </button>
+                                  )}
                                   <button
                                     type="button"
                                     onClick={() => {
-                                      setSubSuccess(null);
-                                      setSubError('');
-                                      setDraftNotice(`กำลังแก้ไขโครงการ ${proj.trackingCode} (สามารถแก้ไขข้อมูลและบันทึกซ้ำได้จนถึงวันปิดรับสมัคร)`);
-                                      setSubForm(hydrateSubmissionFormFromServer(proj));
-                                      setSubmissionStep(1);
+                                      setShowPortalModal(false);
+                                      setTrackingSearch(proj.trackingCode);
+                                      setShowStatusModal(true);
+                                      executeStatusSearch(proj.trackingCode);
                                     }}
-                                    className="btn-outline-editorial"
+                                    className="btn-solid-primary"
                                     style={{ padding: '6px 12px', fontSize: '0.78rem', minHeight: '44px' }}
                                   >
-                                    แก้ไขข้อมูลใบสมัคร
+                                    ดูแฟ้มสถานะ &amp; แนบไฟล์เพิ่ม
                                   </button>
-                                )}
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setShowPortalModal(false);
-                                    setTrackingSearch(proj.trackingCode);
-                                    setShowStatusModal(true);
-                                    executeStatusSearch(proj.trackingCode);
-                                  }}
-                                  className="btn-solid-primary"
-                                  style={{ padding: '6px 12px', fontSize: '0.78rem', minHeight: '44px' }}
-                                >
-                                  ดูแฟ้มสถานะ &amp; แนบไฟล์เพิ่ม
-                                </button>
+                                </div>
                               </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    ) : (
-                      <div style={{ fontSize: '0.82rem', color: 'var(--ink-secondary)' }}>
-                        ยังไม่มีผลงานในบัญชีนี้ กรุณากรอกใบสมัคร 3 ขั้นตอนด้านล่าง (ส่งได้สูงสุด {MAX_PROJECTS_PER_ACCOUNT} โครงการ)
-                      </div>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <div style={{ fontSize: '0.82rem', color: 'var(--ink-secondary)' }}>
+                          ยังไม่มีผลงานในบัญชีนี้ กรุณากรอกใบสมัคร 3 ขั้นตอนด้านล่าง (ส่งได้สูงสุด {MAX_PROJECTS_PER_ACCOUNT} โครงการ)
+                        </div>
+                      )
                     )}
                   </div>
                 )}
 
-                {deadlinePassed && (
+                {deadlinePassed && user?.role !== 'ADMIN' && (
                   <div
                     role="alert"
                     className="editorial-alert-error"
-                    style={{ background: '#FFFBEB', borderColor: '#FCD34D', color: '#92400E' }}
+                    style={{ background: 'var(--status-warn-bg)', borderColor: 'var(--status-warn-border)', color: 'var(--status-warn-ink)' }}
                   >
                     ขณะนี้พ้นกำหนดวันปิดรับสมัครและแก้ไขข้อมูลฟอร์มหลักแล้ว — หากคุณผ่านการคัดเลือกและต้องการแนบลิงก์ <strong>Poster</strong> หรือ <strong>Presentation</strong> เพิ่มเติม กรุณากดปุ่ม <strong>“ดูแฟ้มสถานะ &amp; แนบไฟล์เพิ่ม”</strong> ของโครงการด้านบน
                   </div>
@@ -5173,11 +5857,18 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => {
-                          if (navigator.clipboard) {
-                            navigator.clipboard.writeText(subSuccess.trackingCode);
+                          if (navigator.clipboard?.writeText) {
+                            navigator.clipboard.writeText(subSuccess.trackingCode)
+                              .then(() => {
+                                setCopiedTrackingCode(true);
+                                setTimeout(() => setCopiedTrackingCode(false), 2500);
+                              })
+                              .catch(() => {
+                                showShareToast(`ไม่สามารถคัดลอกอัตโนมัติได้ รหัสของคุณคือ: ${subSuccess.trackingCode}`);
+                              });
+                          } else {
+                            showShareToast(`รหัสติดตามผลงานของคุณคือ: ${subSuccess.trackingCode}`);
                           }
-                          setCopiedTrackingCode(true);
-                          setTimeout(() => setCopiedTrackingCode(false), 2500);
                         }}
                         className="btn-outline-editorial"
                       >
@@ -5244,15 +5935,57 @@ export default function App() {
                     {/* STEP 1: ข้อมูลผลงานและสังกัด */}
                     {submissionStep === 1 && (
                       <div>
+                        <div className="dossier-section-box" style={{ marginBottom: '16px', background: 'var(--bg-canvas)' }}>
+                          <div style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--ink-primary)', marginBottom: '8px' }}>
+                            เอกสารประกอบการเตรียมใบสมัคร (แนะนำให้ดาวน์โหลดก่อนกรอกข้อมูล)
+                          </div>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px 16px' }}>
+                            <a
+                              href={getAssetUrl('/docs/Proposal_Template_2570.docx')}
+                              download="Proposal_Template_2570.docx"
+                              className="prep-download-link"
+                            >
+                              <Download className="w-3.5 h-3.5" />
+                              <span>แบบฟอร์มข้อเสนอโครงการ (.docx)</span>
+                            </a>
+                            <a
+                              href={getAssetUrl('/docs/Proposal_Template_2570.pdf')}
+                              download="Proposal_Template_2570.pdf"
+                              className="prep-download-link"
+                            >
+                              <FileText className="w-3.5 h-3.5" />
+                              <span>ตัวอย่างแบบฟอร์มข้อเสนอโครงการ (.pdf)</span>
+                            </a>
+                            <a
+                              href={getAssetUrl('/docs/KMUTNB_Innovation_Awards_2027_Guidelines.pdf')}
+                              download="KMUTNB_Innovation_Awards_2027_Guidelines.pdf"
+                              className="prep-download-link"
+                            >
+                              <BookOpen className="w-3.5 h-3.5" />
+                              <span>คู่มือและกติกาการประกวด 2570 (.pdf)</span>
+                            </a>
+                            <a
+                              href={getAssetUrl('/docs/KMUTNB_Innovation_Awards_2027_Criteria_Overview.pdf')}
+                              download="เกณฑ์การตัดสินภาพรวม_5หมวด_KMUTNB_2570.pdf"
+                              className="prep-download-link"
+                            >
+                              <FileText className="w-3.5 h-3.5" />
+                              <span>เกณฑ์ภาพรวม 5 หมวด (.pdf)</span>
+                            </a>
+                          </div>
+                        </div>
+
                         <div className="form-group">
                           <label htmlFor="submission-title-th" className="form-label">ชื่อผลงาน (ไทย) *</label>
                           <input
                             id="submission-title-th" type="text" required
+                            aria-invalid={invalidFieldId === 'submission-title-th' ? 'true' : undefined}
                             className="form-input"
                             placeholder="เช่น เครื่องควบคุมและบันทึกผลการเชื่อมท่อ HDPE แบบ Butt Fusion"
                             value={subForm.titleTh}
                             onChange={e => {
                               if (subError) setSubError('');
+                              if (invalidFieldId === 'submission-title-th') setInvalidFieldId('');
                               setSubForm({...subForm, titleTh: e.target.value});
                             }}
                           />
@@ -5364,30 +6097,42 @@ export default function App() {
                           <label htmlFor="submission-team" className="form-label">ชื่อทีม *</label>
                           <input
                             id="submission-team" type="text"
+                            aria-invalid={invalidFieldId === 'submission-team' ? 'true' : undefined}
                             className="form-input"
                             placeholder="เช่น ทีมนวัตกรรม มจพ."
                             value={subForm.teamName}
-                            onChange={e => setSubForm({...subForm, teamName: e.target.value})}
+                            onChange={e => {
+                              if (invalidFieldId === 'submission-team') setInvalidFieldId('');
+                              setSubForm({...subForm, teamName: e.target.value});
+                            }}
                           />
                         </div>
                         <div className="form-group">
                           <label htmlFor="submission-affiliation" className="form-label">สังกัด (คณะ / โรงเรียน / สถาบัน / หน่วยงาน) *</label>
                           <input
                             id="submission-affiliation" type="text"
+                            aria-invalid={invalidFieldId === 'submission-affiliation' ? 'true' : undefined}
                             className="form-input"
                             placeholder="เช่น คณะครุศาสตร์อุตสาหกรรม มหาวิทยาลัยเทคโนโลยีพระจอมเกล้าพระนครเหนือ"
                             value={subForm.affiliation || ''}
-                            onChange={e => setSubForm({...subForm, affiliation: e.target.value})}
+                            onChange={e => {
+                              if (invalidFieldId === 'submission-affiliation') setInvalidFieldId('');
+                              setSubForm({...subForm, affiliation: e.target.value});
+                            }}
                           />
                         </div>
                         <div className="form-group">
                           <label htmlFor="submission-abstract" className="form-label">สรุปผลงานโดยย่อ (3–5 บรรทัด) *</label>
                           <textarea
                             id="submission-abstract" rows={4}
+                            aria-invalid={invalidFieldId === 'submission-abstract' ? 'true' : undefined}
                             className="form-input"
                             placeholder="สรุปหลักการทำงาน ความคิดสร้างสรรค์ จุดเด่น และประโยชน์ของผลงานโดยสังเขป (ความยาว 3–5 บรรทัด ตรงตามแบบฟอร์มข้อเสนอโครงการ ส่วนที่ 2.4)"
                             value={subForm.abstractTh}
-                            onChange={e => setSubForm({...subForm, abstractTh: e.target.value})}
+                            onChange={e => {
+                              if (invalidFieldId === 'submission-abstract') setInvalidFieldId('');
+                              setSubForm({...subForm, abstractTh: e.target.value});
+                            }}
                           />
                         </div>
 
@@ -5402,7 +6147,7 @@ export default function App() {
                           </div>
 
                           {/* 1. สถานะการพัฒนาผลงาน (2.3) */}
-                          <div className="screening-group">
+                          <div id="screening-group-dev" className="screening-group">
                             <span className="form-label">1. สถานะการพัฒนาผลงาน (ส่วนที่ 2.3) *</span>
                             <div className="screening-option-grid">
                               {DEVELOPMENT_STATUS_OPTIONS.map((opt) => {
@@ -5446,7 +6191,7 @@ export default function App() {
                           </div>
 
                           {/* 2. ประวัติการได้รับรางวัล (2.3) */}
-                          <div className="screening-group">
+                          <div id="screening-group-award" className="screening-group">
                             <span className="form-label">2. ประวัติการได้รับรางวัลของผลงาน (ส่วนที่ 2.3) *</span>
                             <div className="screening-option-grid">
                               {PRIOR_AWARD_OPTIONS.map((opt) => {
@@ -5493,7 +6238,7 @@ export default function App() {
                           </div>
 
                           {/* 3. ระดับความพร้อมของชิ้นงานต้นแบบ (2.8) */}
-                          <div className="screening-group">
+                          <div id="screening-group-proto" className="screening-group">
                             <span className="form-label">3. ระดับความพร้อมของชิ้นงานต้นแบบ (ส่วนที่ 2.8) *</span>
                             <div className="screening-option-grid is-single-col">
                               {PROTOTYPE_STAGE_OPTIONS.map((opt) => {
@@ -5516,7 +6261,7 @@ export default function App() {
                           </div>
 
                           {/* 4. กลุ่มเป้าหมายผู้ใช้ประโยชน์ (2.10) */}
-                          <div className="screening-group">
+                          <div id="screening-group-target" className="screening-group">
                             <span className="form-label">4. กลุ่มเป้าหมายผู้ใช้ประโยชน์ (ส่วนที่ 2.10) * (เลือกได้มากกว่า 1 ข้อ)</span>
                             <div className="screening-option-grid">
                               {TARGET_USER_OPTIONS.map((opt) => {
@@ -5565,7 +6310,7 @@ export default function App() {
                           </div>
 
                           {/* 5. สถานภาพทรัพย์สินทางปัญญา (2.13) */}
-                          <div className="screening-group">
+                          <div id="screening-group-ip" className="screening-group">
                             <span className="form-label">5. สถานภาพทรัพย์สินทางปัญญา (ส่วนที่ 2.13) *</span>
                             <div className="screening-option-grid">
                               {IP_STATUS_OPTIONS.map((opt) => {
@@ -5650,9 +6395,11 @@ export default function App() {
                               const err = validateSubmissionStep(subForm, 1, false);
                               if (err) {
                                 setSubError(err);
+                                focusFirstInvalidSubmissionField(1, err);
                                 return;
                               }
                               setSubError('');
+                              setInvalidFieldId('');
                               setSubmissionStep(2);
                             }}
                             className="btn-solid-primary"
@@ -5667,7 +6414,7 @@ export default function App() {
                     {/* STEP 2: สมาชิกทีม อาจารย์ที่ปรึกษา และผู้ประสานงาน */}
                     {submissionStep === 2 && (
                       <div>
-                        <div className="dossier-section-box" style={{ marginBottom: '20px' }}>
+                        <div id="submission-members-box" className="dossier-section-box" style={{ marginBottom: '20px' }}>
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', paddingBottom: '12px', borderBottom: '1px solid var(--border-hairline)', flexWrap: 'wrap', gap: '10px' }}>
                             <div>
                               <strong style={{ color: 'var(--ink-primary)', fontSize: '0.96rem', display: 'block' }}>สมาชิกทีม *</strong>
@@ -5826,6 +6573,7 @@ export default function App() {
                               <input
                                 id="submission-advisor-name"
                                 type="text"
+                                aria-invalid={invalidFieldId === 'submission-advisor-name' ? 'true' : undefined}
                                 className="form-input"
                                 placeholder="เช่น ผศ.ดร.สมชาย วิชาการ"
                                 value={subForm.advisorName || ''}
@@ -5839,6 +6587,7 @@ export default function App() {
                               <input
                                 id="submission-advisor-affiliation"
                                 type="text"
+                                aria-invalid={invalidFieldId === 'submission-advisor-affiliation' ? 'true' : undefined}
                                 className="form-input"
                                 placeholder="เช่น โรงเรียนเตรียมวิศวกรรมศาสตร์ ไทย-เยอรมัน"
                                 value={subForm.advisorAffiliation || ''}
@@ -5852,6 +6601,7 @@ export default function App() {
                               <input
                                 id="submission-advisor-phone"
                                 type="tel"
+                                aria-invalid={invalidFieldId === 'submission-advisor-phone' ? 'true' : undefined}
                                 className="form-input"
                                 placeholder="081-234-5678"
                                 value={subForm.advisorPhone || ''}
@@ -5865,6 +6615,7 @@ export default function App() {
                               <input
                                 id="submission-advisor-email"
                                 type="email"
+                                aria-invalid={invalidFieldId === 'submission-advisor-email' ? 'true' : undefined}
                                 className="form-input"
                                 placeholder="advisor@school.ac.th"
                                 value={subForm.advisorEmail || ''}
@@ -5909,6 +6660,7 @@ export default function App() {
                             <input
                               id="primary-coord-name"
                               type="text"
+                              aria-invalid={invalidFieldId === 'primary-coord-name' ? 'true' : undefined}
                               className="form-input"
                               placeholder="เช่น ผศ.ดร.สมชาย วิชาการ"
                               value={subForm.primaryCoordinator?.name || ''}
@@ -5924,6 +6676,7 @@ export default function App() {
                               <input
                                 id="primary-coord-email"
                                 type="email"
+                                aria-invalid={invalidFieldId === 'primary-coord-email' ? 'true' : undefined}
                                 className="form-input"
                                 placeholder="example@kmutnb.ac.th"
                                 value={subForm.primaryCoordinator?.email || ''}
@@ -5938,6 +6691,7 @@ export default function App() {
                               <input
                                 id="primary-coord-phone"
                                 type="tel"
+                                aria-invalid={invalidFieldId === 'primary-coord-phone' ? 'true' : undefined}
                                 className="form-input"
                                 placeholder="02-555-2000"
                                 value={subForm.primaryCoordinator?.phone || ''}
@@ -6049,9 +6803,11 @@ export default function App() {
                               const err = validateSubmissionStep(subForm, 2, false);
                               if (err) {
                                 setSubError(err);
+                                focusFirstInvalidSubmissionField(2, err);
                                 return;
                               }
                               setSubError('');
+                              setInvalidFieldId('');
                               setSubmissionStep(3);
                             }}
                             className="btn-solid-primary"
@@ -6273,7 +7029,7 @@ export default function App() {
                       </button>
                       <button
                         type="button"
-                        disabled={submissionLoading || timeLeft.expired || (deadlinePassed && user?.role !== 'ADMIN')}
+                        disabled={submissionLoading || ((isRegistrationExpired || deadlinePassed) && user?.role !== 'ADMIN')}
                         onClick={() => handleSubmission(false)}
                         className="btn-solid-primary"
                         style={{ flex: '1 1 200px' }}
@@ -6311,10 +7067,10 @@ export default function App() {
               </button>
             </div>
 
-            <form onSubmit={handleStatusCheck} className="status-search-form">
+            <form onSubmit={handleStatusCheck} noValidate className="status-search-form">
               <label htmlFor="status-search" className="sr-only">รหัสติดตามผลงาน</label>
               <input
-                id="status-search" type="text" required
+                id="status-search" type="text"
                 className="form-input"
                 style={{ textTransform: 'uppercase', fontFamily: 'var(--font-mono)' }}
                 placeholder="KMUTNB-XXXX-XXXX"
@@ -6372,7 +7128,24 @@ export default function App() {
                         <span style={{ whiteSpace: 'nowrap' }}>รหัสผลงาน:</span>
                         <span style={{ whiteSpace: 'nowrap' }}>{statusResult.trackingCode}</span>
                       </strong>
-                      <span className="badge-category">{statusResult.status}</span>
+                      {(() => {
+                        const statusMeta = getSubmissionStatusMeta(statusResult.status);
+                        const badgeColors =
+                          statusMeta.tone === 'danger'
+                            ? { background: 'var(--status-error-bg)', color: 'var(--status-error-ink)', borderColor: 'var(--status-error-border)' }
+                            : statusMeta.tone === 'success'
+                            ? { background: 'var(--status-success-bg)', color: 'var(--status-success-ink)', borderColor: 'var(--status-success-border)' }
+                            : statusMeta.tone === 'warn'
+                            ? { background: 'var(--status-warn-bg)', color: 'var(--status-warn-ink)', borderColor: 'var(--status-warn-border)' }
+                            : statusMeta.tone === 'honor'
+                            ? { background: 'var(--status-warn-bg)', color: 'var(--honor-gold)', borderColor: 'var(--status-warn-border)' }
+                            : {};
+                        return (
+                          <span className="badge-category" style={{ fontFamily: 'var(--font-th-display)', ...badgeColors }}>
+                            {statusMeta.label}
+                          </span>
+                        );
+                      })()}
                     </div>
                   </div>
                   <div style={{ fontSize: '0.84rem', color: 'var(--ink-secondary)' }}>
@@ -6518,36 +7291,34 @@ export default function App() {
 
                 {/* ผลการคัดเลือกรายรอบ */}
                 <div className="dossier-rounds-box" style={{ marginBottom: '14px' }}>
-                  <div className="dossier-round-row">
-                    <span>ผ่านเข้ารอบที่ 1 (รอบคัดเลือกเอกสาร)</span>
-                    <strong style={{ color: statusResult.rounds?.round1?.status === 'PASSED' ? 'var(--status-success-ink)' : 'var(--ink-primary)' }}>
-                      {statusResult.rounds?.round1?.status === 'PASSED'
-                        ? 'ผ่าน'
-                        : statusResult.rounds?.round1?.status === 'FAILED'
-                        ? 'ไม่ผ่าน'
-                        : 'รอประกาศผล'}
-                    </strong>
-                  </div>
-                  <div className="dossier-round-row">
-                    <span>ผ่านเข้ารอบที่ 2 (รอบการประกวดออนไลน์)</span>
-                    <strong style={{ color: statusResult.rounds?.round2?.status === 'PASSED' ? 'var(--status-success-ink)' : 'var(--ink-primary)' }}>
-                      {statusResult.rounds?.round2?.status === 'PASSED'
-                        ? 'ผ่าน'
-                        : statusResult.rounds?.round2?.status === 'FAILED'
-                        ? 'ไม่ผ่าน'
-                        : 'รอประกาศผล'}
-                    </strong>
-                  </div>
-                  <div className="dossier-round-row">
-                    <span>ผ่านเข้ารอบที่ 3 (รอบตัดสิน)</span>
-                    <strong style={{ color: statusResult.rounds?.round3?.status === 'PASSED' ? 'var(--status-success-ink)' : 'var(--ink-primary)' }}>
-                      {statusResult.rounds?.round3?.status === 'PASSED'
-                        ? 'ผ่าน'
-                        : statusResult.rounds?.round3?.status === 'FAILED'
-                        ? 'ไม่ผ่าน'
-                        : 'รอประกาศผล'}
-                    </strong>
-                  </div>
+                  {[
+                    { label: 'ผ่านเข้ารอบที่ 1 (รอบคัดเลือกเอกสาร)', status: statusResult.rounds?.round1?.status },
+                    { label: 'ผ่านเข้ารอบที่ 2 (รอบการประกวดออนไลน์)', status: statusResult.rounds?.round2?.status },
+                    { label: 'ผ่านเข้ารอบที่ 3 (รอบตัดสิน)', status: statusResult.rounds?.round3?.status },
+                  ].map((r, idx) => (
+                    <div key={idx} className="dossier-round-row">
+                      <span>{r.label}</span>
+                      <strong
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '5px',
+                          color:
+                            r.status === 'PASSED'
+                              ? 'var(--status-success-ink)'
+                              : r.status === 'FAILED'
+                              ? 'var(--status-error-ink)'
+                              : 'var(--ink-muted)'
+                        }}
+                      >
+                        {r.status === 'PASSED' && <CheckCircle2 className="w-4 h-4" aria-hidden="true" />}
+                        {r.status === 'FAILED' && <TriangleAlert className="w-4 h-4" aria-hidden="true" />}
+                        <span>
+                          {r.status === 'PASSED' ? 'ผ่าน' : r.status === 'FAILED' ? 'ไม่ผ่านการคัดเลือก' : 'รอประกาศผล'}
+                        </span>
+                      </strong>
+                    </div>
+                  ))}
                   <div className="dossier-round-row">
                     <span>ผลลัพธ์การแข่งขันรอบ 3</span>
                     <strong style={{ color: 'var(--honor-gold)' }}>
@@ -6562,13 +7333,16 @@ export default function App() {
                     <strong style={{ color: 'var(--ink-primary)', fontSize: '0.9rem' }}>ไฟล์ประกอบผลงาน (5 รายการ)</strong>
                     {user && (statusResult.canEditArtifacts || statusResult.userId === user.id || user.role === 'ADMIN') ? (
                       <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                        {!deadlinePassed && statusResult.id && (
+                        {(!deadlinePassed || user?.role === 'ADMIN') && statusResult.id && (
                           <button
                             type="button"
                             onClick={() => {
-                              setSubForm(hydrateSubmissionFormFromServer(statusResult));
+                              const hydrated = hydrateSubmissionFormFromServer(statusResult);
+                              setSubForm(hydrated);
+                              setPortalBaselineJson(JSON.stringify(hydrated));
                               setSubmissionStep(1);
                               setSubSuccess(null);
+                              setShowMyProjectsPanel(false);
                               setShowStatusModal(false);
                               setShowPortalModal(true);
                               setPortalTab('submission');
@@ -6599,7 +7373,9 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => {
-                          if (user) handleLogout();
+                          const targetCode = statusResult.trackingCode;
+                          if (user) executeLogout();
+                          setReturnToStatusCode(targetCode);
                           setShowStatusModal(false);
                           setShowPortalModal(true);
                           setPortalTab('login');
@@ -6616,6 +7392,11 @@ export default function App() {
                   {lateArtifactNotice && (
                     <div role="status" className="editorial-alert-success">
                       {lateArtifactNotice}
+                    </div>
+                  )}
+                  {lateArtifactError && (
+                    <div role="alert" className="editorial-alert-error">
+                      {lateArtifactError}
                     </div>
                   )}
 
@@ -6662,9 +7443,9 @@ export default function App() {
                     {[
                       { label: 'ไฟล์ PDF แบบฟอร์มเสนอผลงานประกวดสิ่งประดิษฐ์และนวัตกรรม', url: statusResult.artifacts?.proposalPdfUrl },
                       { label: 'คลิป VDO นำเสนอผลงาน', url: statusResult.artifacts?.videoUrl },
-                      { label: 'Poster', url: statusResult.artifacts?.posterUrl },
-                      { label: 'Image', url: statusResult.artifacts?.imageUrl },
-                      { label: 'Presentation', url: statusResult.artifacts?.presentationUrl }
+                      { label: 'ไฟล์โปสเตอร์นำเสนอผลงาน (รอบที่ 2)', url: statusResult.artifacts?.posterUrl },
+                      { label: 'รูปภาพผลงาน / ชิ้นงานต้นแบบ', url: statusResult.artifacts?.imageUrl },
+                      { label: 'ไฟล์สไลด์นำเสนอ (Presentation)', url: statusResult.artifacts?.presentationUrl }
                     ].map((art, idx) => (
                       <div key={idx} className="dossier-artifact-item">
                         <span>{idx + 1}. {art.label}</span>
@@ -6792,16 +7573,15 @@ export default function App() {
                     <img
                       src={modalPosterUrl}
                       alt={selectedWinnerModal.titleTh}
+                      width={getImageDimensions(modalPosterUrl).width}
+                      height={getImageDimensions(modalPosterUrl).height}
                       decoding="async"
                       className="winner-modal-video-poster"
                     />
                     <div className="winner-video-stage-scrim" aria-hidden="true" />
                     <div className="winner-modal-preview-overlay">
-                      <span className="winner-video-play-circle">
-                        <Film className="w-6 h-6" />
-                      </span>
                       <div className="winner-modal-preview-text">
-                        <strong>คลิปวิดีโอนำเสนอผลงาน ({modalVideoInfo.duration} นาที)</strong>
+                        <strong>ภาพตัวอย่างผลงาน (ยังไม่มีไฟล์วิดีโอในระบบ • {modalVideoInfo.duration})</strong>
                         <span>รหัสผลงาน {selectedWinnerModal.trackingCode} • ทีม {selectedWinnerModal.teamName}</span>
                       </div>
                     </div>
@@ -6823,7 +7603,7 @@ export default function App() {
                         }
                       }}
                       className={`event-chapter-chip ${activePromoChapter === ch.id ? 'active' : ''}`}
-                      style={{ color: 'var(--ink-primary)', borderColor: 'var(--border-strong)', background: activePromoChapter === ch.id ? '#FEF3C7' : 'var(--bg-canvas)' }}
+                      style={{ color: 'var(--ink-primary)', borderColor: 'var(--border-strong)', background: activePromoChapter === ch.id ? 'var(--status-warn-bg)' : 'var(--bg-canvas)' }}
                     >
                       <span className="event-chapter-time" style={{ color: 'var(--kmutnb-vermilion)' }}>
                         <Play className="w-3 h-3" style={{ fill: 'currentColor' }} />
@@ -6843,7 +7623,7 @@ export default function App() {
                       type="button"
                       onClick={() => handleJumpToHighlightChapter(ch, { inModal: true })}
                       className={`event-chapter-chip ${activeHighlightChapter === ch.id ? 'active' : ''}`}
-                      style={{ color: 'var(--ink-primary)', borderColor: 'var(--border-strong)', background: activeHighlightChapter === ch.id ? '#FEF3C7' : 'var(--bg-canvas)' }}
+                      style={{ color: 'var(--ink-primary)', borderColor: 'var(--border-strong)', background: activeHighlightChapter === ch.id ? 'var(--status-warn-bg)' : 'var(--bg-canvas)' }}
                     >
                       <span className="event-chapter-time" style={{ color: 'var(--kmutnb-vermilion)' }}>
                         <Play className="w-3 h-3" style={{ fill: 'currentColor' }} />
@@ -6863,7 +7643,7 @@ export default function App() {
               </div>
 
               {selectedWinnerModal.prizeDetails && (
-                <div style={{ background: '#FFFDF5', border: '1px solid #FDE68A', borderRadius: '10px', padding: '12px 16px', marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <div style={{ background: 'var(--status-warn-bg)', border: '1px solid var(--status-warn-border)', borderRadius: '10px', padding: '12px 16px', marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '10px' }}>
                   <TrophyChaliceMark className="w-5 h-5 shrink-0" style={{ color: 'var(--honor-gold)' }} />
                   <span style={{ fontSize: '0.88rem', color: 'var(--ink-primary)', lineHeight: 1.55 }}>
                     <strong style={{ color: 'var(--honor-gold)' }}>
@@ -6917,7 +7697,7 @@ export default function App() {
                   <>
                     <button
                       type="button"
-                      disabled={timeLeft.expired}
+                      disabled={isRegistrationExpired}
                       onClick={() => {
                         setSelectedWinnerModal(null);
                         setShowPortalModal(true);
@@ -6927,7 +7707,7 @@ export default function App() {
                       className="btn-solid-primary"
                       style={{ flex: 1, justifyContent: 'center' }}
                     >
-                      <span>{timeLeft.expired ? 'ปิดรับสมัครแล้ว' : (user ? 'เข้าสู่หน้ายื่นผลงาน' : 'สมัครส่งผลงานฟรี')}</span>
+                      <span>{isRegistrationExpired ? 'ปิดรับสมัครแล้ว' : (user ? 'เข้าสู่หน้ายื่นผลงาน' : 'สมัครส่งผลงานฟรี')}</span>
                       <EditorialArrowUpRight className="w-4 h-4" />
                     </button>
                     {modalVideoInfo.type === 'file' && (
@@ -7052,9 +7832,7 @@ export default function App() {
           ? detailDomainModal.extraCriteria
           : [];
         return (
-          <div
-            className={`modal-overlay${domainModalFromSubmission ? ' modal-overlay-stacked' : ''}`}
-          >
+          <div className={`modal-overlay${domainModalFromSubmission ? ' modal-overlay-stacked' : ''}`}>
             <div
               className="modal-box"
               role="dialog"
@@ -7074,7 +7852,7 @@ export default function App() {
                   </div>
                 </div>
                 <button
-                  aria-label="ปิดหน้าต่างรายละเอียดประเภทการแข่งขัน"
+                  aria-label="ปิดหน้าต่างรายละเอียดหมวดนวัตกรรม"
                   className="modal-close-btn"
                   onClick={() => {
                     setDetailDomainModal(null);
@@ -7089,6 +7867,8 @@ export default function App() {
                 <img
                   src={getAssetUrl(detailDomainModal.bgImage)}
                   alt=""
+                  width={getImageDimensions(detailDomainModal.bgImage, { width: 1376, height: 768 }).width}
+                  height={getImageDimensions(detailDomainModal.bgImage, { width: 1376, height: 768 }).height}
                   style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
                 />
                 <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(180deg, rgba(14,21,37,0.12) 0%, rgba(14,21,37,0.86) 100%)', pointerEvents: 'none' }} />
@@ -7151,31 +7931,30 @@ export default function App() {
                 </div>
               )}
 
-              {/* Layer 1: Shared Admission Criteria */}
+              {/* Layer 1: Shared Admission Criteria (condensed summary + link to #/guidelines#eligibility) */}
               <div className="domain-shared-criteria-box">
                 <h3 className="domain-modal-section-heading" style={{ marginBottom: '8px' }}>
                   <ShieldCheck className="w-4 h-4" style={{ color: 'var(--kmutnb-vermilion)' }} />
-                  <span>คุณสมบัติและเกณฑ์การรับสมัคร</span>
+                  <span>คุณสมบัติและเกณฑ์การรับสมัครกลาง</span>
                 </h3>
                 <p style={{ fontSize: '0.9rem', color: 'var(--ink-primary)', fontWeight: 700, margin: '0 0 6px 0', lineHeight: 1.55 }}>
                   {sharedCriteria.headlineTh}
                 </p>
-                <p style={{ fontSize: '0.86rem', color: 'var(--ink-secondary)', lineHeight: 1.7, margin: '0 0 14px 0' }}>
+                <p style={{ fontSize: '0.86rem', color: 'var(--ink-secondary)', lineHeight: 1.65, margin: '0 0 10px 0' }}>
                   {sharedCriteria.eligibilitySummaryTh}
                 </p>
-                <ul className="criteria-spec-list">
-                  {sharedCriteria.admissionRules.map((rule, idx) => (
-                    <li key={rule.key || idx} className="criteria-spec-row">
-                      <div className="criteria-spec-term">
-                        <span>{rule.titleTh}</span>
-                        {rule.badgeTh && rule.badgeTh !== rule.titleTh && (
-                          <span className="shared-rule-badge">{rule.badgeTh}</span>
-                        )}
-                      </div>
-                      <p className="criteria-spec-desc">{rule.detailTh}</p>
-                    </li>
-                  ))}
-                </ul>
+                <button
+                  type="button"
+                  className="submission-category-helper-btn"
+                  onClick={() => {
+                    setDetailDomainModal(null);
+                    setDomainModalFromSubmission(false);
+                    navigateTo('guidelines', 'eligibility');
+                  }}
+                >
+                  <span>อ่านข้อกำหนดกลางทั้ง {sharedCriteria.admissionRules.length} ข้อที่หน้ากติกา (#/guidelines#eligibility)</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
               </div>
 
               {/* Layer 2: Conditional Category-Specific Extra Criteria (hidden when empty) */}
@@ -7198,7 +7977,7 @@ export default function App() {
 
               {/* Sample Past Winners in this Domain */}
               {domainWinners.length > 0 && (
-                <div style={{ background: '#FFFDF5', border: '1px solid #FDE68A', borderRadius: '12px', padding: '14px 16px', marginBottom: '20px' }}>
+                <div style={{ background: 'var(--status-warn-bg)', border: '1px solid var(--status-warn-border)', borderRadius: '12px', padding: '14px 16px', marginBottom: '20px' }}>
                   <div style={{ fontSize: '0.86rem', color: 'var(--honor-gold)', fontWeight: 700, marginBottom: '10px', display: 'flex', alignItems: 'center', gap: '6px' }}>
                     <Film className="w-4 h-4" />
                     <span>ตัวอย่างวิดีโอผลงานที่เคยได้รับรางวัลในหมวดนี้</span>
@@ -7219,7 +7998,14 @@ export default function App() {
                           className="domain-sample-video-item"
                         >
                           <div className="domain-sample-video-thumb">
-                            <img src={dwPoster} alt={w.titleTh} loading="lazy" decoding="async" />
+                            <img
+                              src={dwPoster}
+                              alt={w.titleTh}
+                              width={getImageDimensions(dwPoster).width}
+                              height={getImageDimensions(dwPoster).height}
+                              loading="lazy"
+                              decoding="async"
+                            />
                             <span className="domain-sample-video-play">
                               <Play className="w-3.5 h-3.5" style={{ fill: 'currentColor', marginLeft: '1px' }} />
                             </span>
@@ -7275,7 +8061,7 @@ export default function App() {
                       type="button"
                       className="btn-solid-primary"
                       style={{ flex: 1.2 }}
-                      disabled={timeLeft.expired}
+                      disabled={isRegistrationExpired}
                       onClick={() => {
                         const targetId = detailDomainModal.id;
                         setDetailDomainModal(null);
@@ -7283,7 +8069,7 @@ export default function App() {
                         openSubmissionWithDomain(targetId);
                       }}
                     >
-                      <span>{timeLeft.expired ? 'ปิดรับสมัครแล้ว' : 'สมัครประกวดในหมวดนี้'}</span>
+                      <span>{isRegistrationExpired ? 'ปิดรับสมัครแล้ว' : 'สมัครประกวดในหมวดนี้'}</span>
                       <EditorialArrowUpRight className="w-4 h-4" />
                     </button>
                     <button
@@ -7338,13 +8124,16 @@ export default function App() {
                 <EditorialSelect
                   id="judge-year-select"
                   ariaLabel="ปีการแข่งขัน (พ.ศ.)"
-                  style={{ width: 'auto', minWidth: '220px' }}
+                  style={{ width: 'auto', minWidth: '170px', maxWidth: '100%' }}
                   value={selectedJudgeYear}
                   onChange={val => {
                     const nextYear = Number(val);
-                    setSelectedJudgeYear(nextYear);
-                    fetchConfigForYear(nextYear);
-                    fetchJudgingWorkspace(nextYear, authToken);
+                    if (nextYear === Number(selectedJudgeYear)) return;
+                    closeEvalDrawerWithGuard(() => {
+                      setSelectedJudgeYear(nextYear);
+                      fetchConfigForYear(nextYear);
+                      fetchJudgingWorkspace(nextYear, authToken);
+                    });
                   }}
                   options={availableYears.map(y => ({
                     value: y.year,
@@ -7352,14 +8141,15 @@ export default function App() {
                     badge: (y.isCurrent || y.isActive) ? 'ปีปัจจุบัน' : '',
                   }))}
                 />
-                <button
-                  aria-label="ปิดหน้าต่างระบบประเมินและจัดการการแข่งขัน"
-                  className="modal-close-btn"
-                  onClick={() => setShowJudgingModal(false)}
-                >
-                  <X className="w-5 h-5" />
-                </button>
               </div>
+              <button
+                type="button"
+                aria-label="ปิดหน้าต่างระบบประเมินและจัดการการแข่งขัน"
+                className="modal-close-btn"
+                onClick={closeJudgingWithGuard}
+              >
+                <X className="w-5 h-5" />
+              </button>
             </div>
 
             {judgingNotice && (
@@ -7374,11 +8164,17 @@ export default function App() {
             )}
 
             {/* Top Navigation Tabs */}
-            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '18px', borderBottom: '1px solid var(--border-hairline)', paddingBottom: '12px' }}>
+            <div
+              role="tablist"
+              aria-label="หมวดการทำงานของกรรมการและผู้ดูแลระบบ"
+              style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '18px', borderBottom: '1px solid var(--border-hairline)', paddingBottom: '12px' }}
+            >
               <button
                 type="button"
+                role="tab"
+                aria-selected={judgingTab === 'queue'}
                 className={judgingTab === 'queue' ? 'btn-solid-primary' : 'btn-outline-editorial'}
-                style={{ padding: '8px 14px', fontSize: '0.84rem' }}
+                style={{ padding: '8px 14px', fontSize: '0.84rem', minHeight: '44px' }}
                 onClick={() => setJudgingTab('queue')}
               >
                 <FileText className="w-4 h-4" />
@@ -7386,9 +8182,11 @@ export default function App() {
               </button>
               <button
                 type="button"
+                role="tab"
+                aria-selected={judgingTab === 'leaderboard'}
                 className={judgingTab === 'leaderboard' ? 'btn-solid-primary' : 'btn-outline-editorial'}
-                style={{ padding: '8px 14px', fontSize: '0.84rem' }}
-                onClick={() => setJudgingTab('leaderboard')}
+                style={{ padding: '8px 14px', fontSize: '0.84rem', minHeight: '44px' }}
+                onClick={() => closeEvalDrawerWithGuard(() => setJudgingTab('leaderboard'))}
               >
                 <TrophyChaliceMark className="w-4 h-4" />
                 <span>ตารางจัดอันดับคะแนน (Leaderboard)</span>
@@ -7397,34 +8195,66 @@ export default function App() {
                 <>
                   <button
                     type="button"
+                    role="tab"
+                    aria-selected={judgingTab === 'judges'}
                     className={judgingTab === 'judges' ? 'btn-solid-primary' : 'btn-outline-editorial'}
-                    style={{ padding: '8px 14px', fontSize: '0.84rem' }}
-                    onClick={() => setJudgingTab('judges')}
+                    style={{ padding: '8px 14px', fontSize: '0.84rem', minHeight: '44px' }}
+                    onClick={() => closeEvalDrawerWithGuard(() => setJudgingTab('judges'))}
                   >
                     <UserCheck className="w-4 h-4" />
                     <span>จัดการกรรมการประจำกลุ่มนวัตกรรม ({judgesList.length})</span>
                   </button>
                   <button
                     type="button"
+                    role="tab"
+                    aria-selected={judgingTab === 'setup'}
                     className={judgingTab === 'setup' ? 'btn-solid-primary' : 'btn-outline-editorial'}
-                    style={{ padding: '8px 14px', fontSize: '0.84rem' }}
-                    onClick={() => setJudgingTab('setup')}
+                    style={{ padding: '8px 14px', fontSize: '0.84rem', minHeight: '44px' }}
+                    onClick={() => closeEvalDrawerWithGuard(() => setJudgingTab('setup'))}
                   >
                     <Layers className="w-4 h-4" />
-                    <span>ตั้งค่ากลุ่มนวัตกรรม เกณฑ์คะแนน ประกาศผล และปีถัดไป</span>
+                    <span>ตั้งค่าการประกวดและเกณฑ์คะแนน</span>
                   </button>
                 </>
               )}
             </div>
 
             {/* TAB 1: EVALUATION & SCREENING QUEUE */}
-            {judgingTab === 'queue' && (
+            {judgingTab === 'queue' && (() => {
+              const activeSummaryRound = ['ROUND_1', 'ROUND_2', 'ROUND_3'].includes(judgeRoundFilter) ? judgeRoundFilter : 'ROUND_1';
+              const queueStageMatches = judgingSubmissions.filter(sub => {
+                if (!matchesMultiValueFilter(sub.category, judgeCategoryFilters)) return false;
+                if (!matchesMultiValueFilter(sub.educationLevel, judgeLevelFilters)) return false;
+                if (judgeRoundFilter === 'SCREENING') {
+                  return sub.status === 'SUBMITTED' || sub.status === 'UNDER_REVIEW' || sub.status === 'REJECTED';
+                }
+                if (judgeRoundFilter === 'ROUND_1') {
+                  return sub.status !== 'DRAFT' && sub.status !== 'REJECTED';
+                }
+                if (judgeRoundFilter === 'ROUND_2') {
+                  return sub.round1Status === 'PASSED' || sub.status === 'PASSED_FIRST_ROUND' || sub.status === 'FINALIST' || sub.status === 'AWARDED';
+                }
+                if (judgeRoundFilter === 'ROUND_3') {
+                  return sub.round2Status === 'PASSED' || sub.status === 'FINALIST' || sub.status === 'AWARDED';
+                }
+                return true;
+              });
+              const scoredInQueueCount = queueStageMatches.filter(s => hasJudgeScoredRound(s, activeSummaryRound)).length;
+              const normalizedSearch = String(judgeSearchQuery || '').trim().toLowerCase();
+              const filteredQueueSubmissions = queueStageMatches.filter(sub => {
+                if (judgeUnscoredOnly && hasJudgeScoredRound(sub, activeSummaryRound)) return false;
+                if (!normalizedSearch) return true;
+                const haystack = `${sub.trackingCode || ''} ${sub.titleTh || ''} ${sub.titleEn || ''} ${sub.teamName || ''} ${sub.affiliation || ''}`.toLowerCase();
+                return haystack.includes(normalizedSearch);
+              });
+
+              return (
               <div>
                 {/* 4-Stage Filter Bar */}
-                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '14px' }}>
+                <div role="group" aria-label="กรองตามรอบการประเมิน" style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '14px' }}>
                   {[
-                    { id: 'all', label: 'ทั้งหมด (All Stages)' },
-                    { id: 'SCREENING', label: '0. ตรวจคัดกรอง (Screening)' },
+                    { id: 'all', label: 'ทั้งหมด (ทุกสถานะ)' },
+                    { id: 'SCREENING', label: '0. ตรวจคัดกรอง' },
                     { id: 'ROUND_1', label: '1. ตัดสินรอบที่ 1 (คัดเลือกเอกสาร)' },
                     { id: 'ROUND_2', label: '2. ตัดสินรอบที่ 2 (ต้องส่ง POSTER)' },
                     { id: 'ROUND_3', label: '3. ตัดสินรอบชิงชนะเลิศ (Final)' }
@@ -7432,6 +8262,7 @@ export default function App() {
                     <button
                       key={stage.id}
                       type="button"
+                      aria-pressed={judgeRoundFilter === stage.id}
                       onClick={() => setJudgeRoundFilter(stage.id)}
                       className={judgeRoundFilter === stage.id ? 'btn-solid-primary' : 'btn-outline-editorial'}
                       style={{ padding: '6px 12px', fontSize: '0.8rem', minHeight: '44px' }}
@@ -7442,7 +8273,7 @@ export default function App() {
                 </div>
 
                 {/* Category & Education Level Filters */}
-                <div className="form-grid-filter" style={{ marginBottom: '16px' }}>
+                <div className="form-grid-filter" style={{ marginBottom: '12px' }}>
                   <div className="form-group">
                     <label htmlFor="judge-cat-filter" className="form-label" style={{ fontSize: '0.8rem' }}>กรองตามกลุ่มนวัตกรรม</label>
                     <EditorialSelect
@@ -7486,7 +8317,61 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Active Weighted Rubric Evaluative Drawer */}
+                {/* Search, Unscored Toggle & Personal Progress Bar */}
+                <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between', marginBottom: '16px', padding: '12px 14px', borderRadius: '10px', background: 'var(--bg-card)', border: '1px solid var(--border-hairline)' }}>
+                  <div style={{ flex: '1 1 260px', minWidth: 0 }}>
+                    <label htmlFor="judge-search-input" className="form-label" style={{ fontSize: '0.8rem' }}>ค้นหาผลงานในคิว</label>
+                    <div style={{ position: 'relative' }}>
+                      <Search className="w-4 h-4" style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--ink-muted)', pointerEvents: 'none' }} />
+                      <input
+                        id="judge-search-input"
+                        type="search"
+                        className="form-input"
+                        style={{ paddingLeft: '36px', minHeight: '44px' }}
+                        placeholder="ค้นหารหัสติดตาม ชื่อผลงาน ชื่อทีม หรือสังกัด..."
+                        value={judgeSearchQuery}
+                        onChange={e => setJudgeSearchQuery(e.target.value)}
+                      />
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                    <button
+                      type="button"
+                      aria-pressed={judgeUnscoredOnly}
+                      onClick={() => setJudgeUnscoredOnly(prev => !prev)}
+                      className={judgeUnscoredOnly ? 'btn-solid-primary' : 'btn-outline-editorial'}
+                      style={{ minHeight: '44px', padding: '6px 12px', fontSize: '0.82rem' }}
+                    >
+                      <CheckSquare className="w-4 h-4" />
+                      <span>ยังไม่ประเมินเท่านั้น ({Math.max(0, queueStageMatches.length - scoredInQueueCount)})</span>
+                    </button>
+                    <span
+                      className="eas-num"
+                      style={{
+                        padding: '8px 12px',
+                        minHeight: '44px',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        borderRadius: '10px',
+                        fontSize: '0.82rem',
+                        fontWeight: 700,
+                        background: scoredInQueueCount === queueStageMatches.length && queueStageMatches.length > 0 ? 'var(--status-success-bg)' : 'var(--bg-surface)',
+                        border: `1px solid ${scoredInQueueCount === queueStageMatches.length && queueStageMatches.length > 0 ? 'var(--status-success-border)' : 'var(--border-hairline)'}`,
+                        color: scoredInQueueCount === queueStageMatches.length && queueStageMatches.length > 0 ? 'var(--status-success-ink)' : 'var(--ink-primary)'
+                      }}
+                    >
+                      ประเมินแล้ว {scoredInQueueCount} / {queueStageMatches.length} ผลงาน ({ROUND_LABELS_TH[activeSummaryRound] || activeSummaryRound})
+                    </span>
+                  </div>
+                </div>
+
+                {judgingLoading && (
+                  <div role="status" className="admin-panel-section" style={{ textAlign: 'center', color: 'var(--ink-secondary)', marginBottom: '14px' }}>
+                    กำลังโหลดรายการผลงานสำหรับประเมิน...
+                  </div>
+                )}
+
+                {/* Active Weighted Rubric Evaluative Split Workspace */}
                 {activeEvalSubmission && (() => {
                   const activeEvalTree = getSubmissionCriteriaTree(activeEvalSubmission);
                   const activeEvalCatCode = activeEvalSubmission.categoryCode || activeEvalSubmission.category;
@@ -7495,76 +8380,211 @@ export default function App() {
                   );
                   const activeEvalCatName =
                     activeEvalSubmission.categoryNameTh || activeEvalCatObj?.nameTh || activeEvalCatCode || '';
-                  const activeEvalTotal = activeEvalTree
-                    ? calculateCriteriaTreeScore(evalScores, activeEvalTree, evalRound)
-                    : calculateWeightedRubricScore(evalScores, rubricCriteria);
+                  const activeEvalStatusMeta = getSubmissionStatusMeta(activeEvalSubmission.status);
+                  const activeEvalScreening = getScreeningSummaryBadges(activeEvalSubmission);
+                  const evalAdvName = String(activeEvalSubmission.advisor?.name ?? activeEvalSubmission.advisorName ?? '').trim();
+                  const evalAdvAff = String(activeEvalSubmission.advisor?.affiliation ?? activeEvalSubmission.advisorAffiliation ?? '').trim();
 
                   return (
                     <form
-                      onSubmit={handleSaveEvaluation}
+                      id="judge-scoring-workspace"
+                      onSubmit={(e) => handleSaveEvaluation(e, { saveAndNext: false })}
                       className="admin-panel-section"
-                      style={{ background: '#FFFDFB', borderColor: 'var(--kmutnb-vermilion)', marginBottom: '18px' }}
+                      style={{ background: 'var(--bg-card)', borderColor: 'var(--kmutnb-vermilion)', marginBottom: '18px' }}
                     >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap', marginBottom: '12px' }}>
-                        <div>
-                          <span className="badge-category" style={{ marginRight: '8px' }}>{activeEvalSubmission.trackingCode}</span>
-                          <strong style={{ color: 'var(--ink-primary)', fontSize: '1rem' }}>{activeEvalSubmission.titleTh}</strong>
+                      <div className="judge-split-workspace">
+                        {/* Left Pane: Project Brief, Abstract & Direct Artifacts */}
+                        <div className="judge-split-brief">
+                          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
+                            <span className="badge-category">{activeEvalSubmission.trackingCode}</span>
+                            <span className="badge-category">{activeEvalCatName}</span>
+                            <span className={`badge-royal ${activeEvalSubmission.isRoyalTrophy ? 'is-honor' : 'is-kmutnb'}`}>
+                              {activeEvalSubmission.educationLevelNameTh || LEVEL_LABELS_TH[activeEvalSubmission.educationLevel] || activeEvalSubmission.educationLevel}
+                            </span>
+                            <span className="badge-category" style={{ background: 'var(--status-info-bg)', color: 'var(--status-info-ink)', borderColor: 'var(--status-info-border)' }}>
+                              {activeEvalStatusMeta.label}
+                            </span>
+                          </div>
+
+                          <div>
+                            <h3 style={{ margin: '0 0 4px 0', color: 'var(--ink-primary)', fontSize: '1.05rem', lineHeight: 1.4 }}>
+                              {activeEvalSubmission.titleTh}
+                            </h3>
+                            {activeEvalSubmission.titleEn && (
+                              <div style={{ fontSize: '0.84rem', color: 'var(--ink-secondary)' }}>
+                                {activeEvalSubmission.titleEn}
+                              </div>
+                            )}
+                          </div>
+
+                          <div style={{ fontSize: '0.84rem', color: 'var(--ink-secondary)', lineHeight: 1.55 }}>
+                            <div><strong>ทีม:</strong> {activeEvalSubmission.teamName || '-'}{activeEvalSubmission.affiliation ? ` • ${activeEvalSubmission.affiliation}` : ''}</div>
+                            {activeEvalSubmission.primaryCoordinator?.name && (
+                              <div><strong>ผู้ประสานงาน:</strong> {activeEvalSubmission.primaryCoordinator.name}</div>
+                            )}
+                            {evalAdvName && (
+                              <div><strong>อาจารย์ที่ปรึกษา:</strong> {evalAdvName}{evalAdvAff ? ` (${evalAdvAff})` : ''}</div>
+                            )}
+                          </div>
+
+                          {activeEvalScreening.length > 0 && (
+                            <div className="screening-chips-row">
+                              {activeEvalScreening.map((b, idx) => (
+                                <span key={idx} className={`screening-chip is-${b.tone || 'neutral'}`}>
+                                  {b.label}
+                                  {b.detail && (b.tone === 'warning' || b.label.includes('ต่อยอด')) ? `: ${b.detail}` : ''}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+
+                          {activeEvalSubmission.abstractTh && (
+                            <div style={{ padding: '10px 12px', borderRadius: '8px', background: 'var(--bg-card)', border: '1px solid var(--border-hairline)', fontSize: '0.84rem', color: 'var(--ink-primary)', lineHeight: 1.65 }}>
+                              <div style={{ fontWeight: 700, fontSize: '0.8rem', color: 'var(--ink-secondary)', marginBottom: '4px' }}>บทคัดย่อโดยย่อ</div>
+                              {activeEvalSubmission.abstractTh}
+                            </div>
+                          )}
+
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '4px' }}>
+                            <div style={{ fontWeight: 700, fontSize: '0.82rem', color: 'var(--ink-primary)' }}>เอกสารและสื่อประกอบการประเมิน</div>
+                            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                              {activeEvalSubmission.artifacts?.proposalPdfUrl && (
+                                <a href={getAssetUrl(activeEvalSubmission.artifacts.proposalPdfUrl)} target="_blank" rel="noreferrer" className="btn-outline-editorial" style={{ minHeight: '44px', padding: '6px 12px', fontSize: '0.8rem' }}>
+                                  <FileText className="w-4 h-4" />
+                                  <span>ข้อเสนอโครงการ (PDF)</span>
+                                  <EditorialArrowUpRight className="w-3.5 h-3.5" />
+                                </a>
+                              )}
+                              {activeEvalSubmission.artifacts?.videoUrl && (
+                                <a href={getAssetUrl(activeEvalSubmission.artifacts.videoUrl)} target="_blank" rel="noreferrer" className="btn-outline-editorial" style={{ minHeight: '44px', padding: '6px 12px', fontSize: '0.8rem' }}>
+                                  <Play className="w-4 h-4" />
+                                  <span>วิดีโอสาธิตผลงาน</span>
+                                  <EditorialArrowUpRight className="w-3.5 h-3.5" />
+                                </a>
+                              )}
+                              {activeEvalSubmission.artifacts?.posterUrl && (
+                                <a href={getAssetUrl(activeEvalSubmission.artifacts.posterUrl)} target="_blank" rel="noreferrer" className="btn-outline-editorial" style={{ minHeight: '44px', padding: '6px 12px', fontSize: '0.8rem', borderColor: 'var(--honor-gold)', color: 'var(--honor-gold)' }}>
+                                  <FileText className="w-4 h-4" />
+                                  <span>โปสเตอร์ (รอบที่ 2)</span>
+                                  <EditorialArrowUpRight className="w-3.5 h-3.5" />
+                                </a>
+                              )}
+                              {activeEvalSubmission.artifacts?.presentationUrl && (
+                                <a href={getAssetUrl(activeEvalSubmission.artifacts.presentationUrl)} target="_blank" rel="noreferrer" className="btn-outline-editorial" style={{ minHeight: '44px', padding: '6px 12px', fontSize: '0.8rem' }}>
+                                  <FileText className="w-4 h-4" />
+                                  <span>สไลด์นำเสนอ</span>
+                                  <EditorialArrowUpRight className="w-3.5 h-3.5" />
+                                </a>
+                              )}
+                              {activeEvalSubmission.artifacts?.coverImage && (
+                                <a href={getAssetUrl(activeEvalSubmission.artifacts.coverImage)} target="_blank" rel="noreferrer" className="btn-outline-editorial" style={{ minHeight: '44px', padding: '6px 12px', fontSize: '0.8rem' }}>
+                                  <span>ภาพประกอบผลงาน</span>
+                                  <EditorialArrowUpRight className="w-3.5 h-3.5" />
+                                </a>
+                              )}
+                              {!activeEvalSubmission.artifacts?.proposalPdfUrl &&
+                                !activeEvalSubmission.artifacts?.videoUrl &&
+                                !activeEvalSubmission.artifacts?.posterUrl &&
+                                !activeEvalSubmission.artifacts?.presentationUrl &&
+                                !activeEvalSubmission.artifacts?.coverImage && (
+                                <span style={{ fontSize: '0.8rem', color: 'var(--ink-muted)' }}>ยังไม่มีเอกสารแนบจากผู้สมัคร</span>
+                              )}
+                            </div>
+                          </div>
                         </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                          <EditorialSelect
-                            size="compact"
-                            ariaLabel="เลือกรอบการประเมิน"
-                            style={{ width: 'auto', minWidth: '230px' }}
-                            value={evalRound}
-                            onChange={val => openEvaluationDrawer(activeEvalSubmission, val)}
-                            options={[
-                              { value: 'ROUND_1', label: 'รอบที่ 1 (คัดเลือกเอกสาร)' },
-                              { value: 'ROUND_2', label: 'รอบที่ 2 (ออนไลน์ + POSTER)' },
-                              { value: 'ROUND_3', label: 'รอบที่ 3 (รอบชิงชนะเลิศ)' },
-                            ]}
-                          />
-                          <span className="eas-num" style={{ padding: '6px 12px', borderRadius: '999px', background: 'var(--status-success-bg)', border: '1px solid var(--status-success-border)', color: 'var(--status-success-ink)', fontWeight: 700, fontSize: '0.88rem' }}>
-                            คะแนนรวมถ่วงน้ำหนัก: {Number(activeEvalTotal).toFixed(2)} / 100
-                          </span>
+
+                        {/* Right Pane: Round Picker + Rubric Scoring + Comment + Actions */}
+                        <div className="judge-split-scoring">
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginBottom: '12px' }}>
+                            <label htmlFor="eval-round-select" style={{ fontSize: '0.86rem', fontWeight: 700, color: 'var(--ink-primary)' }}>
+                              รอบการประเมินสำหรับผลงาน {activeEvalSubmission.trackingCode}:
+                            </label>
+                            <EditorialSelect
+                              id="eval-round-select"
+                              size="compact"
+                              ariaLabel="เลือกรอบการประเมิน"
+                              style={{ width: 'auto', minWidth: '220px', maxWidth: '100%' }}
+                              value={evalRound}
+                              onChange={val => {
+                                if (val === evalRound) return;
+                                if (isEvalDirty) {
+                                  setConfirmModal({
+                                    title: 'ยังไม่ได้บันทึกคะแนนรอบปัจจุบัน',
+                                    message: `ต้องการละทิ้งคะแนนที่แก้ไขค้างไว้ใน${ROUND_LABELS_TH[evalRound] || evalRound} แล้วสลับไป${ROUND_LABELS_TH[val] || val} หรือไม่?`,
+                                    confirmLabel: 'สลับรอบและละทิ้งการแก้ไข',
+                                    cancelLabel: 'กลับไปบันทึก',
+                                    tone: 'danger',
+                                    onConfirm: () => {
+                                      setConfirmModal(null);
+                                      openEvaluationDrawer(activeEvalSubmission, val);
+                                    }
+                                  });
+                                } else {
+                                  openEvaluationDrawer(activeEvalSubmission, val);
+                                }
+                              }}
+                              options={[
+                                { value: 'ROUND_1', label: 'รอบที่ 1 (คัดเลือกเอกสาร)' },
+                                { value: 'ROUND_2', label: 'รอบที่ 2 (ออนไลน์ + POSTER)' },
+                                { value: 'ROUND_3', label: 'รอบที่ 3 (รอบชิงชนะเลิศ)' },
+                              ]}
+                            />
+                          </div>
+
+                          <div style={{ marginBottom: '14px' }}>
+                            <JudgeScoringPanel
+                              criteriaTree={activeEvalTree}
+                              round={evalRound}
+                              scores={evalScores}
+                              onChange={setEvalScores}
+                              rubricCriteria={rubricCriteria}
+                              categoryNameTh={activeEvalCatName}
+                              showLivePreview={true}
+                              disabled={evalSaving}
+                              missingLeafCodes={evalMissingLeafCodes}
+                              showValidation={evalShowValidation}
+                            />
+                          </div>
+
+                          <div className="form-group" style={{ marginBottom: '12px' }}>
+                            <label htmlFor="judge-eval-comment" className="form-label" style={{ fontSize: '0.82rem' }}>
+                              ข้อเสนอแนะจากกรรมการ (Feedback / Comment)
+                            </label>
+                            <textarea
+                              id="judge-eval-comment"
+                              className="form-input"
+                              rows={3}
+                              placeholder="ระบุจุดเด่นหรือข้อเสนอแนะเพื่อพัฒนาผลงาน..."
+                              value={evalComment}
+                              onChange={e => setEvalComment(e.target.value)}
+                            />
+                          </div>
+
+                          <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+                            <button
+                              type="button"
+                              className="btn-outline-editorial"
+                              style={{ minHeight: '44px' }}
+                              onClick={() => closeEvalDrawerWithGuard()}
+                            >
+                              ยกเลิก
+                            </button>
+                            <button type="submit" className="btn-solid-primary" style={{ minHeight: '44px' }} disabled={evalSaving}>
+                              <Save className="w-4 h-4" />
+                              <span>{evalSaving ? 'กำลังบันทึกคะแนน...' : 'ยืนยันการบันทึกคะแนน'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              className="btn-outline-editorial"
+                              style={{ minHeight: '44px', borderColor: 'var(--kmutnb-vermilion)', color: 'var(--kmutnb-vermilion)' }}
+                              disabled={evalSaving}
+                              onClick={() => handleSaveEvaluation(null, { saveAndNext: true })}
+                            >
+                              <span>บันทึกและไปผลงานถัดไป</span>
+                              <ArrowRight className="w-4 h-4" />
+                            </button>
+                          </div>
                         </div>
-                      </div>
-
-                      <div style={{ marginBottom: '14px' }}>
-                        <JudgeScoringPanel
-                          criteriaTree={activeEvalTree}
-                          round={evalRound}
-                          scores={evalScores}
-                          onChange={setEvalScores}
-                          rubricCriteria={rubricCriteria}
-                          categoryNameTh={activeEvalCatName}
-                          showLivePreview={true}
-                          disabled={evalSaving}
-                        />
-                      </div>
-
-                      <div className="form-group" style={{ marginBottom: '12px' }}>
-                        <label className="form-label" style={{ fontSize: '0.82rem' }}>ข้อเสนอแนะจากกรรมการ (Feedback / Comment)</label>
-                        <textarea
-                          className="form-input"
-                          rows={2}
-                          placeholder="ระบุจุดเด่นหรือข้อเสนอแนะเพื่อพัฒนาผลงาน..."
-                          value={evalComment}
-                          onChange={e => setEvalComment(e.target.value)}
-                        />
-                      </div>
-
-                      <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end' }}>
-                        <button
-                          type="button"
-                          className="btn-outline-editorial"
-                          onClick={() => setActiveEvalSubmission(null)}
-                        >
-                          ยกเลิก
-                        </button>
-                        <button type="submit" className="btn-solid-primary" disabled={evalSaving}>
-                          <Save className="w-4 h-4" />
-                          <span>{evalSaving ? 'กำลังบันทึกคะแนน...' : 'ยืนยันการบันทึกคะแนน'}</span>
-                        </button>
                       </div>
                     </form>
                   );
@@ -7572,21 +8592,42 @@ export default function App() {
 
                 {/* Submission Cards List */}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                  {judgingSubmissions
-                    .filter(sub => {
-                      if (!matchesMultiValueFilter(sub.category, judgeCategoryFilters)) return false;
-                      if (!matchesMultiValueFilter(sub.educationLevel, judgeLevelFilters)) return false;
-                      if (judgeRoundFilter === 'SCREENING') return sub.status === 'SUBMITTED' || sub.status === 'UNDER_REVIEW' || sub.status === 'REJECTED';
-                      if (judgeRoundFilter === 'ROUND_2') return sub.round1Status === 'PASSED' || sub.status === 'PASSED_FIRST_ROUND' || sub.status === 'FINALIST' || sub.status === 'AWARDED';
-                      if (judgeRoundFilter === 'ROUND_3') return sub.round2Status === 'PASSED' || sub.status === 'FINALIST' || sub.status === 'AWARDED';
-                      return true;
-                    })
-                    .map(sub => {
-                      const activeSummaryRound = ['ROUND_1', 'ROUND_2', 'ROUND_3'].includes(judgeRoundFilter) ? judgeRoundFilter : 'ROUND_1';
+                  {!judgingLoading && filteredQueueSubmissions.length === 0 && (
+                    <div className="admin-panel-section" style={{ textAlign: 'center', color: 'var(--ink-secondary)' }}>
+                      <p style={{ margin: '0 0 10px 0' }}>ไม่พบผลงานที่ตรงกับเงื่อนไขการกรองในขณะนี้</p>
+                      {(judgeSearchQuery || judgeUnscoredOnly || judgeCategoryFilters.length > 0 || judgeLevelFilters.length > 0 || judgeRoundFilter !== 'all') && (
+                        <button
+                          type="button"
+                          className="btn-outline-editorial"
+                          style={{ minHeight: '44px', fontSize: '0.84rem' }}
+                          onClick={() => {
+                            setJudgeSearchQuery('');
+                            setJudgeUnscoredOnly(false);
+                            setJudgeCategoryFilters([]);
+                            setJudgeLevelFilters([]);
+                            setJudgeRoundFilter('all');
+                          }}
+                        >
+                          ล้างตัวกรองทั้งหมด
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  {filteredQueueSubmissions.map(sub => {
                       const rawStats = sub.roundSummaries?.[activeSummaryRound] || sub.evaluationSummary?.[activeSummaryRound] || { count: 0, avgScore: null };
                       const roundAvg = rawStats.avgScore ?? rawStats.averageWeightedTotal ?? null;
                       const screeningBadges = getScreeningSummaryBadges(sub);
                       const isAbstractExpanded = Boolean(expandedAbstractIds[sub.id]);
+                      const hasMyScore = hasJudgeScoredRound(sub, activeSummaryRound);
+                      const statusMeta = getSubmissionStatusMeta(sub.status);
+                      const statusStyleByTone = {
+                        success: { background: 'var(--status-success-bg)', color: 'var(--status-success-ink)', border: '1px solid var(--status-success-border)' },
+                        warn: { background: 'var(--status-warn-bg)', color: 'var(--status-warn-ink)', border: '1px solid var(--status-warn-border)' },
+                        danger: { background: 'var(--status-error-bg)', color: 'var(--status-error-ink)', border: '1px solid var(--status-error-border)' },
+                        info: { background: 'var(--status-info-bg)', color: 'var(--status-info-ink)', border: '1px solid var(--status-info-border)' },
+                        honor: { background: 'var(--status-warn-bg)', color: 'var(--honor-gold)', border: '1px solid var(--status-warn-border)' },
+                        neutral: { background: 'var(--bg-card)', color: 'var(--ink-secondary)', border: '1px solid var(--border-hairline)' }
+                      }[statusMeta.tone || 'neutral'];
                       const advName = String(sub.advisor?.name ?? sub.advisorName ?? '').trim();
                       const advAffiliation = String(sub.advisor?.affiliation ?? sub.advisorAffiliation ?? '').trim();
                       const advPhone = String(sub.advisor?.phone ?? sub.advisorPhone ?? '').trim();
@@ -7614,12 +8655,17 @@ export default function App() {
                                 <span className={`badge-royal ${sub.isRoyalTrophy ? 'is-honor' : 'is-kmutnb'}`}>
                                   {sub.educationLevelNameTh || LEVEL_LABELS_TH[sub.educationLevel] || sub.educationLevel} • {sub.trophyShortTh || (sub.isRoyalTrophy ? judgeTopTrophyShort : 'ถ้วยรางวัล มจพ.')}
                                 </span>
-                                <span style={{ fontSize: '0.76rem', padding: '2px 8px', borderRadius: '999px', background: sub.hasPoster ? 'var(--status-success-bg)' : '#FEF3C7', color: sub.hasPoster ? 'var(--status-success-ink)' : 'var(--honor-gold)', fontWeight: 700 }}>
+                                <span style={{ fontSize: '0.76rem', padding: '2px 8px', borderRadius: '999px', background: sub.hasPoster ? 'var(--status-success-bg)' : 'var(--status-warn-bg)', color: sub.hasPoster ? 'var(--status-success-ink)' : 'var(--status-warn-ink)', border: `1px solid ${sub.hasPoster ? 'var(--status-success-border)' : 'var(--status-warn-border)'}`, fontWeight: 700 }}>
                                   {sub.hasPoster ? 'ส่ง POSTER แล้ว' : 'ยังไม่ส่ง POSTER'}
                                 </span>
-                                <span style={{ fontSize: '0.76rem', color: 'var(--kmutnb-vermilion)', fontFamily: 'var(--font-mono)', fontWeight: 700 }}>
-                                  สถานะ: {sub.status}
+                                <span style={{ fontSize: '0.76rem', padding: '2px 10px', borderRadius: '999px', fontWeight: 700, ...statusStyleByTone }}>
+                                  {statusMeta.label}
                                 </span>
+                                {hasMyScore && (
+                                  <span style={{ fontSize: '0.76rem', padding: '2px 8px', borderRadius: '999px', background: 'var(--status-success-bg)', border: '1px solid var(--status-success-border)', color: 'var(--status-success-ink)', fontWeight: 700 }}>
+                                    ประเมินแล้ว ✓
+                                  </span>
+                                )}
                               </div>
                               <div style={{ fontWeight: 700, color: 'var(--ink-primary)', fontSize: '0.98rem' }}>{sub.titleTh}</div>
                               <div style={{ fontSize: '0.82rem', color: 'var(--ink-secondary)', marginTop: '3px' }}>
@@ -7692,18 +8738,18 @@ export default function App() {
 
                               <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', marginTop: '8px', fontSize: '0.8rem' }}>
                                 {sub.artifacts?.proposalPdfUrl && (
-                                  <a href={getAssetUrl(sub.artifacts.proposalPdfUrl)} target="_blank" rel="noreferrer" style={{ color: 'var(--kmutnb-vermilion)', fontWeight: 600 }}>
-                                    เปิด Proposal PDF
+                                  <a href={getAssetUrl(sub.artifacts.proposalPdfUrl)} target="_blank" rel="noreferrer" className="queue-artifact-link" style={{ color: 'var(--kmutnb-vermilion)', fontWeight: 600 }}>
+                                    เปิดข้อเสนอโครงการ (PDF)
                                   </a>
                                 )}
                                 {sub.artifacts?.videoUrl && (
-                                  <a href={getAssetUrl(sub.artifacts.videoUrl)} target="_blank" rel="noreferrer" style={{ color: 'var(--kmutnb-vermilion)', fontWeight: 600 }}>
-                                    เปิด Video Pitch
+                                  <a href={getAssetUrl(sub.artifacts.videoUrl)} target="_blank" rel="noreferrer" className="queue-artifact-link" style={{ color: 'var(--kmutnb-vermilion)', fontWeight: 600 }}>
+                                    เปิดวิดีโอสาธิต
                                   </a>
                                 )}
                                 {sub.artifacts?.posterUrl && (
-                                  <a href={getAssetUrl(sub.artifacts.posterUrl)} target="_blank" rel="noreferrer" style={{ color: 'var(--honor-gold)', fontWeight: 600 }}>
-                                    เปิดไฟล์ POSTER (รอบที่ 2)
+                                  <a href={getAssetUrl(sub.artifacts.posterUrl)} target="_blank" rel="noreferrer" className="queue-artifact-link" style={{ color: 'var(--honor-gold)', fontWeight: 600 }}>
+                                    เปิดไฟล์โปสเตอร์ (รอบที่ 2)
                                   </a>
                                 )}
                               </div>
@@ -7712,7 +8758,7 @@ export default function App() {
                             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '8px' }}>
                               <div style={{ textAlign: 'right', fontSize: '0.82rem', color: 'var(--ink-secondary)' }}>
                                 <div>
-                                  Mean ({activeSummaryRound}):{' '}
+                                  คะแนนเฉลี่ย ({ROUND_LABELS_TH[activeSummaryRound] || activeSummaryRound}):{' '}
                                   <strong className="eas-num" style={{ color: 'var(--honor-gold)', fontSize: '0.98rem' }}>
                                     {roundAvg !== null ? `${Number(roundAvg).toFixed(2)} / 100` : 'ยังไม่มีผลประเมิน'}
                                   </strong>{' '}
@@ -7751,7 +8797,7 @@ export default function App() {
                                   onClick={() => openEvaluationDrawer(sub, activeSummaryRound)}
                                 >
                                   <CheckSquare className="w-3.5 h-3.5" />
-                                  <span>{getSubmissionCriteriaTree(sub) ? 'ให้คะแนน (0–5)' : 'ให้คะแนนรูบริก (1-5)'}</span>
+                                  <span>{hasMyScore ? 'แก้ไขคะแนน (0–5)' : getSubmissionCriteriaTree(sub) ? 'ให้คะแนน (0–5)' : 'ให้คะแนนรูบริก (1-5)'}</span>
                                 </button>
 
                                 {user?.role === 'ADMIN' && (
@@ -7777,7 +8823,19 @@ export default function App() {
                                       type="button"
                                       className="btn-outline-editorial"
                                       style={{ padding: '6px 10px', fontSize: '0.76rem', minHeight: '44px' }}
-                                      onClick={() => handleAdminStatusAdvance(sub.id, { status: 'UNDER_REVIEW' }, `ผ่านตรวจคัดกรอง: ${sub.trackingCode}`)}
+                                      onClick={() =>
+                                        setConfirmModal({
+                                          title: 'ยืนยันการผ่านตรวจคัดกรอง',
+                                          message: `ต้องการปรับสถานะผลงาน ${sub.trackingCode} ("${sub.titleTh}") เป็น "อยู่ระหว่างพิจารณา" หรือไม่?`,
+                                          confirmLabel: 'ยืนยันผ่านคัดกรอง',
+                                          cancelLabel: 'ยกเลิก',
+                                          tone: 'primary',
+                                          onConfirm: () => {
+                                            setConfirmModal(null);
+                                            handleAdminStatusAdvance(sub.id, { status: 'UNDER_REVIEW' }, `ผ่านตรวจคัดกรอง: ${sub.trackingCode}`);
+                                          }
+                                        })
+                                      }
                                     >
                                       ผ่านคัดกรอง
                                     </button>
@@ -7785,7 +8843,19 @@ export default function App() {
                                       type="button"
                                       className="btn-outline-editorial"
                                       style={{ padding: '6px 10px', fontSize: '0.76rem', minHeight: '44px' }}
-                                      onClick={() => handleAdminStatusAdvance(sub.id, { status: 'PASSED_FIRST_ROUND', round1Status: 'PASSED' }, `ผ่านรอบที่ 1: ${sub.trackingCode}`)}
+                                      onClick={() =>
+                                        setConfirmModal({
+                                          title: 'ยืนยันการเลื่อนสถานะผ่านรอบที่ 1',
+                                          message: `ต้องการอนุมัติให้ผลงาน ${sub.trackingCode} ("${sub.titleTh}") ผ่านรอบที่ 1 เพื่อส่งโปสเตอร์ในรอบที่ 2 หรือไม่?`,
+                                          confirmLabel: 'ยืนยันผ่านรอบ 1',
+                                          cancelLabel: 'ยกเลิก',
+                                          tone: 'primary',
+                                          onConfirm: () => {
+                                            setConfirmModal(null);
+                                            handleAdminStatusAdvance(sub.id, { status: 'PASSED_FIRST_ROUND', round1Status: 'PASSED' }, `ผ่านรอบที่ 1: ${sub.trackingCode}`);
+                                          }
+                                        })
+                                      }
                                     >
                                       ผ่านรอบ 1
                                     </button>
@@ -7793,7 +8863,19 @@ export default function App() {
                                       type="button"
                                       className="btn-outline-editorial"
                                       style={{ padding: '6px 10px', fontSize: '0.76rem', minHeight: '44px' }}
-                                      onClick={() => handleAdminStatusAdvance(sub.id, { status: 'FINALIST', round1Status: 'PASSED', round2Status: 'PASSED' }, `ผ่านรอบที่ 2 (Finalist): ${sub.trackingCode}`)}
+                                      onClick={() =>
+                                        setConfirmModal({
+                                          title: 'ยืนยันการเลื่อนสถานะเข้ารอบชิงชนะเลิศ',
+                                          message: `ต้องการอนุมัติให้ผลงาน ${sub.trackingCode} ("${sub.titleTh}") ผ่านรอบที่ 2 เข้าสู่รอบชิงชนะเลิศ (Finalist) หรือไม่?`,
+                                          confirmLabel: 'ยืนยันเข้ารอบชิงชนะเลิศ',
+                                          cancelLabel: 'ยกเลิก',
+                                          tone: 'primary',
+                                          onConfirm: () => {
+                                            setConfirmModal(null);
+                                            handleAdminStatusAdvance(sub.id, { status: 'FINALIST', round1Status: 'PASSED', round2Status: 'PASSED' }, `ผ่านรอบที่ 2 (เข้ารอบชิงชนะเลิศ): ${sub.trackingCode}`);
+                                          }
+                                        })
+                                      }
                                     >
                                       ผ่านรอบ 2 (ชิงชนะเลิศ)
                                     </button>
@@ -7802,23 +8884,20 @@ export default function App() {
                                       className="btn-outline-editorial"
                                       style={{ padding: '6px 10px', fontSize: '0.76rem', minHeight: '44px', borderColor: 'var(--honor-gold)', color: 'var(--honor-gold)' }}
                                       onClick={() =>
-                                        handleAdminStatusAdvance(
-                                          sub.id,
-                                          {
-                                            status: 'AWARDED',
-                                            round1Status: 'PASSED',
-                                            round2Status: 'PASSED',
-                                            round3Status: 'PASSED',
-                                            awardTier: 'GRAND_WINNER',
-                                            round3Result: sub.isRoyalTrophy
-                                              ? undefined
-                                              : `รางวัลชนะเลิศ (${sub.trophyShortTh || 'ถ้วยรางวัล มจพ.'})`
-                                          },
-                                          `มอบรางวัลชนะเลิศ: ${sub.trackingCode}`
-                                        )
+                                        setConfirmModal({
+                                          type: 'award_winner',
+                                          title: `มอบรางวัลให้ผลงาน ${sub.trackingCode}`,
+                                          message: `เลือกระดับรางวัลสำหรับ "${sub.titleTh}" (${sub.trophyShortTh || (sub.isRoyalTrophy ? judgeTopTrophyShort : 'ถ้วยรางวัล มจพ.')})`,
+                                          submission: sub,
+                                          awardTier: sub.awardTier || 'GRAND_WINNER',
+                                          prizeDetails: sub.prizeDetails || '',
+                                          confirmLabel: 'ยืนยันการมอบรางวัล',
+                                          cancelLabel: 'ยกเลิก',
+                                          tone: 'primary',
+                                        })
                                       }
                                     >
-                                      มอบรางวัลชนะเลิศ ({sub.trophyShortTh || (sub.isRoyalTrophy ? judgeTopTrophyShort : 'ถ้วยรางวัล มจพ.')})
+                                      มอบรางวัล ({sub.trophyShortTh || (sub.isRoyalTrophy ? judgeTopTrophyShort : 'ถ้วยรางวัล มจพ.')})
                                     </button>
                                   </>
                                 )}
@@ -7912,7 +8991,8 @@ export default function App() {
                     })}
                 </div>
               </div>
-            )}
+              );
+            })()}
 
             {/* TAB 1B: JUDGING LEADERBOARD & TIE-AWARE RANKING */}
             {judgingTab === 'leaderboard' && (
@@ -8071,6 +9151,32 @@ export default function App() {
             {/* TAB 3: ADMIN RUBRIC WEIGHTS, DYNAMIC CATEGORIES, RESULT PUBLISHING & MULTI-YEAR SETUP */}
             {judgingTab === 'setup' && user?.role === 'ADMIN' && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+                <div
+                  role="tablist"
+                  aria-label="หมวดย่อยการตั้งค่าการประกวด"
+                  style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', borderBottom: '1px solid var(--border-hairline)', paddingBottom: '12px' }}
+                >
+                  {[
+                    { id: 'year_publish', label: 'ปีและประกาศผล' },
+                    { id: 'categories_criteria', label: 'หมวดและเกณฑ์คะแนน' },
+                    { id: 'awards_rules', label: 'รางวัลและกติกา' }
+                  ].map(st => (
+                    <button
+                      key={st.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={setupSubTab === st.id}
+                      className={setupSubTab === st.id ? 'btn-solid-primary' : 'btn-outline-editorial'}
+                      style={{ minHeight: '44px', padding: '8px 14px', fontSize: '0.84rem' }}
+                      onClick={() => setSetupSubTab(st.id)}
+                    >
+                      <span>{st.label}</span>
+                    </button>
+                  ))}
+                </div>
+
+                {setupSubTab === 'year_publish' && (
+                  <>
                 {/* 0. Year-Scoped Royal Trophy Visibility Toggle */}
                 <form
                   onSubmit={handleSaveRoyalTrophyVisibility}
@@ -8122,7 +9228,7 @@ export default function App() {
                       type="submit"
                       className="btn-solid-primary"
                       disabled={royalTrophySaving}
-                      style={{ padding: '8px 14px', fontSize: '0.84rem' }}
+                      style={{ padding: '8px 14px', fontSize: '0.84rem', minHeight: '44px' }}
                     >
                       <Save className="w-4 h-4" />
                       <span>{royalTrophySaving ? 'กำลังบันทึก...' : 'บันทึกสถานะการเผยแพร่'}</span>
@@ -8130,6 +9236,106 @@ export default function App() {
                   </div>
                 </form>
 
+                {/* 3. Publish Official Round Announcements & Deadline */}
+                <div className="form-grid-2">
+                  <form onSubmit={handlePublishRoundResults} className="admin-panel-section">
+                    <h3 style={{ margin: '0 0 10px 0', color: 'var(--ink-primary)', fontSize: '0.96rem' }}>
+                      3. ประกาศผลการตัดสินขึ้นหน้าเว็บไซต์ (One-Click Publish)
+                    </h3>
+                    <div className="form-group">
+                      <label htmlFor="publish-round-select" className="form-label">เลือกรอบการประกาศผล</label>
+                      <EditorialSelect
+                        id="publish-round-select"
+                        size="compact"
+                        ariaLabel="เลือกรอบการประกาศผล"
+                        value={publishRoundForm.round}
+                        onChange={val => setPublishRoundForm(prev => ({ ...prev, round: val }))}
+                        options={[
+                          { value: 'ROUND_1', label: 'ประกาศผลรอบที่ 1 (ผู้ผ่านคัดเลือกเอกสาร)' },
+                          { value: 'ROUND_2', label: 'ประกาศผลรอบที่ 2 (ผู้ผ่านเข้าสู่รอบชิงชนะเลิศ)' },
+                          { value: 'ROUND_3', label: 'ประกาศผลรางวัลชนะเลิศรอบชิงชนะเลิศ' },
+                        ]}
+                      />
+                    </div>
+                    <button type="submit" className="btn-solid-primary" style={{ padding: '8px 14px', fontSize: '0.84rem', minHeight: '44px' }}>
+                      <Send className="w-4 h-4" />
+                      <span>เผยแพร่ประกาศผลประจำปี {selectedJudgeYear}</span>
+                    </button>
+                  </form>
+
+                  <form onSubmit={handleUpdateDeadline} className="admin-panel-section">
+                    <h3 style={{ margin: '0 0 10px 0', color: 'var(--ink-primary)', fontSize: '0.96rem' }}>
+                      4. กำหนดเวลาปิดรับสมัครและแก้ไขใบสมัคร
+                    </h3>
+                    <div className="form-group">
+                      <label htmlFor="deadline-iso-input" className="form-label">วันและเวลาปิดรับสมัคร (เวลาประเทศไทย UTC+7)</label>
+                      <input
+                        id="deadline-iso-input"
+                        type="datetime-local"
+                        required
+                        className="form-input"
+                        value={isoToDatetimeLocal(deadlineEditValue)}
+                        onChange={e => setDeadlineEditValue(e.target.value ? datetimeLocalToIso(e.target.value) : '')}
+                      />
+                    </div>
+                    <button type="submit" className="btn-outline-editorial" style={{ padding: '8px 14px', fontSize: '0.84rem', minHeight: '44px' }}>
+                      <Calendar className="w-4 h-4" />
+                      <span>อัปเดตวันปิดรับสมัครปี {selectedJudgeYear}</span>
+                    </button>
+                  </form>
+                </div>
+
+                {/* 5. Multi-Year Competition Rollover */}
+                <form
+                  onSubmit={handleCreateNextYear}
+                  className="admin-panel-section"
+                  style={{ background: 'var(--status-warn-bg)', borderColor: 'var(--status-warn-border)' }}
+                >
+                  <h3 style={{ margin: '0 0 10px 0', color: 'var(--honor-gold)', fontSize: '0.98rem' }}>
+                    5. เปิดปีการแข่งขันถัดไปอัตโนมัติ (คัดลอกกลุ่มนวัตกรรม ประเภทการแข่งขันและถ้วยรางวัล รวมถึงเกณฑ์รูบริกโดยไม่ต้องพัฒนาระบบใหม่)
+                  </h3>
+                  <div className="form-grid-code-name form-row-gap">
+                    <div className="form-group">
+                      <label htmlFor="next-year-input" className="form-label">ปี พ.ศ. ใหม่ *</label>
+                      <input
+                        id="next-year-input"
+                        type="number"
+                        required
+                        min={2568}
+                        className="form-input"
+                        style={{ fontVariantNumeric: 'tabular-nums' }}
+                        placeholder="เช่น 2571"
+                        value={newYearForm.year}
+                        onChange={e => setNewYearForm(prev => ({ ...prev, year: e.target.value }))}
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label htmlFor="next-year-deadline-input" className="form-label">วันปิดรับสมัครปีใหม่ (เวลาประเทศไทย UTC+7) *</label>
+                      <input
+                        id="next-year-deadline-input"
+                        type="datetime-local"
+                        required
+                        className="form-input"
+                        value={isoToDatetimeLocal(newYearForm.submissionDeadline)}
+                        onChange={e =>
+                          setNewYearForm(prev => ({
+                            ...prev,
+                            submissionDeadline: e.target.value ? datetimeLocalToIso(e.target.value) : ''
+                          }))
+                        }
+                      />
+                    </div>
+                  </div>
+                  <button type="submit" className="btn-solid-primary" style={{ padding: '8px 14px', fontSize: '0.84rem', minHeight: '44px' }}>
+                    <span>สร้างและเปิดใช้งานปีการแข่งขัน พ.ศ. {newYearForm.year}</span>
+                    <EditorialArrowUpRight className="w-4 h-4" />
+                  </button>
+                </form>
+                  </>
+                )}
+
+                {setupSubTab === 'categories_criteria' && (
+                  <>
                 {/* 1A. Per-Category EAS Criteria Tree Editor (2570+) */}
                 <AdminCriteriaTreeEditor
                   categories={judgeDynamicCategories.map(cat => {
@@ -8146,7 +9352,9 @@ export default function App() {
                 />
 
                 {/* 1. Rubric Weights Editor (Legacy < 2570 Fallback) */}
-                <form onSubmit={handleSaveRubricWeights} className="admin-panel-section">
+                {(() => {
+                  const legacyForm = (
+                <form onSubmit={handleSaveRubricWeights} className="admin-panel-section" style={Number(selectedJudgeYear) >= 2570 ? { marginTop: '10px' } : undefined}>
                   {(() => {
                     const totalRubricWeight = rubricCriteria.reduce((sum, c) => sum + (Number(c.weight) || 0), 0);
                     const weightValid = Math.round(totalRubricWeight * 100) / 100 === 100;
@@ -8205,144 +9413,24 @@ export default function App() {
                       </div>
                     ))}
                   </div>
-                  <button type="submit" className="btn-solid-primary" style={{ padding: '8px 14px', fontSize: '0.84rem' }}>
+                  <button type="submit" className="btn-solid-primary" style={{ padding: '8px 14px', fontSize: '0.84rem', minHeight: '44px' }}>
                     <Save className="w-4 h-4" />
                     <span>บันทึกเกณฑ์รูบริกและค่าน้ำหนักประจำปี {selectedJudgeYear}</span>
                   </button>
                 </form>
-
-                {/* 2A. Shared Admission Criteria Editor */}
-                <form onSubmit={handleSaveSharedCriteria} className="admin-panel-section">
-                  <h3 style={{ margin: '0 0 10px 0', color: 'var(--ink-primary)', fontSize: '0.98rem' }}>
-                    2A. ตั้งค่าคุณสมบัติและเกณฑ์การรับสมัครกลาง ประจำปี {selectedJudgeYear}
-                  </h3>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '12px' }}>
-                    <div>
-                      <label className="form-label" style={{ fontSize: '0.8rem' }}>หัวข้อหลักเกณฑ์กลาง *</label>
-                      <input
-                        type="text"
-                        required
-                        className="form-input"
-                        placeholder="หัวข้อหลักเกณฑ์กลาง"
-                        value={sharedCriteriaForm.headlineTh}
-                        onChange={e => setSharedCriteriaForm(prev => ({ ...prev, headlineTh: e.target.value }))}
-                      />
-                    </div>
-                    <div>
-                      <label className="form-label" style={{ fontSize: '0.8rem' }}>คำอธิบายภาพรวมเกณฑ์กลาง *</label>
-                      <textarea
-                        required
-                        rows={2}
-                        className="form-input"
-                        placeholder="คำอธิบายภาพรวมเกณฑ์กลาง"
-                        value={sharedCriteriaForm.summaryTh}
-                        onChange={e => setSharedCriteriaForm(prev => ({ ...prev, summaryTh: e.target.value }))}
-                      />
-                    </div>
-                    <div>
-                      <label className="form-label" style={{ fontSize: '0.8rem' }}>สรุปสิทธิ์การสมัครทั้ง 3 ประเภท *</label>
-                      <textarea
-                        required
-                        rows={2}
-                        className="form-input"
-                        placeholder="สรุปสิทธิ์การสมัคร"
-                        value={sharedCriteriaForm.eligibilitySummaryTh}
-                        onChange={e => setSharedCriteriaForm(prev => ({ ...prev, eligibilitySummaryTh: e.target.value }))}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="admin-list-editor">
-                    <div className="admin-list-editor-header">
-                      <span>รายการข้อกำหนดและกติกากลาง ({sharedCriteriaForm.admissionRules.length} ข้อ)</span>
-                      <button
-                        type="button"
-                        className="btn-outline-editorial"
-                        style={{ padding: '4px 10px', fontSize: '0.78rem', minHeight: '44px' }}
-                        onClick={() =>
-                          setSharedCriteriaForm(prev => ({
-                            ...prev,
-                            admissionRules: [
-                              ...prev.admissionRules,
-                              { key: `rule_${prev.admissionRules.length + 1}`, badgeTh: '', titleTh: '', detailTh: '' }
-                            ]
-                          }))
-                        }
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>เพิ่มข้อเกณฑ์กลาง</span>
-                      </button>
-                    </div>
-                    {sharedCriteriaForm.admissionRules.map((rule, idx) => (
-                      <div key={rule.key || idx} className="admin-rule-card">
-                        <div className="admin-rule-card-top">
-                          <input
-                            type="text"
-                            aria-label={`ป้ายกำกับข้อเกณฑ์ที่ ${idx + 1}`}
-                            className="form-input"
-                            placeholder="ป้ายกำกับ (เช่น บังคับ)"
-                            value={rule.badgeTh || ''}
-                            onChange={e => {
-                              const val = e.target.value;
-                              setSharedCriteriaForm(prev => ({
-                                ...prev,
-                                admissionRules: prev.admissionRules.map((r, i) => (i === idx ? { ...r, badgeTh: val } : r))
-                              }));
-                            }}
-                          />
-                          <input
-                            type="text"
-                            required
-                            aria-label={`หัวข้อเกณฑ์ที่ ${idx + 1}`}
-                            className="form-input"
-                            placeholder="หัวข้อเกณฑ์ *"
-                            value={rule.titleTh}
-                            onChange={e => {
-                              const val = e.target.value;
-                              setSharedCriteriaForm(prev => ({
-                                ...prev,
-                                admissionRules: prev.admissionRules.map((r, i) => (i === idx ? { ...r, titleTh: val } : r))
-                              }));
-                            }}
-                          />
-                          <button
-                            type="button"
-                            aria-label="ลบข้อเกณฑ์กลาง"
-                            className="admin-list-remove-btn"
-                            onClick={() =>
-                              setSharedCriteriaForm(prev => ({
-                                ...prev,
-                                admissionRules: prev.admissionRules.filter((_, i) => i !== idx)
-                              }))
-                            }
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </div>
-                        <textarea
-                          rows={2}
-                          required
-                          aria-label={`รายละเอียดเกณฑ์ที่ ${idx + 1}`}
-                          className="form-input"
-                          placeholder="รายละเอียดเกณฑ์ *"
-                          value={rule.detailTh}
-                          onChange={e => {
-                            const val = e.target.value;
-                            setSharedCriteriaForm(prev => ({
-                              ...prev,
-                              admissionRules: prev.admissionRules.map((r, i) => (i === idx ? { ...r, detailTh: val } : r))
-                            }));
-                          }}
-                        />
-                      </div>
-                    ))}
-                  </div>
-
-                  <button type="submit" className="btn-solid-primary" style={{ padding: '8px 14px', fontSize: '0.84rem', marginTop: '12px' }}>
-                    <Save className="w-4 h-4" />
-                    <span>บันทึกคุณสมบัติและเกณฑ์กลางประจำปี {selectedJudgeYear}</span>
-                  </button>
-                </form>
+                  );
+                  if (Number(selectedJudgeYear) >= 2570) {
+                    return (
+                      <details className="admin-panel-section" style={{ background: 'var(--bg-card)' }}>
+                        <summary style={{ cursor: 'pointer', fontWeight: 700, fontSize: '0.9rem', color: 'var(--ink-secondary)', minHeight: '44px', display: 'flex', alignItems: 'center' }}>
+                          เกณฑ์คะแนนรูบริกรุ่นก่อนหน้า (Legacy Rubric &lt; 2570 — คลิกเพื่อเปิดดู/ปรับแก้เฉพาะกรณีพิเศษ)
+                        </summary>
+                        {legacyForm}
+                      </details>
+                    );
+                  }
+                  return legacyForm;
+                })()}
 
                 {/* 2B. Dynamic Innovation Categories & Per-Category Guides Manager */}
                 <form onSubmit={handleSaveDynamicCategory} className="admin-panel-section">
@@ -8532,13 +9620,23 @@ export default function App() {
                         />
                         <button
                           type="button"
-                          aria-label="ลบหัวข้อย่อย"
+                          aria-label={`ลบหัวข้อย่อยที่ ${idx + 1}`}
                           className="admin-list-remove-btn"
                           onClick={() =>
-                            setNewCategoryForm(prev => ({
-                              ...prev,
-                              subTopics: prev.subTopics.filter((_, i) => i !== idx)
-                            }))
+                            setConfirmModal({
+                              title: 'ยืนยันการลบหัวข้อย่อย',
+                              message: `ต้องการลบหัวข้อย่อย "${topic.title || `#${idx + 1}`}" ออกจากรายการหรือไม่?`,
+                              confirmLabel: 'ลบรายการ',
+                              cancelLabel: 'ยกเลิก',
+                              tone: 'danger',
+                              onConfirm: () => {
+                                setConfirmModal(null);
+                                setNewCategoryForm(prev => ({
+                                  ...prev,
+                                  subTopics: prev.subTopics.filter((_, i) => i !== idx)
+                                }));
+                              }
+                            })
                           }
                         >
                           <Trash2 className="w-4 h-4" />
@@ -8584,13 +9682,23 @@ export default function App() {
                         />
                         <button
                           type="button"
-                          aria-label="ลบตัวอย่างผลงาน"
+                          aria-label={`ลบตัวอย่างผลงานที่ ${idx + 1}`}
                           className="admin-list-remove-btn"
                           onClick={() =>
-                            setNewCategoryForm(prev => ({
-                              ...prev,
-                              exampleWorks: prev.exampleWorks.filter((_, i) => i !== idx)
-                            }))
+                            setConfirmModal({
+                              title: 'ยืนยันการลบตัวอย่างผลงาน',
+                              message: `ต้องการลบตัวอย่าง "${work || `#${idx + 1}`}" ออกจากรายการหรือไม่?`,
+                              confirmLabel: 'ลบรายการ',
+                              cancelLabel: 'ยกเลิก',
+                              tone: 'danger',
+                              onConfirm: () => {
+                                setConfirmModal(null);
+                                setNewCategoryForm(prev => ({
+                                  ...prev,
+                                  exampleWorks: prev.exampleWorks.filter((_, i) => i !== idx)
+                                }));
+                              }
+                            })
                           }
                         >
                           <Trash2 className="w-4 h-4" />
@@ -8662,13 +9770,23 @@ export default function App() {
                         />
                         <button
                           type="button"
-                          aria-label="ลบเกณฑ์เพิ่มเติมเฉพาะหมวด"
+                          aria-label={`ลบเกณฑ์เพิ่มเติมเฉพาะหมวดที่ ${idx + 1}`}
                           className="admin-list-remove-btn"
                           onClick={() =>
-                            setNewCategoryForm(prev => ({
-                              ...prev,
-                              extraCriteria: prev.extraCriteria.filter((_, i) => i !== idx)
-                            }))
+                            setConfirmModal({
+                              title: 'ยืนยันการลบเกณฑ์เพิ่มเติม',
+                              message: `ต้องการลบเกณฑ์ "${crit.title || `#${idx + 1}`}" ออกจากรายการหรือไม่?`,
+                              confirmLabel: 'ลบรายการ',
+                              cancelLabel: 'ยกเลิก',
+                              tone: 'danger',
+                              onConfirm: () => {
+                                setConfirmModal(null);
+                                setNewCategoryForm(prev => ({
+                                  ...prev,
+                                  extraCriteria: prev.extraCriteria.filter((_, i) => i !== idx)
+                                }));
+                              }
+                            })
                           }
                         >
                           <Trash2 className="w-4 h-4" />
@@ -8677,9 +9795,159 @@ export default function App() {
                     ))}
                   </div>
 
-                  <button type="submit" className="btn-solid-primary" style={{ padding: '8px 14px', fontSize: '0.84rem' }}>
+                  <button type="submit" className="btn-solid-primary" style={{ padding: '8px 14px', fontSize: '0.84rem', minHeight: '44px' }}>
                     <Save className="w-4 h-4" />
                     <span>บันทึกกลุ่มนวัตกรรมและคำอธิบายประจำปี {selectedJudgeYear}</span>
+                  </button>
+                </form>
+                  </>
+                )}
+
+                {setupSubTab === 'awards_rules' && (
+                  <>
+                {/* 2A. Shared Admission Criteria Editor */}
+                <form onSubmit={handleSaveSharedCriteria} className="admin-panel-section">
+                  <h3 style={{ margin: '0 0 10px 0', color: 'var(--ink-primary)', fontSize: '0.98rem' }}>
+                    2A. ตั้งค่าคุณสมบัติและเกณฑ์การรับสมัครกลาง ประจำปี {selectedJudgeYear}
+                  </h3>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '12px' }}>
+                    <div>
+                      <label htmlFor="shared-criteria-headline" className="form-label" style={{ fontSize: '0.8rem' }}>หัวข้อหลักเกณฑ์กลาง *</label>
+                      <input
+                        id="shared-criteria-headline"
+                        type="text"
+                        required
+                        className="form-input"
+                        placeholder="หัวข้อหลักเกณฑ์กลาง"
+                        value={sharedCriteriaForm.headlineTh}
+                        onChange={e => setSharedCriteriaForm(prev => ({ ...prev, headlineTh: e.target.value }))}
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="shared-criteria-summary" className="form-label" style={{ fontSize: '0.8rem' }}>คำอธิบายภาพรวมเกณฑ์กลาง *</label>
+                      <textarea
+                        id="shared-criteria-summary"
+                        required
+                        rows={2}
+                        className="form-input"
+                        placeholder="คำอธิบายภาพรวมเกณฑ์กลาง"
+                        value={sharedCriteriaForm.summaryTh}
+                        onChange={e => setSharedCriteriaForm(prev => ({ ...prev, summaryTh: e.target.value }))}
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="shared-criteria-eligibility" className="form-label" style={{ fontSize: '0.8rem' }}>สรุปสิทธิ์การสมัครทั้ง 3 ประเภท *</label>
+                      <textarea
+                        id="shared-criteria-eligibility"
+                        required
+                        rows={2}
+                        className="form-input"
+                        placeholder="สรุปสิทธิ์การสมัคร"
+                        value={sharedCriteriaForm.eligibilitySummaryTh}
+                        onChange={e => setSharedCriteriaForm(prev => ({ ...prev, eligibilitySummaryTh: e.target.value }))}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="admin-list-editor">
+                    <div className="admin-list-editor-header">
+                      <span>รายการข้อกำหนดและกติกากลาง ({sharedCriteriaForm.admissionRules.length} ข้อ)</span>
+                      <button
+                        type="button"
+                        className="btn-outline-editorial"
+                        style={{ padding: '4px 10px', fontSize: '0.78rem', minHeight: '44px' }}
+                        onClick={() =>
+                          setSharedCriteriaForm(prev => ({
+                            ...prev,
+                            admissionRules: [
+                              ...prev.admissionRules,
+                              { key: `rule_${prev.admissionRules.length + 1}`, badgeTh: '', titleTh: '', detailTh: '' }
+                            ]
+                          }))
+                        }
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>เพิ่มข้อเกณฑ์กลาง</span>
+                      </button>
+                    </div>
+                    {sharedCriteriaForm.admissionRules.map((rule, idx) => (
+                      <div key={rule.key || idx} className="admin-rule-card">
+                        <div className="admin-rule-card-top">
+                          <input
+                            type="text"
+                            aria-label={`ป้ายกำกับข้อเกณฑ์ที่ ${idx + 1}`}
+                            className="form-input"
+                            placeholder="ป้ายกำกับ (เช่น บังคับ)"
+                            value={rule.badgeTh || ''}
+                            onChange={e => {
+                              const val = e.target.value;
+                              setSharedCriteriaForm(prev => ({
+                                ...prev,
+                                admissionRules: prev.admissionRules.map((r, i) => (i === idx ? { ...r, badgeTh: val } : r))
+                              }));
+                            }}
+                          />
+                          <input
+                            type="text"
+                            required
+                            aria-label={`หัวข้อเกณฑ์ที่ ${idx + 1}`}
+                            className="form-input"
+                            placeholder="หัวข้อเกณฑ์ *"
+                            value={rule.titleTh}
+                            onChange={e => {
+                              const val = e.target.value;
+                              setSharedCriteriaForm(prev => ({
+                                ...prev,
+                                admissionRules: prev.admissionRules.map((r, i) => (i === idx ? { ...r, titleTh: val } : r))
+                              }));
+                            }}
+                          />
+                          <button
+                            type="button"
+                            aria-label={`ลบข้อเกณฑ์กลางที่ ${idx + 1}`}
+                            className="admin-list-remove-btn"
+                            onClick={() =>
+                              setConfirmModal({
+                                title: 'ยืนยันการลบข้อเกณฑ์กลาง',
+                                message: `ต้องการลบข้อกำหนด "${rule.titleTh || `#${idx + 1}`}" ออกจากกติกากลางหรือไม่?`,
+                                confirmLabel: 'ลบข้อกำหนด',
+                                cancelLabel: 'ยกเลิก',
+                                tone: 'danger',
+                                onConfirm: () => {
+                                  setConfirmModal(null);
+                                  setSharedCriteriaForm(prev => ({
+                                    ...prev,
+                                    admissionRules: prev.admissionRules.filter((_, i) => i !== idx)
+                                  }));
+                                }
+                              })
+                            }
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                        <textarea
+                          rows={2}
+                          required
+                          aria-label={`รายละเอียดเกณฑ์ที่ ${idx + 1}`}
+                          className="form-input"
+                          placeholder="รายละเอียดเกณฑ์ *"
+                          value={rule.detailTh}
+                          onChange={e => {
+                            const val = e.target.value;
+                            setSharedCriteriaForm(prev => ({
+                              ...prev,
+                              admissionRules: prev.admissionRules.map((r, i) => (i === idx ? { ...r, detailTh: val } : r))
+                            }));
+                          }}
+                        />
+                      </div>
+                    ))}
+                  </div>
+
+                  <button type="submit" className="btn-solid-primary" style={{ padding: '8px 14px', fontSize: '0.84rem', marginTop: '12px', minHeight: '44px' }}>
+                    <Save className="w-4 h-4" />
+                    <span>บันทึกคุณสมบัติและเกณฑ์กลางประจำปี {selectedJudgeYear}</span>
                   </button>
                 </form>
 
@@ -8691,10 +9959,12 @@ export default function App() {
                   <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '10px' }}>
                     {judgeDynamicLevels.map(lvl => {
                       const lvlCode = lvl.code || lvl.id;
+                      const isLevelSelected = newLevelForm.code === lvlCode;
                       return (
                         <button
                           key={lvlCode}
                           type="button"
+                          aria-pressed={isLevelSelected}
                           onClick={() =>
                             setNewLevelForm({
                               code: lvlCode,
@@ -8713,13 +9983,14 @@ export default function App() {
                               requiresPrototype: lvl.requiresPrototype !== false
                             })
                           }
-                          className="btn-outline-editorial"
+                          className={isLevelSelected ? 'btn-solid-primary' : 'btn-outline-editorial'}
                           style={{
                             minHeight: '44px',
                             padding: '8px 12px',
                             fontSize: '0.8rem',
-                            borderColor: lvl.isRoyalTrophy ? '#FCD34D' : 'var(--border-strong)',
-                            color: lvl.isRoyalTrophy ? 'var(--honor-gold)' : 'var(--ink-primary)'
+                            ...(!isLevelSelected && lvl.isRoyalTrophy
+                              ? { borderColor: 'var(--honor-gold)', color: 'var(--honor-gold)' }
+                              : {})
                           }}
                         >
                           {lvl.nameTh} • {lvl.trophyShortTh || (lvl.isRoyalTrophy ? judgeTopTrophyShort : 'ถ้วยรางวัล มจพ.')} • {Number(lvl.totalPrizeAmount || 0).toLocaleString('en-US')} บาท
@@ -8815,98 +10086,142 @@ export default function App() {
                     <span>เพิ่ม/อัปเดตประเภทการแข่งขันในปี {selectedJudgeYear}</span>
                   </button>
                 </form>
-
-                {/* 3. Publish Official Round Announcements & Deadline */}
-                <div className="form-grid-2">
-                  <form onSubmit={handlePublishRoundResults} className="admin-panel-section">
-                    <h3 style={{ margin: '0 0 10px 0', color: 'var(--ink-primary)', fontSize: '0.96rem' }}>
-                      3. ประกาศผลการตัดสินขึ้นหน้าเว็บไซต์ (One-Click Publish)
-                    </h3>
-                    <div className="form-group">
-                      <label htmlFor="publish-round-select" className="form-label">เลือกรอบการประกาศผล</label>
-                      <EditorialSelect
-                        id="publish-round-select"
-                        size="compact"
-                        ariaLabel="เลือกรอบการประกาศผล"
-                        value={publishRoundForm.round}
-                        onChange={val => setPublishRoundForm(prev => ({ ...prev, round: val }))}
-                        options={[
-                          { value: 'ROUND_1', label: 'ประกาศผลรอบที่ 1 (ผู้ผ่านคัดเลือกเอกสาร)' },
-                          { value: 'ROUND_2', label: 'ประกาศผลรอบที่ 2 (ผู้ผ่านเข้าสู่รอบชิงชนะเลิศ)' },
-                          { value: 'ROUND_3', label: 'ประกาศผลรางวัลชนะเลิศรอบชิงชนะเลิศ' },
-                        ]}
-                      />
-                    </div>
-                    <button type="submit" className="btn-solid-primary" style={{ padding: '8px 14px', fontSize: '0.84rem' }}>
-                      <Send className="w-4 h-4" />
-                      <span>เผยแพร่ประกาศผลประจำปี {selectedJudgeYear}</span>
-                    </button>
-                  </form>
-
-                  <form onSubmit={handleUpdateDeadline} className="admin-panel-section">
-                    <h3 style={{ margin: '0 0 10px 0', color: 'var(--ink-primary)', fontSize: '0.96rem' }}>
-                      4. กำหนดเวลาปิดรับสมัครและแก้ไขใบสมัคร (ISO-8601)
-                    </h3>
-                    <div className="form-group">
-                      <label htmlFor="deadline-iso-input" className="form-label">วันและเวลาปิดรับสมัคร (ISO-8601)</label>
-                      <input
-                        id="deadline-iso-input"
-                        type="text"
-                        className="form-input"
-                        style={{ fontFamily: 'var(--font-mono)' }}
-                        value={deadlineEditValue}
-                        onChange={e => setDeadlineEditValue(e.target.value)}
-                      />
-                    </div>
-                    <button type="submit" className="btn-outline-editorial" style={{ padding: '8px 14px', fontSize: '0.84rem' }}>
-                      <Calendar className="w-4 h-4" />
-                      <span>อัปเดตวันปิดรับสมัครปี {selectedJudgeYear}</span>
-                    </button>
-                  </form>
-                </div>
-
-                {/* 5. Multi-Year Competition Rollover */}
-                <form
-                  onSubmit={handleCreateNextYear}
-                  className="admin-panel-section"
-                  style={{ background: '#FFFDF8', borderColor: '#FCD34D' }}
-                >
-                  <h3 style={{ margin: '0 0 10px 0', color: 'var(--honor-gold)', fontSize: '0.98rem' }}>
-                    5. เปิดปีการแข่งขันถัดไปอัตโนมัติ (คัดลอกกลุ่มนวัตกรรม ประเภทการแข่งขันและถ้วยรางวัล รวมถึงเกณฑ์รูบริกโดยไม่ต้องพัฒนาระบบใหม่)
-                  </h3>
-                  <div className="form-grid-code-name form-row-gap">
-                    <div className="form-group">
-                      <label htmlFor="next-year-input" className="form-label">ปี พ.ศ. ใหม่ *</label>
-                      <input
-                        id="next-year-input"
-                        type="number"
-                        className="form-input"
-                        style={{ fontVariantNumeric: 'tabular-nums' }}
-                        placeholder="เช่น 2571"
-                        value={newYearForm.year}
-                        onChange={e => setNewYearForm(prev => ({ ...prev, year: e.target.value }))}
-                      />
-                    </div>
-                    <div className="form-group">
-                      <label htmlFor="next-year-deadline-input" className="form-label">วันปิดรับสมัครปีใหม่ (ISO-8601)</label>
-                      <input
-                        id="next-year-deadline-input"
-                        type="text"
-                        className="form-input"
-                        style={{ fontFamily: 'var(--font-mono)' }}
-                        placeholder="2028-02-28T23:59:59+07:00"
-                        value={newYearForm.submissionDeadline}
-                        onChange={e => setNewYearForm(prev => ({ ...prev, submissionDeadline: e.target.value }))}
-                      />
-                    </div>
-                  </div>
-                  <button type="submit" className="btn-solid-primary" style={{ padding: '8px 14px', fontSize: '0.84rem' }}>
-                    <span>สร้างและเปิดใช้งานปีการแข่งขัน พ.ศ. {newYearForm.year}</span>
-                    <EditorialArrowUpRight className="w-4 h-4" />
-                  </button>
-                </form>
+                  </>
+                )}
               </div>
             )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* --- REUSABLE CONFIRMATION & AWARD TIER DIALOG --- */}
+      {confirmModal && (
+        <div
+          className="confirm-dialog-overlay"
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 1300,
+            background: 'rgba(15, 23, 42, 0.58)',
+            backdropFilter: 'blur(3px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '16px'
+          }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setConfirmModal(null);
+          }}
+        >
+          <div
+            className="confirm-dialog-box"
+            role="alertdialog"
+            aria-modal="true"
+            tabIndex={-1}
+            aria-labelledby="confirm-dialog-title"
+            style={{
+              width: '100%',
+              maxWidth: '500px',
+              maxHeight: '90dvh',
+              overflowY: 'auto',
+              background: 'var(--bg-surface)',
+              border: '1px solid var(--border-strong)',
+              borderRadius: '14px',
+              padding: '22px',
+              boxShadow: '0 24px 64px rgba(15, 23, 42, 0.25)'
+            }}
+          >
+            <h3 id="confirm-dialog-title" style={{ margin: '0 0 8px 0', fontSize: '1.1rem', color: 'var(--ink-primary)' }}>
+              {confirmModal.title}
+            </h3>
+            <p style={{ margin: '0 0 16px 0', fontSize: '0.9rem', color: 'var(--ink-secondary)', lineHeight: 1.6 }}>
+              {confirmModal.message}
+            </p>
+
+            {confirmModal.type === 'award_winner' && confirmModal.submission && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '18px' }}>
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label htmlFor="confirm-award-tier-select" className="form-label">เลือกระดับรางวัล (Award Tier) *</label>
+                  <EditorialSelect
+                    id="confirm-award-tier-select"
+                    size="compact"
+                    ariaLabel="เลือกระดับรางวัล"
+                    value={confirmModal.awardTier || 'GRAND_WINNER'}
+                    onChange={val => setConfirmModal(prev => (prev ? { ...prev, awardTier: val } : null))}
+                    options={AWARD_TIER_OPTIONS.map(opt => ({
+                      value: opt.value,
+                      label: opt.labelTh,
+                    }))}
+                  />
+                </div>
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label htmlFor="confirm-award-prize-details" className="form-label">รายละเอียดรางวัลเพิ่มเติม (ถ้ามี)</label>
+                  <input
+                    id="confirm-award-prize-details"
+                    type="text"
+                    className="form-input"
+                    placeholder="เช่น ถ้วยรางวัล มจพ. พร้อมเงินรางวัล 30,000 บาท"
+                    value={confirmModal.prizeDetails || ''}
+                    onChange={e => {
+                      const val = e.target.value;
+                      setConfirmModal(prev => (prev ? { ...prev, prizeDetails: val } : null));
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+
+            <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn-outline-editorial"
+                style={{ minHeight: '44px' }}
+                onClick={() => setConfirmModal(null)}
+              >
+                {confirmModal.cancelLabel || 'ยกเลิก'}
+              </button>
+              <button
+                type="button"
+                className="btn-solid-primary"
+                style={{
+                  minHeight: '44px',
+                  ...(confirmModal.tone === 'danger'
+                    ? { background: 'var(--status-error-ink)', borderColor: 'var(--status-error-ink)' }
+                    : {})
+                }}
+                onClick={() => {
+                  if (confirmModal.type === 'award_winner' && confirmModal.submission) {
+                    const sub = confirmModal.submission;
+                    const tierOpt = AWARD_TIER_OPTIONS.find(o => o.value === confirmModal.awardTier) || AWARD_TIER_OPTIONS[0];
+                    const cleanPrize = String(confirmModal.prizeDetails || '').trim();
+                    setConfirmModal(null);
+                    handleAdminStatusAdvance(
+                      sub.id,
+                      {
+                        status: 'AWARDED',
+                        round1Status: 'PASSED',
+                        round2Status: 'PASSED',
+                        round3Status: 'PASSED',
+                        awardTier: tierOpt.value,
+                        ...(cleanPrize ? { prizeDetails: cleanPrize } : {}),
+                        ...(sub.isRoyalTrophy
+                          ? {}
+                          : { round3Result: `${tierOpt.labelTh} (${sub.trophyShortTh || 'ถ้วยรางวัล มจพ.'})` })
+                      },
+                      `มอบ${tierOpt.labelTh}: ${sub.trackingCode}`
+                    );
+                    return;
+                  }
+                  if (typeof confirmModal.onConfirm === 'function') {
+                    confirmModal.onConfirm();
+                  } else {
+                    setConfirmModal(null);
+                  }
+                }}
+              >
+                {confirmModal.confirmLabel || 'ยืนยัน'}
+              </button>
             </div>
           </div>
         </div>

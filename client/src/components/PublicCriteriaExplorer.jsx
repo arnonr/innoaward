@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useId, useMemo, useRef, useState } from 'react';
 import {
   BarChart3,
   Download,
@@ -53,6 +53,26 @@ const SECTION_OVERVIEW_BY_CATEGORY = {
   },
 };
 
+const CATEGORY_OVERVIEW_ALIAS = Object.freeze({
+  agri_food: 'agriculture_food',
+  food_agriculture: 'agriculture_food',
+  health_medtech: 'health_medical',
+  medical_device: 'health_medical',
+  energy_env_material_bcg: 'energy_bcg',
+  energy_environment: 'energy_bcg',
+  material: 'energy_bcg',
+  quality_of_life_soft_power: 'quality_life_soft_power',
+});
+
+function resolveSectionOverviewText(categoryCode, sectionNum) {
+  const aliasedCode = CATEGORY_OVERVIEW_ALIAS[categoryCode] || categoryCode;
+  return (
+    SECTION_OVERVIEW_BY_CATEGORY[categoryCode]?.[sectionNum] ||
+    SECTION_OVERVIEW_BY_CATEGORY[aliasedCode]?.[sectionNum] ||
+    null
+  );
+}
+
 const DEFAULT_SECTION_OVERVIEW = {
   1: 'ความสำคัญของโจทย์ปัญหา ความคิดริเริ่มสร้างสรรค์ และความแปลกใหม่เหนือผลงานหรือแนวทางเดิม',
   2: 'ความสมบูรณ์ของชิ้นงานต้นแบบ ความถูกต้องตามหลักวิชาการ ผลทดสอบเชิงประจักษ์ และความปลอดภัย',
@@ -104,6 +124,8 @@ export default function PublicCriteriaExplorer({
     () => normalizedCategories[0]?.code || CATEGORY_META_2570[0].code
   );
   const [viewMode, setViewMode] = useState('detail'); // 'detail' | 'matrix'
+  const baseId = useId();
+  const tabRefs = useRef({});
 
   const activeCategory = useMemo(() => {
     return (
@@ -137,6 +159,28 @@ export default function PublicCriteriaExplorer({
       title: s.title,
     }));
   }, [categoriesWithTrees]);
+
+  const handleTabKeyDown = (event, currentIndex) => {
+    const count = categoriesWithTrees.length;
+    if (count === 0) return;
+    let nextIndex = null;
+    if (event.key === 'ArrowRight') {
+      nextIndex = (currentIndex + 1) % count;
+    } else if (event.key === 'ArrowLeft') {
+      nextIndex = (currentIndex - 1 + count) % count;
+    } else if (event.key === 'Home') {
+      nextIndex = 0;
+    } else if (event.key === 'End') {
+      nextIndex = count - 1;
+    }
+    if (nextIndex === null) return;
+    event.preventDefault();
+    const nextCat = categoriesWithTrees[nextIndex];
+    if (nextCat) {
+      setSelectedCategoryCode(nextCat.code);
+      tabRefs.current[nextCat.code]?.focus();
+    }
+  };
 
   // Legacy < 2570 fallback when no category criteriaTree exists
   if (!activeTree && Array.isArray(rubricCriteria) && rubricCriteria.length > 0) {
@@ -181,12 +225,23 @@ export default function PublicCriteriaExplorer({
       {/* Executive Guidelines Overview Banner */}
       <div className="eas-guidelines-banner">
         <div className="eas-guidelines-banner-main">
-          <div className="eas-guidelines-kicker">
+          <h3
+            className="eas-guidelines-heading"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+              margin: '0 0 8px 0',
+              fontSize: '1.05rem',
+              fontWeight: 700,
+              color: 'var(--ink-primary)',
+            }}
+          >
             <Scale className="w-4 h-4" />
             <span>
               เกณฑ์การพิจารณาตัดสิน 5 ด้านหลัก (คะแนนเต็ม 100 คะแนนเท่ากันทุกหมวด) • ปี พ.ศ. {year}
             </span>
-          </div>
+          </h3>
           <div className="eas-guidelines-pills">
             <span className="eas-stat-pill">
               คะแนนเต็ม 100 คะแนนเท่ากันทุกหมวด (แยกสัดส่วนตามลักษณะเฉพาะ {categoriesWithTrees.length} หมวด)
@@ -201,7 +256,7 @@ export default function PublicCriteriaExplorer({
             href={criteriaOverviewPdfUrl}
             download="เกณฑ์การตัดสินภาพรวม_5หมวด_KMUTNB_2570.pdf"
             className="btn-solid-primary"
-            style={{ whiteSpace: 'nowrap', minHeight: '42px', fontSize: '0.84rem', padding: '8px 13px' }}
+            style={{ whiteSpace: 'nowrap', minHeight: '44px', fontSize: '0.84rem', padding: '8px 13px' }}
           >
             <Download className="w-4 h-4" />
             <span>เกณฑ์ภาพรวม 5 หมวด (.pdf)</span>
@@ -210,7 +265,7 @@ export default function PublicCriteriaExplorer({
             href={proposalTemplateDocxUrl}
             download="Proposal_Template_2570.docx"
             className="btn-outline-editorial"
-            style={{ whiteSpace: 'nowrap', minHeight: '42px', fontSize: '0.84rem', padding: '8px 13px' }}
+            style={{ whiteSpace: 'nowrap', minHeight: '44px', fontSize: '0.84rem', padding: '8px 13px' }}
           >
             <Download className="w-4 h-4" />
             <span>แบบฟอร์มส่งผลงาน (.docx)</span>
@@ -260,14 +315,18 @@ export default function PublicCriteriaExplorer({
 
           <div className="eas-table-scroll">
             <table className="eas-matrix-table">
+              <caption className="sr-only">
+                ตารางเปรียบเทียบสัดส่วนคะแนน 5 ด้านหลัก ของทั้ง {categoriesWithTrees.length} หมวดนวัตกรรม (คะแนนเต็มรวม 100%)
+              </caption>
               <thead>
                 <tr>
-                  <th style={{ minWidth: '220px' }}>ด้านที่ / หัวข้อเกณฑ์หลัก</th>
+                  <th scope="col" style={{ minWidth: '220px' }}>ด้านที่ / หัวข้อเกณฑ์หลัก</th>
                   {categoriesWithTrees.map((cat, idx) => (
-                    <th key={cat.code} style={{ minWidth: '150px', textAlign: 'center' }}>
+                    <th key={cat.code} scope="col" style={{ minWidth: '150px', textAlign: 'center' }}>
                       <button
                         type="button"
                         className="eas-matrix-cat-btn"
+                        aria-label={`ดูรายละเอียดเกณฑ์หมวด ${idx + 1}: ${cat.nameTh}`}
                         onClick={() => {
                           setSelectedCategoryCode(cat.code);
                           setViewMode('detail');
@@ -330,26 +389,40 @@ export default function PublicCriteriaExplorer({
           <div className="eas-cat-tabs" role="tablist" aria-label="เลือกหมวดนวัตกรรมเพื่อดูเกณฑ์คะแนน">
             {categoriesWithTrees.map((cat, idx) => {
               const isSelected = activeCategory?.code === cat.code;
-              const catTotal = getRoundWeightSums(cat.criteriaTree)?.[DISPLAY_ROUND] || 100;
+              const tabId = `${baseId}-tab-${cat.code}`;
+              const panelId = `${baseId}-panel-${cat.code}`;
               return (
                 <button
                   key={cat.code}
+                  ref={(el) => {
+                    tabRefs.current[cat.code] = el;
+                  }}
+                  id={tabId}
                   type="button"
                   role="tab"
+                  tabIndex={isSelected ? 0 : -1}
                   aria-selected={isSelected}
+                  aria-controls={panelId}
                   className={`eas-cat-tab ${isSelected ? 'is-active' : ''}`}
                   onClick={() => setSelectedCategoryCode(cat.code)}
+                  onKeyDown={(e) => handleTabKeyDown(e, idx)}
                 >
                   <span className="eas-cat-tab-index">0{idx + 1}</span>
                   <span className="eas-cat-tab-name">{cat.nameTh}</span>
-                  <span className="eas-cat-tab-meta">เต็ม {catTotal}%</span>
+                  {cat.nameEn && <span className="eas-cat-tab-meta">{cat.nameEn}</span>}
                 </button>
               );
             })}
           </div>
 
           {activeCategory && activeTree && (
-            <div className="eas-category-panel">
+            <div
+              className="eas-category-panel"
+              id={`${baseId}-panel-${activeCategory.code}`}
+              role="tabpanel"
+              aria-labelledby={`${baseId}-tab-${activeCategory.code}`}
+              tabIndex={0}
+            >
               <div className="eas-category-panel-header">
                 <div>
                   <h3>{activeCategory.nameTh}</h3>
@@ -369,7 +442,7 @@ export default function PublicCriteriaExplorer({
                 {activeRollups.map((rollup) => {
                   const secNum = Number(rollup.section.code);
                   const overviewText =
-                    SECTION_OVERVIEW_BY_CATEGORY[activeCategory.code]?.[secNum] ||
+                    resolveSectionOverviewText(activeCategory.code, secNum) ||
                     rollup.section.description ||
                     DEFAULT_SECTION_OVERVIEW[secNum] ||
                     'พิจารณาตามความเหมาะสม คุณภาพผลงานต้นแบบ และหลักฐานผลทดสอบเชิงประจักษ์';

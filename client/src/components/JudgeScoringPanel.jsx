@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { ChevronDown, ChevronRight, Info } from 'lucide-react';
+import React, { useMemo, useRef, useState } from 'react';
+import { AlertTriangle, ChevronDown, ChevronRight, Info } from 'lucide-react';
 import {
   EAS_SCORE_LEVELS,
   ROUND_META,
@@ -27,8 +27,11 @@ export default function JudgeScoringPanel({
   categoryNameTh = '',
   showLivePreview = true,
   disabled = false,
+  missingLeafCodes = [],
+  showValidation = false,
 }) {
   const [expandedGuides, setExpandedGuides] = useState(() => new Set());
+  const radioRefs = useRef({});
 
   const rollups = useMemo(
     () => (criteriaTree ? getSectionRollups(criteriaTree, round) : []),
@@ -72,6 +75,48 @@ export default function JudgeScoringPanel({
     });
   };
 
+  const missingLeafSet = useMemo(() => {
+    const next = new Set(Array.isArray(missingLeafCodes) ? missingLeafCodes : []);
+    if (showValidation && criteriaTree) {
+      for (const code of scoreValidation.missingCodes) {
+        next.add(code);
+      }
+      for (const code of scoreValidation.invalidCodes) {
+        next.add(code);
+      }
+    }
+    return next;
+  }, [criteriaTree, missingLeafCodes, scoreValidation.invalidCodes, scoreValidation.missingCodes, showValidation]);
+
+  const handleRadioKeyDown = (event, itemKey, levels, currentIndex) => {
+    if (disabled) return;
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+
+    let nextIndex = null;
+    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+      nextIndex = (currentIndex + 1) % levels.length;
+    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+      nextIndex = (currentIndex - 1 + levels.length) % levels.length;
+    } else if (event.key === 'Home') {
+      nextIndex = 0;
+    } else if (event.key === 'End') {
+      nextIndex = levels.length - 1;
+    } else if (/^[0-5]$/.test(event.key)) {
+      const targetNum = Number(event.key);
+      const matchedIdx = levels.findIndex((lvl) => lvl.score === targetNum);
+      if (matchedIdx !== -1) {
+        nextIndex = matchedIdx;
+      }
+    }
+
+    if (nextIndex === null) return;
+    event.preventDefault();
+    const nextLevel = levels[nextIndex];
+    if (!nextLevel) return;
+    handleScoreSelect(itemKey, nextLevel.score);
+    radioRefs.current[`${itemKey}:${nextLevel.score}`]?.focus();
+  };
+
   // Legacy flat 1..5 rubric fallback when criteriaTree == null (e.g. year < 2570)
   if (!criteriaTree) {
     const legacyList =
@@ -82,51 +127,116 @@ export default function JudgeScoringPanel({
     return (
       <div className="eas-scoring-panel is-legacy">
         {showLivePreview && (
-          <div className="eas-scoring-summary-bar">
+          <div
+            className="eas-scoring-summary-bar"
+            style={{
+              position: 'sticky',
+              top: 0,
+              zIndex: 2,
+              boxShadow: 'var(--shadow-editorial-sm)',
+            }}
+          >
             <span className="eas-scoring-meta">
               เกณฑ์รูบริกแบบเดิม (สเกล 1–5 คะแนน • {legacyList.length} ด้าน)
             </span>
             <span className="eas-live-score-pill eas-num rubric-weight-val">
               คะแนนรวมถ่วงน้ำหนัก: {liveTotal.toFixed(2)} / 100
             </span>
+            <div style={{ flexBasis: '100%', fontSize: '0.76rem', color: 'var(--ink-muted)' }}>
+              คะแนนถ่วงน้ำหนัก = (คะแนน 1–5 ÷ 5) × น้ำหนัก%
+            </div>
           </div>
         )}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-          {legacyList.map((crit) => (
-            <div key={crit.id} className="eas-scoring-leaf-card">
-              <div className="eas-scoring-leaf-top">
-                <div>
-                  <div className="eas-scoring-leaf-title">
-                    {crit.titleTh}{' '}
-                    <span className="eas-weight-pill eas-num rubric-weight-val">
-                      (น้ำหนัก {crit.weight}%)
-                    </span>
+          {legacyList.map((crit) => {
+            const rawVal = scores?.[crit.id];
+            const hasVal = rawVal !== null && rawVal !== undefined && rawVal !== '' && Number.isFinite(Number(rawVal));
+            const selectedVal = hasVal ? Number(rawVal) : null;
+            const isMissing =
+              missingLeafSet.has(crit.id) || (showValidation && selectedVal === null);
+
+            return (
+              <div
+                key={crit.id}
+                className={`eas-scoring-leaf-card ${isMissing ? 'is-missing-score' : ''}`}
+                style={
+                  isMissing
+                    ? {
+                        borderColor: 'var(--status-error-ink)',
+                        background: 'var(--status-error-bg)',
+                      }
+                    : undefined
+                }
+              >
+                <div className="eas-scoring-leaf-top">
+                  <div>
+                    <div className="eas-scoring-leaf-title">
+                      {crit.titleTh}{' '}
+                      <span className="eas-weight-pill eas-num rubric-weight-val">
+                        (น้ำหนัก {crit.weight}%)
+                      </span>
+                    </div>
+                    {crit.description && (
+                      <div className="eas-scoring-evidence">{crit.description}</div>
+                    )}
+                    {isMissing && (
+                      <div
+                        role="status"
+                        style={{
+                          marginTop: '4px',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '4px',
+                          fontSize: '0.76rem',
+                          fontWeight: 700,
+                          color: 'var(--status-error-ink)',
+                        }}
+                      >
+                        <AlertTriangle className="w-3.5 h-3.5" />
+                        <span>ยังไม่ได้ให้คะแนนข้อนี้</span>
+                      </div>
+                    )}
                   </div>
-                  {crit.description && (
-                    <div className="eas-scoring-evidence">{crit.description}</div>
-                  )}
+                </div>
+                <div
+                  className="eas-score-btn-group"
+                  role="radiogroup"
+                  aria-label={`ให้คะแนน ${crit.titleTh}`}
+                  aria-invalid={isMissing ? 'true' : undefined}
+                >
+                  {RUBRIC_SCORE_LEVELS.map((lvl, idx) => {
+                    const selected = selectedVal === lvl.score;
+                    const tabStop = disabled
+                      ? -1
+                      : selected || (selectedVal === null && idx === 0)
+                        ? 0
+                        : -1;
+                    return (
+                      <button
+                        key={lvl.score}
+                        ref={(el) => {
+                          radioRefs.current[`${crit.id}:${lvl.score}`] = el;
+                        }}
+                        type="button"
+                        role="radio"
+                        disabled={disabled}
+                        tabIndex={tabStop}
+                        aria-checked={selected}
+                        onClick={() => handleScoreSelect(crit.id, lvl.score)}
+                        onKeyDown={(e) =>
+                          handleRadioKeyDown(e, crit.id, RUBRIC_SCORE_LEVELS, idx)
+                        }
+                        className={`eas-score-btn ${selected ? 'is-selected' : ''}`}
+                      >
+                        <span className="eas-num rubric-weight-val">{lvl.score}</span>
+                        <span>({lvl.label || lvl.labelTh})</span>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
-              <div className="eas-score-btn-group">
-                {RUBRIC_SCORE_LEVELS.map((lvl) => {
-                  const selected = Number(scores?.[crit.id]) === lvl.score;
-                  return (
-                    <button
-                      key={lvl.score}
-                      type="button"
-                      disabled={disabled}
-                      aria-pressed={selected}
-                      onClick={() => handleScoreSelect(crit.id, lvl.score)}
-                      className={`eas-score-btn ${selected ? 'is-selected' : ''}`}
-                    >
-                      <span className="eas-num rubric-weight-val">{lvl.score}</span>
-                      <span>({lvl.label || lvl.labelTh})</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
     );
@@ -139,7 +249,15 @@ export default function JudgeScoringPanel({
   return (
     <div className="eas-scoring-panel">
       {showLivePreview && (
-        <div className="eas-scoring-summary-bar">
+        <div
+          className="eas-scoring-summary-bar"
+          style={{
+            position: 'sticky',
+            top: 0,
+            zIndex: 2,
+            boxShadow: 'var(--shadow-editorial-sm)',
+          }}
+        >
           <div className="eas-scoring-meta">
             <strong>{categoryNameTh || 'เกณฑ์เฉพาะหมวด (EAS 0–5)'}</strong>
             <span>
@@ -153,6 +271,25 @@ export default function JudgeScoringPanel({
           <span className="eas-live-score-pill eas-num rubric-weight-val">
             คะแนนรวมถ่วงน้ำหนัก: {liveTotal.toFixed(2)} / 100
           </span>
+          <div
+            style={{
+              flexBasis: '100%',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: '8px',
+              fontSize: '0.76rem',
+              color: 'var(--ink-muted)',
+            }}
+          >
+            <span>คะแนนถ่วงน้ำหนัก = (คะแนน 0–5 ÷ 5) × น้ำหนัก%</span>
+            {missingLeafSet.size > 0 && (
+              <span style={{ color: 'var(--status-error-ink)', fontWeight: 700 }}>
+                ยังขาดคะแนน {missingLeafSet.size} ข้อ (รองรับปุ่มลูกศรซ้าย/ขวา หรือกดเลข 0–5)
+              </span>
+            )}
+          </div>
         </div>
       )}
 
@@ -197,9 +334,21 @@ export default function JudgeScoringPanel({
                       ? Math.round(((selectedScore / 5) * activeWeight) * 100) / 100
                       : 0;
                   const isGuideExpanded = expandedGuides.has(leaf.code);
+                  const isMissing = missingLeafSet.has(leaf.code);
 
                   return (
-                    <div key={leaf.code} className="eas-scoring-leaf-card">
+                    <div
+                      key={leaf.code}
+                      className={`eas-scoring-leaf-card ${isMissing ? 'is-missing-score' : ''}`}
+                      style={
+                        isMissing
+                          ? {
+                              borderColor: 'var(--status-error-ink)',
+                              background: 'var(--status-error-bg)',
+                            }
+                          : undefined
+                      }
+                    >
                       <div className="eas-scoring-leaf-top">
                         <div className="eas-scoring-leaf-info">
                           <div className="eas-scoring-leaf-title">
@@ -209,6 +358,23 @@ export default function JudgeScoringPanel({
                           {leaf.evidenceGuide && (
                             <div className="eas-scoring-evidence">
                               <strong>หลักฐาน:</strong> {leaf.evidenceGuide}
+                            </div>
+                          )}
+                          {isMissing && (
+                            <div
+                              role="status"
+                              style={{
+                                marginTop: '4px',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '4px',
+                                fontSize: '0.76rem',
+                                fontWeight: 700,
+                                color: 'var(--status-error-ink)',
+                              }}
+                            >
+                              <AlertTriangle className="w-3.5 h-3.5" />
+                              <span>ยังไม่ได้ให้คะแนนข้อนี้</span>
                             </div>
                           )}
                         </div>
@@ -225,22 +391,36 @@ export default function JudgeScoringPanel({
                         </div>
                       </div>
 
-                      {/* 0..5 Integer Score Selector */}
+                      {/* 0..5 Integer Score Selector (WAI-ARIA Radiogroup with Arrow & 0-5 Digit Keys) */}
                       <div
                         className="eas-score-btn-group"
-                        role="group"
+                        role="radiogroup"
                         aria-label={`ให้คะแนนข้อ ${leaf.code} ${leaf.title}`}
+                        aria-invalid={isMissing ? 'true' : undefined}
                       >
-                        {EAS_SCORE_LEVELS.map((lvl) => {
+                        {EAS_SCORE_LEVELS.map((lvl, idx) => {
                           const isSelected = selectedScore === lvl.score;
+                          const tabStop = disabled
+                            ? -1
+                            : isSelected || (selectedScore === null && idx === 0)
+                              ? 0
+                              : -1;
                           return (
                             <button
                               key={lvl.score}
+                              ref={(el) => {
+                                radioRefs.current[`${leaf.code}:${lvl.score}`] = el;
+                              }}
                               type="button"
+                              role="radio"
                               disabled={disabled}
-                              aria-pressed={isSelected}
+                              tabIndex={tabStop}
+                              aria-checked={isSelected}
                               className={`eas-score-btn ${isSelected ? 'is-selected' : ''}`}
                               onClick={() => handleScoreSelect(leaf.code, lvl.score)}
+                              onKeyDown={(e) =>
+                                handleRadioKeyDown(e, leaf.code, EAS_SCORE_LEVELS, idx)
+                              }
                               title={leaf.rubricGuide?.[String(lvl.score)] || lvl.labelTh}
                             >
                               <span className="eas-score-btn-num eas-num rubric-weight-val">{lvl.score}</span>

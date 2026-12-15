@@ -717,6 +717,19 @@ export function formatCitizenIdInput(value) {
   return raw;
 }
 
+const EMAIL_FORMAT_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export function isValidEmailFormat(email) {
+  const trimmed = String(email || '').trim();
+  if (!trimmed) return false;
+  return EMAIL_FORMAT_REGEX.test(trimmed);
+}
+
+export function isValidThaiPhone(phone) {
+  const digits = String(phone || '').replace(/[-\s]/g, '');
+  return /^\d{9,10}$/.test(digits);
+}
+
 export function validateSubmissionStep(form, step, isDraft = false, options = {}) {
   const requiresPrototype = options?.requiresPrototype !== false;
 
@@ -804,6 +817,14 @@ export function validateSubmissionStep(form, step, isDraft = false, options = {}
         return 'ประเภทต่ำกว่าอุดมศึกษา (มัธยมศึกษาหรืออาชีวศึกษา) กรุณากรอกข้อมูลอาจารย์ที่ปรึกษาให้ครบทั้ง 4 ช่อง (ชื่อ-สกุล สังกัด เบอร์โทร และอีเมล)';
       }
     }
+    const advisorPhone = String(form?.advisorPhone || '').trim();
+    if (advisorPhone && !isValidThaiPhone(advisorPhone)) {
+      return 'เบอร์โทรศัพท์ของอาจารย์ที่ปรึกษาไม่ถูกต้อง (กรุณากรอกตัวเลข 9–10 หลัก)';
+    }
+    const advisorEmail = String(form?.advisorEmail || '').trim();
+    if (advisorEmail && !isValidEmailFormat(advisorEmail)) {
+      return 'รูปแบบอีเมลของอาจารย์ที่ปรึกษาไม่ถูกต้อง (ตัวอย่าง name@domain.com)';
+    }
     const pc = form?.primaryCoordinator || {};
     if (!String(pc.name || '').trim()) {
       return 'กรุณาระบุชื่อผู้ประสานงานหลัก';
@@ -811,8 +832,23 @@ export function validateSubmissionStep(form, step, isDraft = false, options = {}
     if (!String(pc.phone || '').trim()) {
       return 'กรุณาระบุเบอร์โทรศัพท์ของผู้ประสานงานหลัก';
     }
+    if (!isValidThaiPhone(pc.phone)) {
+      return 'เบอร์โทรศัพท์ของผู้ประสานงานหลักไม่ถูกต้อง (กรุณากรอกตัวเลข 9–10 หลัก)';
+    }
     if (!String(pc.email || '').trim()) {
       return 'กรุณาระบุอีเมลของผู้ประสานงานหลัก';
+    }
+    if (!isValidEmailFormat(pc.email)) {
+      return 'รูปแบบอีเมลของผู้ประสานงานหลักไม่ถูกต้อง (ตัวอย่าง name@domain.com)';
+    }
+    const sc = form?.secondaryCoordinator || {};
+    const scPhone = String(sc.phone || '').trim();
+    if (scPhone && !isValidThaiPhone(scPhone)) {
+      return 'เบอร์โทรศัพท์ของผู้ประสานงานสำรองไม่ถูกต้อง (กรุณากรอกตัวเลข 9–10 หลัก)';
+    }
+    const scEmail = String(sc.email || '').trim();
+    if (scEmail && !isValidEmailFormat(scEmail)) {
+      return 'รูปแบบอีเมลของผู้ประสานงานสำรองไม่ถูกต้อง (ตัวอย่าง name@domain.com)';
     }
   }
 

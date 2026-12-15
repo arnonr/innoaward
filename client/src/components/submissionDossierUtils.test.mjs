@@ -33,7 +33,9 @@ import {
   CATEGORY_LABELS_TH,
   LEVEL_LABELS_TH,
   FALLBACK_WINNERS_2569,
-  validateVideoUrl
+  validateVideoUrl,
+  isValidEmailFormat,
+  isValidThaiPhone
 } from './submissionDossierUtils.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -1031,6 +1033,93 @@ test('App.jsx wires Task 5 Admin/Judge screening queue summary, expandable abstr
   assert.match(appSrc, /ขาดข้อมูลอาจารย์ที่ปรึกษาครบถ้วน/);
   assert.match(appSrc, /ย้ายหมวดหมู่/);
   assert.match(appSrc, /ยืนยันย้ายหมวดและล้างคะแนนเดิม/);
+});
+
+test('isValidEmailFormat, isValidThaiPhone, and validateSubmissionStep reject invalid coordinator/advisor email & phone formats', () => {
+  assert.equal(isValidEmailFormat('student@kmutnb.ac.th'), true);
+  assert.equal(isValidEmailFormat('bad-email'), false);
+  assert.equal(isValidEmailFormat('user@domain'), false);
+
+  assert.equal(isValidThaiPhone('081-111-2222'), true);
+  assert.equal(isValidThaiPhone('02-555-2000'), true);
+  assert.equal(isValidThaiPhone('0811112222'), true);
+  assert.equal(isValidThaiPhone('081 111 2222'), true);
+  assert.equal(isValidThaiPhone('12345'), false);
+  assert.equal(isValidThaiPhone('081-abc-2222'), false);
+
+  const baseForm = {
+    ...createInitialSubmissionForm(),
+    educationLevel: 'higher_education',
+    titleTh: 'ระบบคัดแยกขยะ',
+    teamName: 'EcoTeam',
+    affiliation: 'มจพ.',
+    abstractTh: 'รายละเอียดผลงาน',
+    developmentStatus: 'NEW',
+    priorAwardStatus: 'NONE',
+    prototypeStage: 'FIELD_TESTED',
+    targetUsers: ['COMMUNITY_SOCIAL'],
+    ipStatus: 'NONE',
+    members: [{ fullName: 'นาย ก', role: 'หัวหน้าทีม', memberStatus: 'STUDENT' }],
+    primaryCoordinator: {
+      name: 'นาย ก',
+      phone: '081-234-5678',
+      email: 'team@kmutnb.ac.th',
+      idCard: '',
+    },
+  };
+
+  assert.equal(validateSubmissionStep(baseForm, 2, false), '');
+
+  assert.match(
+    validateSubmissionStep({
+      ...baseForm,
+      primaryCoordinator: { ...baseForm.primaryCoordinator, phone: '1234' },
+    }, 2, false),
+    /เบอร์โทรศัพท์ของผู้ประสานงานหลักไม่ถูกต้อง/
+  );
+  assert.match(
+    validateSubmissionStep({
+      ...baseForm,
+      primaryCoordinator: { ...baseForm.primaryCoordinator, email: 'not-an-email' },
+    }, 2, false),
+    /รูปแบบอีเมลของผู้ประสานงานหลักไม่ถูกต้อง/
+  );
+
+  // Secondary coordinator: blank is allowed, invalid non-empty is rejected
+  assert.match(
+    validateSubmissionStep({
+      ...baseForm,
+      secondaryCoordinator: { name: 'นาย ข', phone: '99', email: '' },
+    }, 2, false),
+    /เบอร์โทรศัพท์ของผู้ประสานงานสำรองไม่ถูกต้อง/
+  );
+  assert.match(
+    validateSubmissionStep({
+      ...baseForm,
+      secondaryCoordinator: { name: 'นาย ข', phone: '089-111-2222', email: 'bad@' },
+    }, 2, false),
+    /รูปแบบอีเมลของผู้ประสานงานสำรองไม่ถูกต้อง/
+  );
+
+  // Advisor phone/email format validation (both below_higher and optional non-empty)
+  assert.match(
+    validateSubmissionStep({
+      ...baseForm,
+      educationLevel: 'below_higher',
+      advisorName: 'ครู ก',
+      advisorAffiliation: 'โรงเรียน ก',
+      advisorPhone: '081-12',
+      advisorEmail: 'teacher@school.ac.th',
+    }, 2, false),
+    /เบอร์โทรศัพท์ของอาจารย์ที่ปรึกษาไม่ถูกต้อง/
+  );
+  assert.match(
+    validateSubmissionStep({
+      ...baseForm,
+      advisorEmail: 'invalid-teacher-email',
+    }, 2, false),
+    /รูปแบบอีเมลของอาจารย์ที่ปรึกษาไม่ถูกต้อง/
+  );
 });
 
 

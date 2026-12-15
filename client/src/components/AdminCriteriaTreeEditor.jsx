@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -9,6 +9,7 @@ import {
   Save,
   Trash2,
 } from 'lucide-react';
+import EditorialSelect from './EditorialSelect';
 import {
   CATEGORY_META_2570,
   EAS_SCORE_LEVELS,
@@ -25,6 +26,47 @@ import {
   validateCriteriaTree,
 } from './criteriaTreeUtils';
 
+let uidSequence = 0;
+function createStableUid(prefix) {
+  uidSequence += 1;
+  return `${prefix}_${uidSequence}`;
+}
+
+function attachStableUids(tree) {
+  if (!tree || typeof tree !== 'object') return null;
+  return {
+    ...tree,
+    sections: Array.isArray(tree.sections)
+      ? tree.sections.map((s) => ({
+          ...s,
+          _uid: s?._uid || createStableUid('sec'),
+        }))
+      : [],
+    leaves: Array.isArray(tree.leaves)
+      ? tree.leaves.map((l) => ({
+          ...l,
+          _uid: l?._uid || createStableUid('leaf'),
+        }))
+      : [],
+  };
+}
+
+function cloneTreePreservingUids(tree) {
+  const cloned = cloneCriteriaTree(tree);
+  if (!cloned) return null;
+  return {
+    ...cloned,
+    sections: cloned.sections.map((s, idx) => ({
+      ...s,
+      _uid: tree?.sections?.[idx]?._uid || createStableUid('sec'),
+    })),
+    leaves: cloned.leaves.map((l, idx) => ({
+      ...l,
+      _uid: tree?.leaves?.[idx]?._uid || createStableUid('leaf'),
+    })),
+  };
+}
+
 function buildInitialDraftsMap(categories, year) {
   const source =
     Array.isArray(categories) && categories.length > 0
@@ -35,7 +77,7 @@ function buildInitialDraftsMap(categories, year) {
     if (!cat) continue;
     const code = cat.code || cat.id;
     if (!code) continue;
-    map[code] = resolveCategoryCriteriaTree({ ...cat, code }, year);
+    map[code] = attachStableUids(resolveCategoryCriteriaTree({ ...cat, code }, year));
   }
   return map;
 }
@@ -74,6 +116,8 @@ export default function AdminCriteriaTreeEditor({
       });
   }, [categories]);
 
+  const baseId = useId();
+  const prevYearRef = useRef(year);
   const [selectedCode, setSelectedCode] = useState(
     () => categoryList[0]?.code || CATEGORY_META_2570[0].code
   );
@@ -83,6 +127,9 @@ export default function AdminCriteriaTreeEditor({
   const [dirtyCodes, setDirtyCodes] = useState(() => new Set());
   const [expandedLeaves, setExpandedLeaves] = useState(() => new Set());
   const [confirmResetCode, setConfirmResetCode] = useState('');
+  const [pendingSwitchCode, setPendingSwitchCode] = useState('');
+  const [pendingYearDiscard, setPendingYearDiscard] = useState(false);
+  const [confirmDeleteTarget, setConfirmDeleteTarget] = useState(null);
   const [internalSaving, setInternalSaving] = useState(false);
   const [localNotice, setLocalNotice] = useState('');
   const [localError, setLocalError] = useState('');
@@ -93,18 +140,28 @@ export default function AdminCriteriaTreeEditor({
       const next = { ...prev };
       for (const cat of categoryList) {
         if (!dirtyCodes.has(cat.code) || !next[cat.code]) {
-          next[cat.code] = resolveCategoryCriteriaTree(cat, year);
+          next[cat.code] = attachStableUids(resolveCategoryCriteriaTree(cat, year));
         }
       }
       return next;
     });
   }, [categoryList, year, dirtyCodes]);
 
-  // Reset dirty flags when competition year changes
+  // Guard unsaved edits when competition year changes
   useEffect(() => {
+    if (prevYearRef.current === year) return;
+    prevYearRef.current = year;
+    setConfirmResetCode('');
+    setConfirmDeleteTarget(null);
+    setPendingSwitchCode('');
+    if (dirtyCodes.size > 0) {
+      setPendingYearDiscard(true);
+      setLocalNotice('');
+      return;
+    }
     setDirtyCodes(new Set());
     setDraftsByCode(buildInitialDraftsMap(categories, year));
-    setConfirmResetCode('');
+    setPendingYearDiscard(false);
     setLocalNotice('');
     setLocalError('');
   }, [year]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -130,9 +187,10 @@ export default function AdminCriteriaTreeEditor({
     if (!activeCode) return;
     setLocalNotice('');
     setLocalError('');
+    setConfirmDeleteTarget(null);
     setDraftsByCode((prev) => {
-      const current = prev[activeCode] ? cloneCriteriaTree(prev[activeCode]) : null;
-      const nextTree = updater(current);
+      const current = prev[activeCode] ? cloneTreePreservingUids(prev[activeCode]) : null;
+      const nextTree = attachStableUids(updater(current));
       return { ...prev, [activeCode]: nextTree };
     });
     setDirtyCodes((prev) => {
@@ -147,13 +205,16 @@ export default function AdminCriteriaTreeEditor({
       getDefaultCriteriaTree2570(activeCode) ||
       getDefaultCriteriaTree2570(CATEGORY_META_2570[0].code);
     if (!template) return;
-    updateActiveTree(() => template);
+    updateActiveTree(() => attachStableUids(template));
   };
 
   const handleAddSection = () => {
     updateActiveTree((tree) => {
       if (!tree) return tree;
-      const newSec = createNewSectionTemplate(tree.sections);
+      const newSec = {
+        ...createNewSectionTemplate(tree.sections),
+        _uid: createStableUid('sec'),
+      };
       return {
         ...tree,
         sections: [...tree.sections, newSec],
@@ -161,14 +222,14 @@ export default function AdminCriteriaTreeEditor({
     });
   };
 
-  const handleUpdateSection = (sectionIndex, field, value) => {
+  const handleUpdateSection = (secUid, field, value) => {
     updateActiveTree((tree) => {
       if (!tree) return tree;
-      const targetSec = tree.sections[sectionIndex];
+      const targetSec = tree.sections.find((s) => s._uid === secUid);
       if (!targetSec) return tree;
       const oldCode = targetSec.code;
-      const nextSections = tree.sections.map((sec, idx) => {
-        if (idx !== sectionIndex) return sec;
+      const nextSections = tree.sections.map((sec) => {
+        if (sec._uid !== secUid) return sec;
         if (field === 'code') {
           return { ...sec, code: value, id: `sec_${value}` };
         }
@@ -184,30 +245,55 @@ export default function AdminCriteriaTreeEditor({
     });
   };
 
-  const handleRemoveSection = (sectionCode) => {
+  const handleRequestRemoveSection = (sec) => {
+    if (!activeTree) return;
+    const hasChildren = activeTree.leaves.some((l) => l.parentCode === sec.code);
+    if (hasChildren) {
+      setLocalError(
+        `ไม่สามารถลบหัวข้อหลักที่ "${sec.code}" ได้เนื่องจากยังมีเกณฑ์ย่อยอยู่ กรุณาลบหรือย้ายเกณฑ์ย่อยออกก่อน`
+      );
+      setConfirmDeleteTarget(null);
+      return;
+    }
+    setLocalError('');
+    setConfirmDeleteTarget({
+      type: 'section',
+      uid: sec._uid,
+      code: sec.code,
+      title: sec.title,
+    });
+  };
+
+  const handleRemoveSection = (secUid) => {
     updateActiveTree((tree) => {
       if (!tree) return tree;
-      const hasChildren = tree.leaves.some((l) => l.parentCode === sectionCode);
+      const target = tree.sections.find((s) => s._uid === secUid);
+      if (!target) return tree;
+      const hasChildren = tree.leaves.some((l) => l.parentCode === target.code);
       if (hasChildren) {
         setLocalError(
-          `ไม่สามารถลบด้านที่ "${sectionCode}" ได้เนื่องจากยังมีข้อประเมินย่อยอยู่ กรุณาลบหรือย้ายข้อประเมินย่อยออกก่อน`
+          `ไม่สามารถลบหัวข้อหลักที่ "${target.code}" ได้เนื่องจากยังมีเกณฑ์ย่อยอยู่ กรุณาลบหรือย้ายเกณฑ์ย่อยออกก่อน`
         );
         return tree;
       }
       return {
         ...tree,
-        sections: tree.sections.filter((s) => s.code !== sectionCode),
+        sections: tree.sections.filter((s) => s._uid !== secUid),
       };
     });
   };
 
   const handleAddLeaf = (parentCode) => {
+    const newUid = createStableUid('leaf');
     updateActiveTree((tree) => {
       if (!tree) return tree;
-      const newLeaf = createNewLeafTemplate(parentCode, tree.leaves);
+      const newLeaf = {
+        ...createNewLeafTemplate(parentCode, tree.leaves),
+        _uid: newUid,
+      };
       setExpandedLeaves((prev) => {
         const next = new Set(prev);
-        next.add(newLeaf.code);
+        next.add(newUid);
         return next;
       });
       return {
@@ -217,35 +303,53 @@ export default function AdminCriteriaTreeEditor({
     });
   };
 
-  const handleUpdateLeaf = (leafCode, updater) => {
+  const handleUpdateLeaf = (leafUid, updater) => {
     updateActiveTree((tree) => {
       if (!tree) return tree;
       return {
         ...tree,
         leaves: tree.leaves.map((leaf) =>
-          leaf.code === leafCode ? updater(leaf) : leaf
+          leaf._uid === leafUid ? updater(leaf) : leaf
         ),
       };
     });
   };
 
-  const handleRemoveLeaf = (leafCode) => {
+  const handleRemoveLeaf = (leafUid) => {
     updateActiveTree((tree) => {
       if (!tree) return tree;
       return {
         ...tree,
-        leaves: tree.leaves.filter((leaf) => leaf.code !== leafCode),
+        leaves: tree.leaves.filter((leaf) => leaf._uid !== leafUid),
       };
     });
   };
 
-  const toggleLeafExpand = (leafCode) => {
+  const toggleLeafExpand = (leafUid) => {
     setExpandedLeaves((prev) => {
       const next = new Set(prev);
-      if (next.has(leafCode)) next.delete(leafCode);
-      else next.add(leafCode);
+      if (next.has(leafUid)) next.delete(leafUid);
+      else next.add(leafUid);
       return next;
     });
+  };
+
+  const applyCategorySwitch = (targetCode) => {
+    setSelectedCode(targetCode);
+    setPendingSwitchCode('');
+    setConfirmResetCode('');
+    setConfirmDeleteTarget(null);
+    setLocalNotice('');
+    setLocalError('');
+  };
+
+  const handleCategoryTabClick = (targetCode) => {
+    if (targetCode === activeCode) return;
+    if (dirtyCodes.has(activeCode)) {
+      setPendingSwitchCode(targetCode);
+      return;
+    }
+    applyCategorySwitch(targetCode);
   };
 
   const handleSaveCategoryTree = async () => {
@@ -289,7 +393,7 @@ export default function AdminCriteriaTreeEditor({
       );
       const data = await res.json();
       if (data.success) {
-        const savedTree = normalizeCriteriaTree(data.criteriaTree || normalized);
+        const savedTree = attachStableUids(normalizeCriteriaTree(data.criteriaTree || normalized));
         setDraftsByCode((prev) => ({ ...prev, [activeCode]: savedTree }));
         setDirtyCodes((prev) => {
           const next = new Set(prev);
@@ -324,9 +428,10 @@ export default function AdminCriteriaTreeEditor({
     if (typeof onReset === 'function') {
       try {
         const returnedTree = await onReset(activeCode);
-        const resolved =
+        const resolved = attachStableUids(
           normalizeCriteriaTree(returnedTree) ||
-          getDefaultCriteriaTree2570(activeCode);
+          getDefaultCriteriaTree2570(activeCode)
+        );
         if (resolved) {
           setDraftsByCode((prev) => ({ ...prev, [activeCode]: resolved }));
         }
@@ -367,9 +472,10 @@ export default function AdminCriteriaTreeEditor({
       );
       const data = await res.json();
       if (data.success) {
-        const resetTree =
+        const resetTree = attachStableUids(
           normalizeCriteriaTree(data.criteriaTree) ||
-          getDefaultCriteriaTree2570(activeCode);
+          getDefaultCriteriaTree2570(activeCode)
+        );
         setDraftsByCode((prev) => ({ ...prev, [activeCode]: resetTree }));
         setDirtyCodes((prev) => {
           const next = new Set(prev);
@@ -400,10 +506,10 @@ export default function AdminCriteriaTreeEditor({
       <div className="eas-editor-header">
         <div>
           <h3 style={{ margin: 0, color: 'var(--ink-primary)', fontSize: '1rem' }}>
-            จัดการต้นไม้เกณฑ์คะแนนรายหมวด (EAS Leaf-Weighting Tree) ประจำปี {year}
+            จัดการโครงสร้างเกณฑ์คะแนนรายหมวด ประจำปี {year}
           </h3>
           <p style={{ margin: '4px 0 0 0', fontSize: '0.82rem', color: 'var(--ink-secondary)' }}>
-            กำหนดหัวข้อหลัก (Section น้ำหนัก 0%) และข้อประเมินย่อย (Leaf) พร้อมน้ำหนักแยกตามรอบ ROUND_1, ROUND_2, ROUND_3 (ผลรวมแต่ละรอบต้องเท่ากับ 100% พอดี)
+            กำหนดหัวข้อหลัก (น้ำหนัก 0%) และเกณฑ์ย่อย พร้อมน้ำหนักคะแนนแยกตามรอบการแข่งขัน (ผลรวมแต่ละรอบต้องเท่ากับ 100% พอดี)
           </p>
         </div>
       </div>
@@ -423,16 +529,26 @@ export default function AdminCriteriaTreeEditor({
               role="tab"
               aria-selected={isSelected}
               className={`eas-editor-cat-tab ${isSelected ? 'is-active' : ''}`}
-              onClick={() => {
-                setSelectedCode(cat.code);
-                setConfirmResetCode('');
-                setLocalNotice('');
-                setLocalError('');
-              }}
+              onClick={() => handleCategoryTabClick(cat.code)}
             >
               <div className="eas-editor-cat-tab-title">
                 <span>{cat.nameTh}</span>
-                {isDirty && <span className="eas-dirty-dot" title="มีการแก้ไขที่ยังไม่บันทึก" />}
+                {isDirty && (
+                  <span
+                    className="eas-dirty-badge"
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                      fontSize: '0.75rem',
+                      fontWeight: 700,
+                      color: 'var(--kmutnb-vermilion)',
+                    }}
+                  >
+                    <span className="eas-dirty-dot" aria-hidden="true" />
+                    <span>ยังไม่ได้บันทึก</span>
+                  </span>
+                )}
               </div>
               {sums ? (
                 <div className="eas-editor-round-badges">
@@ -450,13 +566,102 @@ export default function AdminCriteriaTreeEditor({
                 </div>
               ) : (
                 <div className="eas-editor-round-badges">
-                  <span className="eas-mini-sum-badge is-legacy">Legacy Flat</span>
+                  <span className="eas-mini-sum-badge is-legacy">เกณฑ์รวมแบบเดิม</span>
                 </div>
               )}
             </button>
           );
         })}
       </div>
+
+      {pendingSwitchCode && (
+        <div
+          role="alertdialog"
+          aria-label="ยืนยันการสลับหมวดเมื่อมีการแก้ไขค้างอยู่"
+          className="editorial-alert-warn"
+          style={{
+            marginBottom: '12px',
+            padding: '12px 14px',
+            borderRadius: '10px',
+            background: 'var(--status-warn-bg)',
+            border: '1px solid var(--status-warn-border)',
+            color: 'var(--status-warn-ink)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '10px',
+            flexWrap: 'wrap',
+          }}
+        >
+          <span style={{ fontSize: '0.84rem', fontWeight: 600 }}>
+            หมวด &ldquo;{activeCategory?.nameTh}&rdquo; มีการแก้ไขที่ยังไม่ได้บันทึก ต้องการสลับหมวดหรือไม่? (แบบร่างในหมวดนี้จะถูกพักไว้จนกว่าคุณจะกดบันทึกหรือรีเฟรช)
+          </span>
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="btn-solid-primary"
+              style={{ minHeight: '44px', padding: '6px 12px', fontSize: '0.8rem' }}
+              onClick={() => applyCategorySwitch(pendingSwitchCode)}
+            >
+              สลับหมวด
+            </button>
+            <button
+              type="button"
+              className="btn-outline-editorial"
+              style={{ minHeight: '44px', padding: '6px 12px', fontSize: '0.8rem' }}
+              onClick={() => setPendingSwitchCode('')}
+            >
+              อยู่หน้าเดิมเพื่อบันทึก
+            </button>
+          </div>
+        </div>
+      )}
+
+      {pendingYearDiscard && (
+        <div
+          role="alert"
+          style={{
+            marginBottom: '12px',
+            padding: '12px 14px',
+            borderRadius: '10px',
+            background: 'var(--status-warn-bg)',
+            border: '1px solid var(--status-warn-border)',
+            color: 'var(--status-warn-ink)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '10px',
+            flexWrap: 'wrap',
+          }}
+        >
+          <span style={{ fontSize: '0.84rem', fontWeight: 600 }}>
+            เปลี่ยนปีการศึกษาเป็น {year} แล้ว แต่ยังมีแบบร่างที่ยังไม่ได้บันทึกจากปีก่อนหน้า
+          </span>
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="btn-solid-primary"
+              style={{ minHeight: '44px', padding: '6px 12px', fontSize: '0.8rem' }}
+              onClick={() => {
+                setDirtyCodes(new Set());
+                setDraftsByCode(buildInitialDraftsMap(categories, year));
+                setPendingYearDiscard(false);
+                setLocalNotice(`โหลดโครงสร้างเกณฑ์คะแนนของปี พ.ศ. ${year} แล้ว`);
+              }}
+            >
+              โหลดเกณฑ์ปี {year} (ล้างการแก้ไขเดิม)
+            </button>
+            <button
+              type="button"
+              className="btn-outline-editorial"
+              style={{ minHeight: '44px', padding: '6px 12px', fontSize: '0.8rem' }}
+              onClick={() => setPendingYearDiscard(false)}
+            >
+              เก็บการแก้ไขเดิมไว้ต่อ
+            </button>
+          </div>
+        </div>
+      )}
 
       {localNotice && (
         <div role="status" className="editorial-alert-success" style={{ marginBottom: '12px' }}>
@@ -519,7 +724,7 @@ export default function AdminCriteriaTreeEditor({
                 onClick={handleAddSection}
               >
                 <Plus className="w-4 h-4" />
-                <span>เพิ่มด้านหลัก (Section)</span>
+                <span>เพิ่มหัวข้อหลัก</span>
               </button>
 
               {confirmResetCode === activeCode ? (
@@ -580,7 +785,7 @@ export default function AdminCriteriaTreeEditor({
           {!validation.valid && (
             <div className="editorial-alert-error" role="alert" style={{ marginBottom: '14px' }}>
               <div style={{ fontWeight: 700, marginBottom: '4px' }}>
-                ไม่สามารถบันทึกได้ — กรุณาแก้ไขข้อผิดพลาดต่อไปนี้ (ผลรวมทุก Round ต้องเท่ากับ 100%):
+                ไม่สามารถบันทึกได้ — กรุณาแก้ไขข้อผิดพลาดต่อไปนี้ (ผลรวมแต่ละรอบต้องเท่ากับ 100%):
               </div>
               <ul style={{ margin: 0, paddingLeft: '20px', fontSize: '0.8rem' }}>
                 {validation.errors.map((err, idx) => (
@@ -594,38 +799,43 @@ export default function AdminCriteriaTreeEditor({
           <div className="eas-editor-sections-list">
             {rollups.map((rollup) => {
               const sec = rollup.section;
-              const secIndex = activeTree.sections.findIndex(
-                (s) => s.code === sec.code
-              );
+              const secUid = sec._uid || sec.id || sec.code;
+              const secCodeId = `${baseId}-sec-code-${secUid}`;
+              const secTitleId = `${baseId}-sec-title-${secUid}`;
+              const isConfirmingSectionDelete =
+                confirmDeleteTarget?.type === 'section' && confirmDeleteTarget.uid === secUid;
+
               return (
-                <div key={sec.id || secIndex} className="eas-editor-section-card">
+                <div key={secUid} className="eas-editor-section-card">
                   <div className="eas-editor-section-head">
                     <div className="eas-editor-section-fields">
-                      <div className="eas-field-inline" style={{ width: '84px' }}>
-                        <label className="form-label" style={{ fontSize: '0.72rem' }}>
-                          รหัส Section
+                      <div className="eas-field-inline" style={{ width: '84px', flexShrink: 0 }}>
+                        <label htmlFor={secCodeId} className="form-label" style={{ fontSize: '0.75rem' }}>
+                          รหัสหัวข้อหลัก
                         </label>
                         <input
+                          id={secCodeId}
                           type="text"
                           className="form-input eas-num rubric-weight-val"
-                          aria-label={`รหัส Section ${sec.code}`}
+                          aria-label={`รหัสหัวข้อหลัก ${sec.code}`}
                           value={sec.code}
                           onChange={(e) =>
-                            handleUpdateSection(secIndex, 'code', e.target.value)
+                            handleUpdateSection(sec._uid, 'code', e.target.value)
                           }
                         />
                       </div>
-                      <div className="eas-field-inline" style={{ flex: 1, minWidth: '220px' }}>
-                        <label className="form-label" style={{ fontSize: '0.72rem' }}>
-                          ชื่อหัวข้อหลัก (Section • น้ำหนัก 0%)
+                      <div className="eas-field-inline" style={{ flex: '1 1 180px', minWidth: 0 }}>
+                        <label htmlFor={secTitleId} className="form-label" style={{ fontSize: '0.75rem' }}>
+                          ชื่อหัวข้อหลัก (น้ำหนัก 0%)
                         </label>
                         <input
+                          id={secTitleId}
                           type="text"
                           className="form-input"
                           aria-label={`ชื่อหัวข้อหลัก ${sec.code}`}
                           value={sec.title}
                           onChange={(e) =>
-                            handleUpdateSection(secIndex, 'title', e.target.value)
+                            handleUpdateSection(sec._uid, 'title', e.target.value)
                           }
                         />
                       </div>
@@ -650,17 +860,44 @@ export default function AdminCriteriaTreeEditor({
                         onClick={() => handleAddLeaf(sec.code)}
                       >
                         <Plus className="w-3.5 h-3.5" />
-                        <span>เพิ่มข้อย่อย</span>
+                        <span>เพิ่มเกณฑ์ย่อย</span>
                       </button>
-                      <button
-                        type="button"
-                        className="admin-list-remove-btn"
-                        aria-label={`ลบ Section ${sec.code}`}
-                        title="ลบ Section (ต้องไม่มีข้อย่อยเหลืออยู่)"
-                        onClick={() => handleRemoveSection(sec.code)}
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                      {isConfirmingSectionDelete ? (
+                        <div style={{ display: 'inline-flex', gap: '6px', flexWrap: 'wrap' }}>
+                          <button
+                            type="button"
+                            className="btn-solid-primary"
+                            style={{
+                              minHeight: '44px',
+                              padding: '5px 10px',
+                              fontSize: '0.78rem',
+                              background: 'var(--status-error-ink)',
+                            }}
+                            onClick={() => handleRemoveSection(sec._uid)}
+                          >
+                            ยืนยันลบหัวข้อหลัก
+                          </button>
+                          <button
+                            type="button"
+                            className="btn-outline-editorial"
+                            style={{ minHeight: '44px', padding: '5px 10px', fontSize: '0.78rem' }}
+                            onClick={() => setConfirmDeleteTarget(null)}
+                          >
+                            ยกเลิก
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          className="admin-list-remove-btn"
+                          style={{ minWidth: '44px', minHeight: '44px' }}
+                          aria-label={`ลบหัวข้อหลัก ${sec.code}`}
+                          title="ลบหัวข้อหลัก (ต้องไม่มีเกณฑ์ย่อยเหลืออยู่)"
+                          onClick={() => handleRequestRemoveSection(sec)}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
                     </div>
                   </div>
 
@@ -668,39 +905,55 @@ export default function AdminCriteriaTreeEditor({
                   <div className="eas-editor-leaves-list">
                     {rollup.leaves.length === 0 ? (
                       <div className="eas-editor-empty-leaves">
-                        ยังไม่มีข้อประเมินย่อยในด้านนี้ — กด &ldquo;เพิ่มข้อย่อย&rdquo; เพื่อสร้าง Leaf
+                        ยังไม่มีเกณฑ์ย่อยในหัวข้อนี้ — กด &ldquo;เพิ่มเกณฑ์ย่อย&rdquo; เพื่อสร้างรายการใหม่
                       </div>
                     ) : (
                       rollup.leaves.map((leaf) => {
-                        const isExpanded = expandedLeaves.has(leaf.code);
+                        const leafUid = leaf._uid || leaf.id || leaf.code;
+                        const isExpanded = expandedLeaves.has(leafUid);
+                        const leafCodeId = `${baseId}-leaf-code-${leafUid}`;
+                        const leafTitleId = `${baseId}-leaf-title-${leafUid}`;
+                        const leafEvidenceId = `${baseId}-leaf-ev-${leafUid}`;
+                        const leafParentId = `${baseId}-leaf-parent-${leafUid}`;
+                        const isConfirmingLeafDelete =
+                          confirmDeleteTarget?.type === 'leaf' && confirmDeleteTarget.uid === leafUid;
+
                         return (
-                          <div key={leaf.id || leaf.code} className="eas-editor-leaf-card">
+                          <div key={leafUid} className="eas-editor-leaf-card">
                             <div className="eas-editor-leaf-row">
                               <div className="eas-editor-leaf-ident">
+                                <label htmlFor={leafCodeId} className="sr-only">
+                                  รหัสเกณฑ์ย่อย {leaf.code}
+                                </label>
                                 <input
+                                  id={leafCodeId}
                                   type="text"
                                   className="form-input eas-num rubric-weight-val"
-                                  style={{ width: '76px', fontWeight: 700 }}
-                                  aria-label={`รหัสข้อย่อย ${leaf.code}`}
+                                  style={{ width: '76px', flexShrink: 0, fontWeight: 700 }}
+                                  aria-label={`รหัสเกณฑ์ย่อย ${leaf.code}`}
                                   value={leaf.code}
                                   onChange={(e) => {
                                     const nextCode = e.target.value;
-                                    handleUpdateLeaf(leaf.code, (l) => ({
+                                    handleUpdateLeaf(leaf._uid, (l) => ({
                                       ...l,
                                       code: nextCode,
                                       id: nextCode,
                                     }));
                                   }}
                                 />
+                                <label htmlFor={leafTitleId} className="sr-only">
+                                  ชื่อเกณฑ์ย่อย {leaf.code}
+                                </label>
                                 <input
+                                  id={leafTitleId}
                                   type="text"
                                   className="form-input"
-                                  style={{ flex: 1, minWidth: '200px' }}
-                                  aria-label={`ชื่อข้อประเมิน ${leaf.code}`}
+                                  style={{ flex: '1 1 180px', minWidth: 0 }}
+                                  aria-label={`ชื่อเกณฑ์ย่อย ${leaf.code}`}
                                   value={leaf.title}
                                   onChange={(e) => {
                                     const val = e.target.value;
-                                    handleUpdateLeaf(leaf.code, (l) => ({
+                                    handleUpdateLeaf(leaf._uid, (l) => ({
                                       ...l,
                                       title: val,
                                     }));
@@ -709,30 +962,36 @@ export default function AdminCriteriaTreeEditor({
                               </div>
 
                               <div className="eas-editor-leaf-weights">
-                                {EVAL_ROUNDS.map((r) => (
-                                  <label key={r} className="eas-weight-input-box">
-                                    <span>{ROUND_META[r].shortLabel} (%)</span>
-                                    <input
-                                      type="number"
-                                      min="0"
-                                      max="100"
-                                      step="0.5"
-                                      className="form-input eas-num rubric-weight-val"
-                                      aria-label={`น้ำหนัก ${r} ของข้อ ${leaf.code}`}
-                                      value={leaf.roundWeights?.[r] ?? 0}
-                                      onChange={(e) => {
-                                        const num = e.target.value === '' ? 0 : Number(e.target.value);
-                                        handleUpdateLeaf(leaf.code, (l) => ({
-                                          ...l,
-                                          roundWeights: {
-                                            ...l.roundWeights,
-                                            [r]: Number.isFinite(num) ? num : 0,
-                                          },
-                                        }));
-                                      }}
-                                    />
-                                  </label>
-                                ))}
+                                {EVAL_ROUNDS.map((r) => {
+                                  const weightId = `${baseId}-leaf-w-${leafUid}-${r}`;
+                                  return (
+                                    <div key={r} className="eas-weight-input-box">
+                                      <label htmlFor={weightId}>
+                                        {ROUND_META[r].shortLabel} (%)
+                                      </label>
+                                      <input
+                                        id={weightId}
+                                        type="number"
+                                        min="0"
+                                        max="100"
+                                        step="0.5"
+                                        className="form-input eas-num rubric-weight-val"
+                                        aria-label={`น้ำหนัก ${ROUND_META[r].shortLabel} ของเกณฑ์ย่อย ${leaf.code}`}
+                                        value={leaf.roundWeights?.[r] ?? 0}
+                                        onChange={(e) => {
+                                          const num = e.target.value === '' ? 0 : Number(e.target.value);
+                                          handleUpdateLeaf(leaf._uid, (l) => ({
+                                            ...l,
+                                            roundWeights: {
+                                              ...l.roundWeights,
+                                              [r]: Number.isFinite(num) ? num : 0,
+                                            },
+                                          }));
+                                        }}
+                                      />
+                                    </div>
+                                  );
+                                })}
                               </div>
 
                               <div className="eas-editor-leaf-actions">
@@ -741,7 +1000,7 @@ export default function AdminCriteriaTreeEditor({
                                   className="btn-outline-editorial"
                                   style={{ minHeight: '44px', padding: '5px 10px', fontSize: '0.78rem' }}
                                   aria-expanded={isExpanded}
-                                  onClick={() => toggleLeafExpand(leaf.code)}
+                                  onClick={() => toggleLeafExpand(leafUid)}
                                 >
                                   {isExpanded ? (
                                     <ChevronDown className="w-4 h-4" />
@@ -750,14 +1009,48 @@ export default function AdminCriteriaTreeEditor({
                                   )}
                                   <span>หลักฐาน &amp; รูบริก 0–5</span>
                                 </button>
-                                <button
-                                  type="button"
-                                  className="admin-list-remove-btn"
-                                  aria-label={`ลบข้อประเมิน ${leaf.code}`}
-                                  onClick={() => handleRemoveLeaf(leaf.code)}
-                                >
-                                  <Trash2 className="w-4 h-4" />
-                                </button>
+                                {isConfirmingLeafDelete ? (
+                                  <div style={{ display: 'inline-flex', gap: '6px', flexWrap: 'wrap' }}>
+                                    <button
+                                      type="button"
+                                      className="btn-solid-primary"
+                                      style={{
+                                        minHeight: '44px',
+                                        padding: '5px 10px',
+                                        fontSize: '0.78rem',
+                                        background: 'var(--status-error-ink)',
+                                      }}
+                                      onClick={() => handleRemoveLeaf(leaf._uid)}
+                                    >
+                                      ยืนยันลบ
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="btn-outline-editorial"
+                                      style={{ minHeight: '44px', padding: '5px 10px', fontSize: '0.78rem' }}
+                                      onClick={() => setConfirmDeleteTarget(null)}
+                                    >
+                                      ยกเลิก
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    className="admin-list-remove-btn"
+                                    style={{ minWidth: '44px', minHeight: '44px' }}
+                                    aria-label={`ลบเกณฑ์ย่อย ${leaf.code}`}
+                                    onClick={() =>
+                                      setConfirmDeleteTarget({
+                                        type: 'leaf',
+                                        uid: leafUid,
+                                        code: leaf.code,
+                                        title: leaf.title,
+                                      })
+                                    }
+                                  >
+                                    <Trash2 className="w-4 h-4" />
+                                  </button>
+                                )}
                               </div>
                             </div>
 
@@ -765,66 +1058,87 @@ export default function AdminCriteriaTreeEditor({
                             {isExpanded && (
                               <div className="eas-editor-leaf-details">
                                 <div className="eas-editor-detail-top">
-                                  <div className="form-group" style={{ flex: 1, marginBottom: 0 }}>
-                                    <label className="form-label" style={{ fontSize: '0.76rem' }}>
-                                      แนวทางหลักฐานประกอบการประเมิน (Evidence Guide)
+                                  <div className="form-group" style={{ flex: '1 1 220px', minWidth: 0, marginBottom: 0 }}>
+                                    <label
+                                      htmlFor={leafEvidenceId}
+                                      className="form-label"
+                                      style={{ fontSize: '0.76rem' }}
+                                    >
+                                      แนวทางหลักฐานประกอบการประเมิน
                                     </label>
                                     <textarea
+                                      id={leafEvidenceId}
                                       rows={2}
                                       className="form-input"
+                                      aria-label={`แนวทางหลักฐานประกอบการประเมินของเกณฑ์ย่อย ${leaf.code}`}
                                       value={leaf.evidenceGuide || ''}
                                       onChange={(e) => {
                                         const val = e.target.value;
-                                        handleUpdateLeaf(leaf.code, (l) => ({
+                                        handleUpdateLeaf(leaf._uid, (l) => ({
                                           ...l,
                                           evidenceGuide: val,
                                         }));
                                       }}
                                     />
                                   </div>
-                                  <div className="form-group" style={{ width: '160px', marginBottom: 0 }}>
-                                    <label className="form-label" style={{ fontSize: '0.76rem' }}>
-                                      ย้ายไป Section
+                                  <div
+                                    className="form-group"
+                                    style={{
+                                      flex: '0 1 200px',
+                                      minWidth: '140px',
+                                      maxWidth: '100%',
+                                      marginBottom: 0,
+                                    }}
+                                  >
+                                    <label
+                                      htmlFor={leafParentId}
+                                      className="form-label"
+                                      style={{ fontSize: '0.76rem' }}
+                                    >
+                                      ย้ายไปหัวข้อหลัก
                                     </label>
-                                    <select
-                                      className="form-input"
-                                      aria-label={`ย้ายข้อ ${leaf.code} ไป Section`}
+                                    <EditorialSelect
+                                      id={leafParentId}
+                                      size="compact"
+                                      ariaLabel={`ย้ายเกณฑ์ย่อย ${leaf.code} ไปหัวข้อหลัก`}
                                       value={leaf.parentCode}
-                                      onChange={(e) => {
-                                        const nextParent = e.target.value;
-                                        handleUpdateLeaf(leaf.code, (l) => ({
+                                      options={activeTree.sections.map((s) => ({
+                                        value: s.code,
+                                        label: `ด้านที่ ${s.code}`,
+                                        description: s.title || undefined,
+                                      }))}
+                                      onChange={(nextParent) => {
+                                        handleUpdateLeaf(leaf._uid, (l) => ({
                                           ...l,
                                           parentCode: nextParent,
                                         }));
                                       }}
-                                    >
-                                      {activeTree.sections.map((s) => (
-                                        <option key={s.code} value={s.code}>
-                                          ด้านที่ {s.code}
-                                        </option>
-                                      ))}
-                                    </select>
+                                    />
                                   </div>
                                 </div>
 
                                 <div className="eas-editor-rubric-grid">
                                   {EAS_SCORE_LEVELS.map((lvl) => {
                                     const key = String(lvl.score);
+                                    const rubricId = `${baseId}-leaf-rubric-${leafUid}-${key}`;
                                     return (
                                       <div key={key} className="eas-editor-rubric-item">
                                         <label
+                                          htmlFor={rubricId}
                                           className="form-label"
-                                          style={{ fontSize: '0.74rem', marginBottom: '4px' }}
+                                          style={{ fontSize: '0.75rem', marginBottom: '4px' }}
                                         >
                                           ระดับ {lvl.score} — {lvl.labelTh}
                                         </label>
                                         <input
+                                          id={rubricId}
                                           type="text"
                                           className="form-input"
+                                          aria-label={`คำอธิบายเกณฑ์ระดับ ${lvl.score} (${lvl.labelTh}) ของเกณฑ์ย่อย ${leaf.code}`}
                                           value={leaf.rubricGuide?.[key] || ''}
                                           onChange={(e) => {
                                             const val = e.target.value;
-                                            handleUpdateLeaf(leaf.code, (l) => ({
+                                            handleUpdateLeaf(leaf._uid, (l) => ({
                                               ...l,
                                               rubricGuide: {
                                                 ...l.rubricGuide,

@@ -10,6 +10,8 @@ import {
   detectArtifactPreviewKind,
   extractArtifactDisplayName,
   validateVideoUrl,
+  isServerUploadUrl,
+  isExternalArtifactUrl,
 } from './artifactUploadUtils.js';
 
 test('ARTIFACT_SLOT_CONFIG defines all 5 competition artifact slots with extensions and maxSizeBytes', () => {
@@ -89,6 +91,22 @@ test('detectArtifactPreviewKind and extractArtifactDisplayName identify file typ
     extractArtifactDisplayName('/api/uploads/files/2569/proposal/179389-a1b2c3d4-kmutnb_proposal.pdf'),
     'kmutnb_proposal.pdf'
   );
+  assert.equal(
+    extractArtifactDisplayName('https://www.youtube.com/watch?v=dQw4w9WgXcQ'),
+    'ลิงก์วิดีโอ YouTube'
+  );
+  assert.equal(
+    extractArtifactDisplayName('https://drive.google.com/file/d/123/view?usp=sharing'),
+    'ลิงก์ไฟล์ Google Drive'
+  );
+  assert.equal(
+    extractArtifactDisplayName('https://cdn.example.org/videos/prototype-demo.mp4'),
+    'prototype-demo.mp4'
+  );
+  assert.equal(isServerUploadUrl('/api/uploads/files/2570/video/123-demo.mp4'), true);
+  assert.equal(isExternalArtifactUrl('/api/uploads/files/2570/video/123-demo.mp4'), false);
+  assert.equal(isExternalArtifactUrl('https://www.youtube.com/watch?v=abc'), true);
+  assert.equal(isServerUploadUrl('https://www.youtube.com/watch?v=abc'), false);
 });
 
 test('ArtifactUploadField.jsx uses useDropzone from react-dropzone, XMLHttpRequest upload progress, 2-mode video input, and student-friendly Editorial copy', () => {
@@ -96,6 +114,13 @@ test('ArtifactUploadField.jsx uses useDropzone from react-dropzone, XMLHttpReque
   const code = fs.readFileSync(compPath, 'utf8');
   assert.match(code, /useDropzone/);
   assert.match(code, /XMLHttpRequest/);
+  assert.match(code, /AbortController/);
+  assert.match(code, /handleCancelUpload/);
+  assert.match(code, /handleLinkInputBlur/);
+  assert.match(code, /noClick:\s*true/);
+  assert.match(code, /noKeyboard:\s*true/);
+  assert.match(code, /--status-success-text/);
+  assert.doesNotMatch(code, /#15803D/i);
   assert.match(code, /\/uploads\/artifact/);
   assert.match(code, /อัปโหลดไฟล์วิดีโอ/);
   assert.match(code, /วางลิงก์/);

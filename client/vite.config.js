@@ -1,6 +1,5 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
-import tailwindcss from '@tailwindcss/vite'
 
 const siteOrigin = (process.env.VITE_SITE_URL || 'https://technopark.kmutnb.ac.th').replace(/\/+$/, '')
 const trimmedBase = (process.env.VITE_BASE_PATH || '/innoawards/').replace(/^\/+|\/+$/g, '')
@@ -26,7 +25,6 @@ export default defineConfig({
   base: basePath,
   plugins: [
     react(),
-    tailwindcss(),
     injectAbsoluteOgUrls(),
   ],
   server: {

@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useEffect } from 'react';
+import React, { useState, useCallback, useEffect, useId, useRef } from 'react';
 import { useDropzone } from 'react-dropzone';
 import {
   FileText,
@@ -10,6 +10,7 @@ import {
   Layers,
   Link2,
   Upload,
+  X,
 } from 'lucide-react';
 import {
   ARTIFACT_SLOT_CONFIG,
@@ -18,9 +19,9 @@ import {
   detectArtifactPreviewKind,
   extractArtifactDisplayName,
   validateVideoUrl,
+  isServerUploadUrl,
+  isExternalArtifactUrl,
 } from './artifactUploadUtils';
-
-const isExternalHttpUrl = (val) => /^https?:\/\//i.test(String(val || '').trim());
 
 export default function ArtifactUploadField({
   slot = 'proposal',
@@ -40,25 +41,38 @@ export default function ArtifactUploadField({
 }) {
   const config = ARTIFACT_SLOT_CONFIG[slot] || ARTIFACT_SLOT_CONFIG.proposal;
   const supportsLinkMode = allowExternalLink !== undefined ? Boolean(allowExternalLink) : slot === 'video';
+  const generatedId = useId();
+  const controlId = id || `artifact-${slot}-${generatedId}`;
+  const labelId = `${controlId}-label`;
+  const fileInputId = `${controlId}-file`;
 
   const [inputMode, setInputMode] = useState(() =>
-    supportsLinkMode && isExternalHttpUrl(value) ? 'link' : 'upload'
+    supportsLinkMode && isExternalArtifactUrl(value) ? 'link' : 'upload'
   );
   const [linkDraft, setLinkDraft] = useState(() =>
-    isExternalHttpUrl(value) ? String(value).trim() : ''
+    isExternalArtifactUrl(value) ? String(value).trim() : ''
   );
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState(0);
   const [uploadError, setUploadError] = useState('');
   const [uploadedMeta, setUploadedMeta] = useState(null);
+  const abortControllerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+      }
+    };
+  }, []);
 
   useEffect(() => {
     const trimmed = String(value || '').trim();
     if (!supportsLinkMode) return;
-    if (isExternalHttpUrl(trimmed)) {
+    if (isExternalArtifactUrl(trimmed)) {
       setInputMode('link');
-      setLinkDraft((prev) => (prev === trimmed ? prev : trimmed));
-    } else if (trimmed.startsWith('/api/uploads/') || trimmed.startsWith('/uploads/')) {
+      setLinkDraft((prev) => (prev.trim() === trimmed ? prev : trimmed));
+    } else if (isServerUploadUrl(trimmed)) {
       setInputMode('upload');
     }
   }, [supportsLinkMode, value]);
@@ -71,6 +85,12 @@ export default function ArtifactUploadField({
         return;
       }
 
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+      }
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+
       setUploadError('');
       setUploading(true);
       setProgress(1);
@@ -80,7 +100,14 @@ export default function ArtifactUploadField({
 
       const sendFormDataWithXhr = (formData, onChunkProgress) =>
         new Promise((resolve) => {
+          if (controller.signal.aborted) {
+            resolve({ status: 0, parsed: null, networkError: false, aborted: true });
+            return;
+          }
           const xhr = new XMLHttpRequest();
+          const onAbort = () => xhr.abort();
+          controller.signal.addEventListener('abort', onAbort, { once: true });
+
           xhr.open('POST', endpoint, true);
 
           if (authToken) {
@@ -94,23 +121,42 @@ export default function ArtifactUploadField({
           };
 
           xhr.onload = () => {
+            controller.signal.removeEventListener('abort', onAbort);
             let parsed = null;
             try {
               parsed = JSON.parse(xhr.responseText || '{}');
             } catch {
               parsed = null;
             }
-            resolve({ status: xhr.status, parsed, networkError: false });
+            resolve({ status: xhr.status, parsed, networkError: false, aborted: false });
           };
 
           xhr.onerror = () => {
-            resolve({ status: 0, parsed: null, networkError: true });
+            controller.signal.removeEventListener('abort', onAbort);
+            resolve({ status: 0, parsed: null, networkError: true, aborted: false });
+          };
+
+          xhr.onabort = () => {
+            controller.signal.removeEventListener('abort', onAbort);
+            resolve({ status: 0, parsed: null, networkError: false, aborted: true });
           };
 
           xhr.send(formData);
         });
 
+      const handleAbortedUpload = () => {
+        if (abortControllerRef.current === controller) {
+          abortControllerRef.current = null;
+        }
+        setUploading(false);
+        setProgress(0);
+        setUploadError('');
+      };
+
       const handleSuccessResponse = (parsed) => {
+        if (abortControllerRef.current === controller) {
+          abortControllerRef.current = null;
+        }
         setUploading(false);
         setProgress(100);
         setUploadedMeta({
@@ -124,6 +170,9 @@ export default function ArtifactUploadField({
       };
 
       const handleFailureResponse = (status, parsed, networkError) => {
+        if (abortControllerRef.current === controller) {
+          abortControllerRef.current = null;
+        }
         setUploading(false);
         setProgress(0);
         if (networkError) {
@@ -148,6 +197,10 @@ export default function ArtifactUploadField({
         const uploadId = `${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
 
         for (let chunkIndex = 0; chunkIndex < totalChunks; chunkIndex++) {
+          if (controller.signal.aborted) {
+            handleAbortedUpload();
+            return;
+          }
           const start = chunkIndex * CHUNK_SIZE_BYTES;
           const end = Math.min(file.size, start + CHUNK_SIZE_BYTES);
           const blobSlice = file.slice(start, end);
@@ -167,11 +220,19 @@ export default function ArtifactUploadField({
 
           let result = null;
           for (let attempt = 0; attempt < 3; attempt++) {
+            if (controller.signal.aborted) {
+              handleAbortedUpload();
+              return;
+            }
             result = await sendFormDataWithXhr(formData, (loaded) => {
               const overallLoaded = start + loaded;
               const pct = Math.min(99, Math.max(1, Math.round((overallLoaded / file.size) * 100)));
               setProgress(pct);
             });
+            if (result.aborted || controller.signal.aborted) {
+              handleAbortedUpload();
+              return;
+            }
             if (
               !result.networkError &&
               result.status !== 502 &&
@@ -180,6 +241,11 @@ export default function ArtifactUploadField({
             ) {
               break;
             }
+          }
+
+          if (!result || result.aborted || controller.signal.aborted) {
+            handleAbortedUpload();
+            return;
           }
 
           const { status, parsed, networkError } = result;
@@ -203,13 +269,18 @@ export default function ArtifactUploadField({
       formData.append('year', String(year || '2570'));
       formData.append('file', file);
 
-      const { status, parsed, networkError } = await sendFormDataWithXhr(
+      const { status, parsed, networkError, aborted } = await sendFormDataWithXhr(
         formData,
         (loaded, total) => {
           const pct = Math.min(99, Math.max(1, Math.round((loaded / total) * 100)));
           setProgress(pct);
         }
       );
+
+      if (aborted || controller.signal.aborted) {
+        handleAbortedUpload();
+        return;
+      }
 
       if (status >= 200 && status < 300 && parsed?.success && parsed?.data?.url) {
         handleSuccessResponse(parsed);
@@ -241,48 +312,101 @@ export default function ArtifactUploadField({
     [config.extensionsLabel, config.maxSizeLabel, disabled, slot, uploadFileToServer, uploading]
   );
 
+  const handleCancelUpload = useCallback(() => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+    }
+    setUploading(false);
+    setProgress(0);
+    setUploadError('');
+  }, []);
+
   const { getRootProps, getInputProps, isDragActive, open } = useDropzone({
     onDrop,
     accept: config.accept,
     maxSize: config.maxSizeBytes,
     multiple: false,
     disabled: disabled || uploading,
-    noClick: Boolean(value),
+    noClick: true,
+    noKeyboard: true,
   });
+
+  const isLinkView = supportsLinkMode && inputMode === 'link';
+  const hasExternalLinkValue = isExternalArtifactUrl(value);
+  const hasUploadedFileValue = Boolean(value) && !(supportsLinkMode && hasExternalLinkValue);
 
   const handleLinkInputChange = (e) => {
     const nextRaw = e.target.value;
     setLinkDraft(nextRaw);
-    const check = validateVideoUrl(nextRaw);
-    if (!check.valid) {
-      setUploadError(check.error);
+    const trimmed = nextRaw.trim();
+    if (!trimmed) {
+      setUploadError('');
       if (onChange && value) {
         onChange('');
       }
       return;
     }
+    const check = validateVideoUrl(trimmed);
+    if (check.valid) {
+      setUploadError('');
+      if (onChange) {
+        onChange(check.normalized);
+      }
+    } else {
+      setUploadError('');
+    }
+  };
+
+  const handleLinkInputBlur = () => {
+    const trimmed = linkDraft.trim();
+    if (!trimmed) {
+      setUploadError('');
+      if (onChange && value) {
+        onChange('');
+      }
+      return;
+    }
+    const check = validateVideoUrl(trimmed);
+    if (!check.valid) {
+      setUploadError(check.error);
+      return;
+    }
     setUploadError('');
-    if (onChange) {
+    if (onChange && value !== check.normalized) {
       onChange(check.normalized);
     }
   };
 
-  const resolvedUrl = value ? (resolveUrl ? resolveUrl(value) : value) : '';
-  const previewKind = detectArtifactPreviewKind(value);
+  const resolvedUrl = hasUploadedFileValue ? (resolveUrl ? resolveUrl(value) : value) : '';
+  const previewKind = hasUploadedFileValue ? detectArtifactPreviewKind(value) : 'none';
   const displayName =
-    uploadedMeta?.originalName || extractArtifactDisplayName(value) || config.labelTh;
+    uploadedMeta?.originalName ||
+    (hasUploadedFileValue ? extractArtifactDisplayName(value) : '') ||
+    config.labelTh;
 
   return (
     <div className="form-group">
       {label && (
-        <label htmlFor={id} className="form-label">
-          {label}{' '}
-          {badgeText && (
-            <span style={{ color: badgeColor, fontSize: '0.78rem', fontWeight: 600 }}>
-              {badgeText}
-            </span>
-          )}
-        </label>
+        isLinkView ? (
+          <label htmlFor={controlId} id={labelId} className="form-label">
+            {label}{' '}
+            {badgeText && (
+              <span style={{ color: badgeColor, fontSize: '0.78rem', fontWeight: 600 }}>
+                {badgeText}
+              </span>
+            )}
+          </label>
+        ) : (
+          <span id={labelId} className="form-label" style={{ display: 'block' }}>
+            {label}{' '}
+            {badgeText && (
+              <span style={{ color: badgeColor, fontSize: '0.78rem', fontWeight: 600 }}>
+                {badgeText}
+              </span>
+            )}
+          </span>
+        )
       )}
 
       {supportsLinkMode && (
@@ -307,7 +431,7 @@ export default function ArtifactUploadField({
             onClick={() => {
               setInputMode('link');
               setUploadError('');
-              if (isExternalHttpUrl(value)) {
+              if (isExternalArtifactUrl(value)) {
                 setLinkDraft(String(value).trim());
               }
             }}
@@ -319,20 +443,21 @@ export default function ArtifactUploadField({
         </div>
       )}
 
-      {supportsLinkMode && inputMode === 'link' ? (
+      {isLinkView ? (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
           <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
             <input
-              id={id}
+              id={controlId}
               type="url"
               className="form-input"
               disabled={disabled}
               value={linkDraft}
               onChange={handleLinkInputChange}
+              onBlur={handleLinkInputBlur}
               placeholder="วางลิงก์ https://www.youtube.com/watch?v=... หรือ https://drive.google.com/..."
               style={{ flex: '1 1 260px' }}
             />
-            {isExternalHttpUrl(value) && (
+            {hasExternalLinkValue && (
               <a
                 href={value}
                 target="_blank"
@@ -344,7 +469,7 @@ export default function ArtifactUploadField({
                 <span>เปิดดูลิงก์</span>
               </a>
             )}
-            {(linkDraft || value) && (
+            {(linkDraft || hasExternalLinkValue) && (
               <button
                 type="button"
                 disabled={disabled}
@@ -361,23 +486,33 @@ export default function ArtifactUploadField({
               </button>
             )}
           </div>
-          {isExternalHttpUrl(value) && !uploadError && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.84rem', lineHeight: 1.65, color: '#15803D', fontWeight: 600 }}>
+          {linkDraft.trim() && !hasExternalLinkValue && !uploadError && (
+            <div style={{ fontSize: '0.8rem', lineHeight: 1.55, color: 'var(--ink-muted)' }}>
+              กรุณาวางลิงก์เต็มที่ขึ้นต้นด้วย https:// (เช่น YouTube หรือ Google Drive)
+            </div>
+          )}
+          {hasExternalLinkValue && !uploadError && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.84rem', lineHeight: 1.65, color: 'var(--status-success-text, var(--status-success-ink))', fontWeight: 600 }}>
               <CheckCircle2 className="w-4 h-4" style={{ flexShrink: 0 }} />
               <span>แนบลิงก์วิดีโอเรียบร้อยแล้ว โปรดตั้งค่าสิทธิ์การเข้าถึงเป็นสาธารณะหรือผู้ที่มีลิงก์</span>
+            </div>
+          )}
+          {isServerUploadUrl(value) && !linkDraft.trim() && (
+            <div style={{ fontSize: '0.8rem', lineHeight: 1.55, color: 'var(--ink-muted)' }}>
+              ขณะนี้มีไฟล์วิดีโอที่อัปโหลดไว้ในระบบแล้ว ({extractArtifactDisplayName(value)}) — หากวางลิงก์ใหม่จะแทนที่ไฟล์เดิม
             </div>
           )}
         </div>
       ) : (
         <div
-          {...getRootProps()}
+          {...getRootProps({ tabIndex: undefined })}
           className={`artifact-dropzone ${isDragActive ? 'drag-active' : ''} ${
-            value ? 'has-file' : ''
+            hasUploadedFileValue ? 'has-file' : ''
           } ${disabled ? 'is-disabled' : ''}`}
         >
-          <input {...getInputProps({ id })} />
+          <input {...getInputProps({ id: fileInputId, tabIndex: -1, 'aria-hidden': true })} />
 
-          {!value && !uploading && (
+          {!hasUploadedFileValue && !uploading && (
             <div className="artifact-dropzone-empty">
               <div className="artifact-dropzone-icon-badge">
                 {slot === 'video' ? (
@@ -396,14 +531,17 @@ export default function ArtifactUploadField({
                   รองรับไฟล์ <strong>{config.extensionsLabel}</strong> ขนาดไม่เกิน{' '}
                   <strong>{config.maxSizeLabel}</strong>
                 </div>
+                {supportsLinkMode && hasExternalLinkValue && (
+                  <div style={{ marginTop: '4px', fontSize: '0.78rem', color: 'var(--ink-muted)' }}>
+                    ขณะนี้แนบเป็นลิงก์วิดีโอภายนอกอยู่ ({extractArtifactDisplayName(value)}) — หากอัปโหลดไฟล์ใหม่จะแทนที่ลิงก์เดิม
+                  </div>
+                )}
               </div>
               <button
                 type="button"
                 disabled={disabled}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  open();
-                }}
+                aria-labelledby={label ? labelId : undefined}
+                onClick={open}
                 className="btn-outline-editorial"
                 style={{ padding: '10px 16px', fontSize: '0.84rem', minHeight: '44px', flexShrink: 0 }}
               >
@@ -417,7 +555,18 @@ export default function ArtifactUploadField({
             <div className="artifact-upload-progress-box" role="status" aria-live="polite">
               <div className="artifact-upload-progress-header">
                 <span>กำลังอัปโหลด{config.labelTh}...</span>
-                <strong>{progress}%</strong>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '10px' }}>
+                  <strong>{progress}%</strong>
+                  <button
+                    type="button"
+                    onClick={handleCancelUpload}
+                    className="btn-outline-editorial"
+                    style={{ minHeight: '44px', padding: '6px 12px', fontSize: '0.8rem' }}
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    <span>ยกเลิก</span>
+                  </button>
+                </div>
               </div>
               <div className="artifact-upload-progress-track">
                 <div
@@ -428,8 +577,8 @@ export default function ArtifactUploadField({
             </div>
           )}
 
-          {value && !uploading && (
-            <div className="artifact-uploaded-card" onClick={(e) => e.stopPropagation()}>
+          {hasUploadedFileValue && !uploading && (
+            <div className="artifact-uploaded-card">
               <div className="artifact-uploaded-main">
                 {previewKind === 'image' && (
                   <img
@@ -458,7 +607,7 @@ export default function ArtifactUploadField({
                   <div className="artifact-uploaded-filename">
                     <CheckCircle2
                       className="w-4 h-4"
-                      style={{ color: '#15803D', flexShrink: 0 }}
+                      style={{ color: 'var(--status-success-text, var(--status-success-ink))', flexShrink: 0 }}
                     />
                     <span>{displayName}</span>
                   </div>

@@ -854,6 +854,53 @@ export const submissionsController = new Elysia({ prefix: '/api/submissions' })
     };
   })
 
+  // Delete Owner Draft Submission (strictly owner-only and DRAFT-only)
+  .delete('/:id', async ({ params, currentUser, set }) => {
+    if (!currentUser) {
+      set.status = 401;
+      return { success: false, message: 'กรุณาเข้าสู่ระบบก่อนดำเนินการ (Unauthorized)' };
+    }
+
+    const existing = await prisma.submission.findUnique({
+      where: { id: params.id },
+      select: {
+        id: true,
+        userId: true,
+        status: true,
+        trackingCode: true,
+      },
+    });
+
+    if (!existing) {
+      set.status = 404;
+      return { success: false, message: 'ไม่พบผลงานที่ระบุ' };
+    }
+
+    if (currentUser.id !== existing.userId) {
+      set.status = 403;
+      return { success: false, message: 'ไม่มีสิทธิ์ลบฉบับร่างของผู้ใช้อื่น' };
+    }
+
+    if (existing.status !== SubmissionStatus.DRAFT) {
+      set.status = 400;
+      return {
+        success: false,
+        message: 'สามารถลบได้เฉพาะผลงานที่อยู่ในสถานะฉบับร่าง (DRAFT) เท่านั้น',
+      };
+    }
+
+    await prisma.submission.delete({
+      where: { id: existing.id },
+    });
+
+    return {
+      success: true,
+      message: 'ลบฉบับร่างผลงานเรียบร้อยแล้ว',
+      deletedId: existing.id,
+      trackingCode: existing.trackingCode,
+    };
+  })
+
   // Get Single Submission by ID (with PDPA masking for public lookup)
   .get('/:id', async ({ params, currentUser, set }) => {
     const found = await prisma.submission.findUnique({

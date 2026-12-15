@@ -349,3 +349,39 @@ test('PublicCriteriaExplorer stays high-level for applicants (no rubric, 0-5, su
     );
   }
 });
+
+test('PublicCriteriaExplorer, AdminCriteriaTreeEditor, JudgeScoringPanel, and JudgingLeaderboardPanel uphold craft floor and a11y contracts', () => {
+  const publicSrc = fs.readFileSync(path.join(__dirname, 'PublicCriteriaExplorer.jsx'), 'utf8');
+  assert.doesNotMatch(publicSrc, /eas-guidelines-kicker/);
+  assert.doesNotMatch(publicSrc, /เต็ม \{catTotal\}%/);
+  assert.match(publicSrc, /CATEGORY_OVERVIEW_ALIAS/);
+  assert.match(publicSrc, /role="tabpanel"/);
+  assert.match(publicSrc, /aria-controls=/);
+  assert.match(publicSrc, /aria-labelledby=/);
+  assert.match(publicSrc, /<caption/);
+  assert.match(publicSrc, /scope="col"/);
+  assert.doesNotMatch(publicSrc, /minHeight:\s*'42px'/);
+
+  const adminSrc = fs.readFileSync(path.join(__dirname, 'AdminCriteriaTreeEditor.jsx'), 'utf8');
+  assert.match(adminSrc, /_uid/);
+  assert.match(adminSrc, /EditorialSelect/);
+  assert.match(adminSrc, /ยังไม่ได้บันทึก/);
+  assert.match(adminSrc, /pendingSwitchCode/);
+  assert.match(adminSrc, /confirmDeleteTarget/);
+  assert.doesNotMatch(adminSrc, /minWidth:\s*'220px'/);
+  assert.doesNotMatch(adminSrc, /width:\s*'160px'/);
+
+  const judgeSrc = fs.readFileSync(path.join(__dirname, 'JudgeScoringPanel.jsx'), 'utf8');
+  assert.match(judgeSrc, /position:\s*'sticky'/);
+  assert.match(judgeSrc, /role="radiogroup"/);
+  assert.match(judgeSrc, /role="radio"/);
+  assert.match(judgeSrc, /aria-checked=/);
+  assert.match(judgeSrc, /missingLeafCodes/);
+  assert.match(judgeSrc, /showValidation/);
+  assert.match(judgeSrc, /คะแนนถ่วงน้ำหนัก =/);
+
+  const lbSrc = fs.readFileSync(path.join(__dirname, 'JudgingLeaderboardPanel.jsx'), 'utf8');
+  assert.match(lbSrc, /activeRound === 'ROUND_1' \? 60 : 6/);
+  assert.match(lbSrc, /scope="col"/);
+  assert.match(lbSrc, /Tie-Break/);
+});

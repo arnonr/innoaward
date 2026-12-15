@@ -165,6 +165,13 @@ export default function JudgingLeaderboardPanel({
 
   const banner = ROUND_ADVANCEMENT_BANNERS[activeRound] || ROUND_ADVANCEMENT_BANNERS.ROUND_1;
   const scoredCount = displayEntries.filter((e) => e.avgScore !== null && e.avgScore !== undefined).length;
+  const cutoffRank = activeRound === 'ROUND_1' ? 60 : 6;
+  const cutoffSummaryLabel =
+    activeRound === 'ROUND_1'
+      ? 'เส้นตัดรอบที่ 1: อันดับ 1–60 (จัดสรรโควตาตามสัดส่วนผลงานที่ผ่านเกณฑ์ของแต่ละประเภท)'
+      : activeRound === 'ROUND_2'
+        ? 'เส้นตัดรอบที่ 2: อันดับ 1–6 ต่อประเภท (ผ่านเข้ารอบชิงชนะเลิศ รวม 18 ทีม)'
+        : 'เส้นตัดรอบชิงชนะเลิศ: อันดับ 1–6 ต่อประเภท (18 รางวัลจากคะแนนรอบ 3 ล้วนๆ 100%)';
 
   return (
     <div className="eas-leaderboard-panel">
@@ -239,7 +246,7 @@ export default function JudgingLeaderboardPanel({
         </div>
       </div>
 
-      {/* Summary Strip */}
+      {/* Summary Strip & Tie-Break / Cutoff Explanation */}
       <div className="eas-leaderboard-meta-strip">
         <span>
           ปี พ.ศ. <strong className="eas-num rubric-weight-val">{year}</strong> • แสดง{' '}
@@ -249,6 +256,28 @@ export default function JudgingLeaderboardPanel({
         <span className="eas-leaderboard-formula-hint">
           Mean = คะแนนเฉลี่ยหลัก | SD = ส่วนเบี่ยงเบนมาตรฐาน (N-1) | Trimmed Mean = ตัดสูงสุด-ต่ำสุดเมื่อ ≥ 3 กรรมการ
         </span>
+      </div>
+      <div
+        role="note"
+        style={{
+          padding: '8px 12px',
+          borderRadius: '8px',
+          background: 'var(--bg-subtle)',
+          border: '1px solid var(--border-hairline)',
+          fontSize: '0.78rem',
+          lineHeight: 1.55,
+          color: 'var(--ink-secondary)',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '2px',
+        }}
+      >
+        <div>
+          <strong>{cutoffSummaryLabel}</strong>
+        </div>
+        <div>
+          <strong>กติกา Tie-Break (กรณีคะแนน Mean เท่ากัน):</strong> แสดงอันดับร่วมแบบมาตรฐาน (เช่น 1, 1, 3) และใช้ค่า Trimmed Mean (เมื่อมีกรรมการ ≥ 3 ท่าน) และ SD ประกอบการพิจารณาตัดสินชี้ขาดของคณะกรรมการ
+        </div>
       </div>
 
       {error && (
@@ -260,17 +289,20 @@ export default function JudgingLeaderboardPanel({
       {/* Leaderboard Table */}
       <div className="eas-table-scroll">
         <table className="eas-leaderboard-table">
+          <caption className="sr-only">
+            ตารางจัดอันดับคะแนน {ROUND_META[activeRound]?.shortNameTh || activeRound} ประจำปี พ.ศ. {year}
+          </caption>
           <thead>
             <tr>
-              <th style={{ width: '62px', textAlign: 'center' }}>อันดับ</th>
-              <th style={{ width: '124px' }}>รหัสผลงาน</th>
-              <th style={{ minWidth: '170px' }}>ชื่อผลงาน / ทีม</th>
-              <th style={{ minWidth: '125px' }}>กลุ่มนวัตกรรม</th>
-              <th style={{ width: '115px' }}>ประเภท</th>
-              <th style={{ width: '68px', textAlign: 'right' }}>Mean</th>
-              <th style={{ width: '60px', textAlign: 'right' }}>SD</th>
-              <th style={{ width: '84px', textAlign: 'right' }}>Trimmed</th>
-              <th style={{ width: '68px', textAlign: 'center' }}>กรรมการ</th>
+              <th scope="col" style={{ width: '62px', textAlign: 'center' }}>อันดับ</th>
+              <th scope="col" style={{ width: '124px' }}>รหัสผลงาน</th>
+              <th scope="col" style={{ minWidth: '170px' }}>ชื่อผลงาน / ทีม</th>
+              <th scope="col" style={{ minWidth: '125px' }}>กลุ่มนวัตกรรม</th>
+              <th scope="col" style={{ width: '115px' }}>ประเภท</th>
+              <th scope="col" style={{ width: '68px', textAlign: 'right' }}>Mean</th>
+              <th scope="col" style={{ width: '60px', textAlign: 'right' }}>SD</th>
+              <th scope="col" style={{ width: '84px', textAlign: 'right' }}>Trimmed</th>
+              <th scope="col" style={{ width: '68px', textAlign: 'center' }}>กรรมการ</th>
             </tr>
           </thead>
           <tbody>
@@ -287,95 +319,124 @@ export default function JudgingLeaderboardPanel({
                 </td>
               </tr>
             ) : (
-              displayEntries.map((entry) => {
+              displayEntries.map((entry, idx) => {
                 const judgeCount = Number(entry.judgeCount) || 0;
                 const hasRank = entry.rank !== null && entry.rank !== undefined;
-                const isTop6 = hasRank && entry.rank <= 6;
+                const isWithinCutoff = hasRank && entry.rank <= cutoffRank;
+                const prevEntry = idx > 0 ? displayEntries[idx - 1] : null;
+                const prevWithinCutoff =
+                  prevEntry &&
+                  prevEntry.rank !== null &&
+                  prevEntry.rank !== undefined &&
+                  prevEntry.rank <= cutoffRank;
+                const showCutoffDivider =
+                  idx > 0 && prevWithinCutoff && !isWithinCutoff;
+
                 const trimmedDisplay =
                   judgeCount >= 3 && entry.trimmedMean !== null && entry.trimmedMean !== undefined
                     ? formatMetric(entry.trimmedMean)
                     : '—';
 
                 return (
-                  <tr
-                    key={entry.submissionId || entry.id || entry.trackingCode}
-                    className={`${isTop6 ? 'is-top-tier' : ''} ${entry.isTied ? 'is-tied-row' : ''}`}
-                  >
-                    <td style={{ textAlign: 'center' }}>
-                      {hasRank ? (
-                        <div className="eas-rank-cell">
-                          <span className={`eas-rank-badge eas-num rubric-weight-val ${isTop6 ? 'is-top' : ''}`}>
-                            {entry.rank}
-                          </span>
-                          {entry.isTied && (
-                            <span className="eas-tied-tag" title="คะแนนเฉลี่ยเท่ากัน (Tied Rank)">
-                              ร่วม
+                  <React.Fragment key={entry.submissionId || entry.id || entry.trackingCode}>
+                    {showCutoffDivider && (
+                      <tr className="eas-cutoff-divider-row">
+                        <td
+                          colSpan={9}
+                          style={{
+                            padding: '8px 12px',
+                            background: 'var(--status-warn-bg)',
+                            borderTop: '1px solid var(--kmutnb-vermilion)',
+                            borderBottom: '1px solid var(--status-warn-border)',
+                            color: 'var(--status-warn-ink)',
+                            fontSize: '0.78rem',
+                            fontWeight: 700,
+                            textAlign: 'center',
+                          }}
+                        >
+                          ▲ {cutoffSummaryLabel} ▲
+                        </td>
+                      </tr>
+                    )}
+                    <tr
+                      className={`${isWithinCutoff ? 'is-top-tier' : ''} ${entry.isTied ? 'is-tied-row' : ''}`}
+                    >
+                      <td style={{ textAlign: 'center' }}>
+                        {hasRank ? (
+                          <div className="eas-rank-cell">
+                            <span className={`eas-rank-badge eas-num rubric-weight-val ${isWithinCutoff ? 'is-top' : ''}`}>
+                              {entry.rank}
                             </span>
+                            {entry.isTied && (
+                              <span className="eas-tied-tag" title="คะแนนเฉลี่ยเท่ากัน (Tied Rank)">
+                                ร่วม
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="eas-rank-pending">—</span>
+                        )}
+                      </td>
+                      <td>
+                        <span className="badge-category eas-num rubric-weight-val">{entry.trackingCode}</span>
+                      </td>
+                      <td>
+                        <div className="eas-lb-title">
+                          {typeof onSelectSubmission === 'function' ? (
+                            <button
+                              type="button"
+                              className="eas-lb-title-link"
+                              onClick={() => onSelectSubmission(entry)}
+                            >
+                              {entry.titleTh}
+                            </button>
+                          ) : (
+                            entry.titleTh
                           )}
                         </div>
-                      ) : (
-                        <span className="eas-rank-pending">—</span>
-                      )}
-                    </td>
-                    <td>
-                      <span className="badge-category eas-num rubric-weight-val">{entry.trackingCode}</span>
-                    </td>
-                    <td>
-                      <div className="eas-lb-title">
-                        {typeof onSelectSubmission === 'function' ? (
-                          <button
-                            type="button"
-                            className="eas-lb-title-link"
-                            onClick={() => onSelectSubmission(entry)}
-                          >
-                            {entry.titleTh}
-                          </button>
-                        ) : (
-                          entry.titleTh
-                        )}
-                      </div>
-                      <div className="eas-lb-sub">
-                        {entry.teamName}
-                        {entry.affiliation ? ` • ${entry.affiliation}` : ''}
-                      </div>
-                    </td>
-                    <td>
-                      <span className="eas-lb-cat-text">
-                        {entry.categoryNameTh || entry.categoryCode || '—'}
-                      </span>
-                    </td>
-                    <td>
-                      <span className="eas-lb-tier-pill">
-                        <LaurelMedalMark className="w-3.5 h-3.5" />
-                        <span>{entry.educationLevelNameTh || entry.educationLevelCode || '—'}</span>
-                      </span>
-                    </td>
-                    <td style={{ textAlign: 'right' }}>
-                      <strong className="eas-lb-mean eas-num rubric-weight-val">
-                        {formatMetric(entry.avgScore)}
-                      </strong>
-                    </td>
-                    <td style={{ textAlign: 'right' }} className="eas-num rubric-weight-val">
-                      {formatMetric(entry.sd)}
-                    </td>
-                    <td style={{ textAlign: 'right' }} className="eas-num rubric-weight-val">
-                      <span
-                        title={
-                          judgeCount < 3
-                            ? 'ต้องมีกรรมการประเมินอย่างน้อย 3 ท่านเพื่อคำนวณ Trimmed Mean'
-                            : 'ค่าเฉลี่ยตัดคะแนนสูงสุดและต่ำสุดออก'
-                        }
-                      >
-                        {trimmedDisplay}
-                      </span>
-                    </td>
-                    <td style={{ textAlign: 'center' }}>
-                      <span className="eas-judge-count-pill eas-num rubric-weight-val">
-                        <Users className="w-3.5 h-3.5" />
-                        <span>{judgeCount}</span>
-                      </span>
-                    </td>
-                  </tr>
+                        <div className="eas-lb-sub">
+                          {entry.teamName}
+                          {entry.affiliation ? ` • ${entry.affiliation}` : ''}
+                        </div>
+                      </td>
+                      <td>
+                        <span className="eas-lb-cat-text">
+                          {entry.categoryNameTh || entry.categoryCode || '—'}
+                        </span>
+                      </td>
+                      <td>
+                        <span className="eas-lb-tier-pill">
+                          <LaurelMedalMark className="w-3.5 h-3.5" />
+                          <span>{entry.educationLevelNameTh || entry.educationLevelCode || '—'}</span>
+                        </span>
+                      </td>
+                      <td style={{ textAlign: 'right' }}>
+                        <strong className="eas-lb-mean eas-num rubric-weight-val">
+                          {formatMetric(entry.avgScore)}
+                        </strong>
+                      </td>
+                      <td style={{ textAlign: 'right' }} className="eas-num rubric-weight-val">
+                        {formatMetric(entry.sd)}
+                      </td>
+                      <td style={{ textAlign: 'right' }} className="eas-num rubric-weight-val">
+                        <span
+                          title={
+                            judgeCount < 3
+                              ? 'ต้องมีกรรมการประเมินอย่างน้อย 3 ท่านเพื่อคำนวณ Trimmed Mean'
+                              : 'ค่าเฉลี่ยตัดคะแนนสูงสุดและต่ำสุดออก'
+                          }
+                        >
+                          {trimmedDisplay}
+                        </span>
+                      </td>
+                      <td style={{ textAlign: 'center' }}>
+                        <span className="eas-judge-count-pill eas-num rubric-weight-val">
+                          <Users className="w-3.5 h-3.5" />
+                          <span>{judgeCount}</span>
+                        </span>
+                      </td>
+                    </tr>
+                  </React.Fragment>
                 );
               })
             )}

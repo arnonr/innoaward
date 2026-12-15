@@ -343,7 +343,7 @@ export const DOMAIN_CATALOG = Object.freeze([
       },
     ],
     relatedCategoryIds: Object.freeze(['quality_of_life_soft_power']),
-    iconKey: 'Sparkles',
+    iconKey: 'Compass',
     color: '#D97706',
     bgImage: '/domain-softpower.jpg',
   },

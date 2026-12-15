@@ -161,6 +161,7 @@ test('DOMAIN_CATALOG includes rich guide fields (summaryTh, exampleWorks, overla
     assert.deepEqual(domain.extraCriteria, []);
     assert.equal(typeof domain.iconKey, 'string');
     assert.equal(domain.iconKey.length > 0, true);
+    assert.notEqual(domain.iconKey, 'Sparkles');
   }
 });
 
