@@ -304,8 +304,8 @@ export const uploadsController = new Elysia({ prefix: '/api/uploads' })
       };
     }
 
-    const rawYear = String(fields.year || '2569').trim();
-    const safeYear = /^\d{4}$/.test(rawYear) ? rawYear : '2569';
+    const rawYear = String(fields.year || '2570').trim();
+    const safeYear = /^\d{4}$/.test(rawYear) ? rawYear : '2570';
 
     const targetDir = path.join(UPLOADS_ROOT, safeYear, rawSlot);
     await mkdir(targetDir, { recursive: true });

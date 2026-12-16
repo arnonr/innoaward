@@ -389,3 +389,17 @@ test('PublicCriteriaExplorer, AdminCriteriaTreeEditor, JudgeScoringPanel, and Ju
   assert.match(lbSrc, /perTierRankMap/);
   assert.match(lbSrc, /hasRank && !isWithinCutoff/);
 });
+
+test('PublicCriteriaExplorer matrix row titles match 5 official 2570 sections and displays change disclaimer', () => {
+  const publicSrc = fs.readFileSync(path.join(__dirname, 'PublicCriteriaExplorer.jsx'), 'utf8');
+  assert.match(publicSrc, /'1':\s*'ความคิดสร้างสรรค์ ความใหม่ และโจทย์ปัญหา'/);
+  assert.match(publicSrc, /'2':\s*'ความสมบูรณ์ของต้นแบบ หลักวิชาการ ความปลอดภัย และผลทดสอบ'/);
+  assert.match(publicSrc, /'3':\s*'การนำไปใช้จริงและผลกระทบที่วัดผลได้'/);
+  assert.match(publicSrc, /'4':\s*'ศักยภาพการต่อยอดเชิงพาณิชย์ สังคม และความยั่งยืน'/);
+  assert.match(publicSrc, /'5':\s*'เอกสาร สื่อประกอบ และการนำเสนอ'/);
+  assert.doesNotMatch(publicSrc, /คุณภาพชิ้นงานต้นแบบ ความปลอดภัย มาตรฐาน และผลทดสอบ/);
+  assert.match(publicSrc, /CRITERIA_CHANGE_DISCLAIMER_TH/);
+  assert.match(publicSrc, /อาจมีการเปลี่ยนแปลงได้ตามความเหมาะสมของคณะกรรมการจัดการประกวด/);
+  assert.match(publicSrc, /eas-criteria-disclaimer/);
+  assert.match(publicSrc, /role="note"/);
+});

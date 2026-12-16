@@ -2,6 +2,7 @@ import React, { useId, useMemo, useRef, useState } from 'react';
 import {
   BarChart3,
   Download,
+  Info,
   Scale,
   Table2,
 } from 'lucide-react';
@@ -14,6 +15,9 @@ import {
 } from './criteriaTreeUtils';
 
 const DISPLAY_ROUND = 'ROUND_1';
+
+const CRITERIA_CHANGE_DISCLAIMER_TH =
+  'หมายเหตุ: เกณฑ์การพิจารณาตัดสินและสัดส่วนคะแนนดังกล่าวอาจมีการเปลี่ยนแปลงได้ตามความเหมาะสมของคณะกรรมการจัดการประกวด โดยจะประกาศแจ้งให้ทราบผ่านเว็บไซต์โครงการ';
 
 const SECTION_OVERVIEW_BY_CATEGORY = {
   agriculture_food: {
@@ -153,11 +157,11 @@ export default function PublicCriteriaExplorer({
   // Matrix rows: normalize sections 1..5 across categories with domain-neutral labels
   const matrixSectionCodes = useMemo(() => {
     const NEUTRAL_TITLES = {
-      '1': 'ความแปลกใหม่ ความคิดสร้างสรรค์ และโจทย์ปัญหา',
-      '2': 'ความถูกต้องทางวิชาการ เทคโนโลยี และความเป็นไปได้',
-      '3': 'ศักยภาพการนำไปใช้ประโยชน์ เชิงพาณิชย์ และความยั่งยืน',
-      '4': 'คุณภาพชิ้นงานต้นแบบ ความปลอดภัย มาตรฐาน และผลทดสอบ',
-      '5': 'ความสมบูรณ์ของเอกสาร การสื่อสาร และการนำเสนอผลงาน',
+      '1': 'ความคิดสร้างสรรค์ ความใหม่ และโจทย์ปัญหา',
+      '2': 'ความสมบูรณ์ของต้นแบบ หลักวิชาการ ความปลอดภัย และผลทดสอบ',
+      '3': 'การนำไปใช้จริงและผลกระทบที่วัดผลได้',
+      '4': 'ศักยภาพการต่อยอดเชิงพาณิชย์ สังคม และความยั่งยืน',
+      '5': 'เอกสาร สื่อประกอบ และการนำเสนอ',
     };
     const firstTree = categoriesWithTrees[0]?.criteriaTree;
     if (!firstTree) return [];
@@ -222,6 +226,10 @@ export default function PublicCriteriaExplorer({
               </div>
             );
           })}
+        </div>
+        <div className="eas-criteria-disclaimer" role="note">
+          <Info className="w-4 h-4 eas-criteria-disclaimer-icon" aria-hidden="true" />
+          <span>{CRITERIA_CHANGE_DISCLAIMER_TH}</span>
         </div>
       </div>
     );
@@ -498,6 +506,11 @@ export default function PublicCriteriaExplorer({
           )}
         </div>
       )}
+
+      <div className="eas-criteria-disclaimer" role="note">
+        <Info className="w-4 h-4 eas-criteria-disclaimer-icon" aria-hidden="true" />
+        <span>{CRITERIA_CHANGE_DISCLAIMER_TH}</span>
+      </div>
     </div>
   );
 }

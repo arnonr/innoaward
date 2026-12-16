@@ -582,6 +582,25 @@
   flex-shrink: 1;
 }
 
+.eas-criteria-disclaimer {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: var(--status-warn-bg);
+  border: 1px solid var(--status-warn-border);
+  color: var(--status-warn-ink);
+  font-size: 0.86rem;
+  font-weight: 600;
+  line-height: 1.6;
+}
+
+.eas-criteria-disclaimer-icon {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
 .eas-controls-bar {
   display: flex;
   justify-content: space-between;

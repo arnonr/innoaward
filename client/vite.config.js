@@ -20,6 +20,25 @@ function injectAbsoluteOgUrls() {
   }
 }
 
+function hardenProductionCsp(isBuild) {
+  return {
+    name: 'harden-production-csp',
+    transformIndexHtml(html) {
+      if (!isBuild) return html
+      return html.replace(
+        /(<meta\b[^>]*\bhttp-equiv="Content-Security-Policy"[^>]*\bcontent=")([^"]*)(")/i,
+        (_, prefix, content, suffix) => {
+          const cleaned = content
+            .replace(/\s*http:\/\/localhost:3001\b/g, '')
+            .replace(/\s{2,}/g, ' ')
+            .trim()
+          return `${prefix}${cleaned}${suffix}`
+        }
+      )
+    },
+  }
+}
+
 const allowedHosts = process.env.VITE_ALLOWED_HOSTS
   ? process.env.VITE_ALLOWED_HOSTS.split(',').map((h) => h.trim()).filter(Boolean)
   : ['localhost', '127.0.0.1']
@@ -31,11 +50,12 @@ const securityHeaders = {
 }
 
 // https://vite.dev/config/
-export default defineConfig({
+export default defineConfig(({ command }) => ({
   base: basePath,
   plugins: [
     react(),
     injectAbsoluteOgUrls(),
+    hardenProductionCsp(command === 'build'),
   ],
   server: {
     allowedHosts,
@@ -45,4 +65,4 @@ export default defineConfig({
     allowedHosts,
     headers: securityHeaders,
   },
-})
+}))

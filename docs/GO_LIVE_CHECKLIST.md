@@ -24,7 +24,7 @@ Set real production values (**never commit `server/.env`**):
 - Verify `client/.env.production` sets:
   - `VITE_BASE_PATH=/innoawards/`
   - `VITE_API_BASE=/innoawards/api`
-- Update `client/index.html` `Content-Security-Policy` if assets or API are served strictly over same-origin `https://technopark.kmutnb.ac.th` (`http://localhost:3001` may be removed in prod if proxied under `/innoawards/api`).
+- `client/vite.config.js` automatically strips `http://localhost:3001` from `<meta http-equiv="Content-Security-Policy">` during `npm run build` (verify `dist/index.html` contains no `localhost:3001` while `client/index.html` retains it for local dev).
 - Build frontend bundle: `cd client && npm ci && npm run build`.
 
 ## 3. Reverse Proxy (Nginx) Checklist
