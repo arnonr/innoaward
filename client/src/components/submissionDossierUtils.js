@@ -164,11 +164,11 @@ const FALLBACK_DOSSIERS = {
       round3: { label: 'รอบตัดสิน', status: 'PASSED', result: 'รางวัลชนะเลิศ (ถ้วยพระราชทานฯ)' }
     },
     artifacts: {
-      proposalPdfUrl: '/docs/KMUTNB_Innovation_Awards_2027_Announcement.pdf',
+      proposalPdfUrl: '',
       videoUrl: '/Osbi_ver2.mp4',
       posterUrl: '/osbi-poster.jpg',
       imageUrl: '/osbi-poster.jpg',
-      presentationUrl: '/docs/KMUTNB_Innovation_Awards_2026_Winners.pdf'
+      presentationUrl: ''
     },
     videoDuration: '03:54',
     status: 'AWARDED',
@@ -214,11 +214,11 @@ const FALLBACK_DOSSIERS = {
       round3: { label: 'รอบตัดสิน', status: 'PASSED', result: 'รางวัลรองชนะเลิศอันดับ 1' }
     },
     artifacts: {
-      proposalPdfUrl: '/docs/KMUTNB_Innovation_Awards_2027_Announcement.pdf',
+      proposalPdfUrl: '',
       videoUrl: '/hdpe-welding.mp4',
       posterUrl: '/hdpe-poster.jpg',
       imageUrl: '/hdpe-poster.jpg',
-      presentationUrl: '/docs/KMUTNB_Innovation_Awards_2026_Winners.pdf'
+      presentationUrl: ''
     },
     videoDuration: '02:46',
     status: 'AWARDED',
@@ -259,11 +259,11 @@ const FALLBACK_DOSSIERS = {
       round3: { label: 'รอบตัดสิน', status: 'PASSED', result: 'รางวัลรองชนะเลิศอันดับ 2' }
     },
     artifacts: {
-      proposalPdfUrl: '/docs/KMUTNB_Innovation_Awards_2027_Announcement.pdf',
+      proposalPdfUrl: '',
       videoUrl: '/Growell.mp4',
       posterUrl: '/growell-poster.jpg',
       imageUrl: '/growell-poster.jpg',
-      presentationUrl: '/docs/KMUTNB_Innovation_Awards_2026_Winners.pdf'
+      presentationUrl: ''
     },
     videoDuration: '03:01',
     status: 'AWARDED',
@@ -304,11 +304,11 @@ const FALLBACK_DOSSIERS = {
       round3: { label: 'รอบตัดสิน', status: 'PASSED', result: 'รางวัลชมเชย' }
     },
     artifacts: {
-      proposalPdfUrl: '/docs/KMUTNB_Innovation_Awards_2027_Announcement.pdf',
+      proposalPdfUrl: '',
       videoUrl: '/road-ai.mp4',
       posterUrl: '/road-ai-poster.jpg',
       imageUrl: '/road-ai-poster.jpg',
-      presentationUrl: '/docs/KMUTNB_Innovation_Awards_2026_Winners.pdf'
+      presentationUrl: ''
     },
     videoDuration: '02:48',
     status: 'AWARDED',
@@ -349,11 +349,11 @@ const FALLBACK_DOSSIERS = {
       round3: { label: 'รอบตัดสิน', status: 'PASSED', result: 'รางวัลชมเชย' }
     },
     artifacts: {
-      proposalPdfUrl: '/docs/KMUTNB_Innovation_Awards_2027_Announcement.pdf',
+      proposalPdfUrl: '',
       videoUrl: '/geoweld.mp4',
       posterUrl: '/geoweld-poster.jpg',
       imageUrl: '/geoweld-poster.jpg',
-      presentationUrl: '/docs/KMUTNB_Innovation_Awards_2026_Winners.pdf'
+      presentationUrl: ''
     },
     videoDuration: '02:56',
     status: 'AWARDED',
@@ -394,11 +394,11 @@ const FALLBACK_DOSSIERS = {
       round3: { label: 'รอบตัดสิน', status: 'PASSED', result: 'รางวัลชมเชย' }
     },
     artifacts: {
-      proposalPdfUrl: '/docs/KMUTNB_Innovation_Awards_2027_Announcement.pdf',
+      proposalPdfUrl: '',
       videoUrl: '/clara.mp4',
       posterUrl: '/clara-poster.jpg',
       imageUrl: '/clara-poster.jpg',
-      presentationUrl: '/docs/KMUTNB_Innovation_Awards_2026_Winners.pdf'
+      presentationUrl: ''
     },
     videoDuration: '02:59',
     status: 'AWARDED',

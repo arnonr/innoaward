@@ -382,6 +382,8 @@ describe("Authentication Module (/api/auth)", () => {
     expect(forgotRes.status).toBe(200);
     const resetMail = testEmailOutbox.find((m) => m.kind === "password_reset" && m.to === testEmail);
     expect(resetMail).toBeDefined();
+    expect(resetMail?.replyTo).toBe("innoawards@technopark.kmutnb.ac.th");
+    expect(resetMail?.html).toContain("innoawards@technopark.kmutnb.ac.th");
     const tokenMatch = resetMail!.text.match(/token=([a-f0-9]{64})/i);
     expect(tokenMatch).not.toBeNull();
     const rawToken = tokenMatch![1];

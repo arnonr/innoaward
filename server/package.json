@@ -7,6 +7,8 @@
     "dev": "bun --hot src/index.ts",
     "start": "bun src/index.ts",
     "seed": "bun run prisma/seed.ts",
+    "launch:check": "bun run scripts/prepare-prod-launch.ts",
+    "launch:apply": "bun run scripts/prepare-prod-launch.ts --apply",
     "test": "bun test"
   },
   "prisma": {

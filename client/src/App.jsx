@@ -380,14 +380,10 @@ const resolveTierDisplayMeta = (lvl, royalTrophyPublished, topTrophyShort) => {
 const normalizeAnnouncementsList = (items) =>
   items.map(ann => {
     let pdf = ann.pdfUrl;
-    if (!pdf || pdf === '#' || pdf === '/docs/KMUTNB_Innovation_Awards_2027_Announcement.pdf') {
-      if (ann.id === 'ann-2027-01') {
-        pdf = '/docs/KMUTNB_Innovation_Awards_2027_Guidelines.pdf';
-      } else if (ann.id === 'ann-2026-01') {
-        pdf = '/docs/KMUTNB_Innovation_Awards_2026_Winners.pdf';
-      } else {
-        pdf = '';
-      }
+    if (pdf === '/docs/KMUTNB_Innovation_Awards_2027_Announcement.pdf') {
+      pdf = '/docs/KMUTNB_Innovation_Awards_2027_Guidelines.pdf';
+    } else if (!pdf || pdf === '#' || pdf === '/docs/KMUTNB_Innovation_Awards_2026_Winners.pdf') {
+      pdf = ann.id === 'ann-2027-01' ? '/docs/KMUTNB_Innovation_Awards_2027_Guidelines.pdf' : '';
     }
     return { ...ann, pdfUrl: pdf };
   });
@@ -670,7 +666,7 @@ const ANNOUNCEMENTS = [
     date: 'มิถุนายน 2569',
     title: 'ประกาศผลการตัดสินรางวัลชนะเลิศ KMUTNB Innovation Awards 2026 (ประจำปี 2569) ครองถ้วยพระราชทานฯ',
     abstract: 'สรุปรายชื่อผลงานที่ได้รับรางวัลชนะเลิศ ถ้วยพระราชทาน สมเด็จพระกนิษฐาธิราชเจ้า กรมสมเด็จพระเทพรัตนราชสุดาฯ สยามบรมราชกุมารี และรางวัลเกียรติยศตามระดับการแข่งขัน ประจำปี 2569 (KMUTNB Innovation Awards 2026)',
-    pdfUrl: '/docs/KMUTNB_Innovation_Awards_2026_Winners.pdf',
+    pdfUrl: '',
     roster: [
       { code: 'KMUTNB-2569-0001', title: 'ไทเทเนียมที่พิมพ์ 3 มิติเคลือบด้วยไฮโดรเจลกรดไฮยาลูรอนิกที่มีฤทธิ์ทางชีวภาพสำหรับการประยุกต์ใช้ทางด้านศัลยกรรมกระดูก', team: 'OsseBioMix', level: 'รางวัลชนะเลิศ • อุดมศึกษาและบุคคลทั่วไป' },
       { code: 'KMUTNB-2569-0002', title: 'เครื่องควบคุมและบันทึกผลการเชื่อมท่อ HDPE แบบ Butt Fusion', team: 'เขาชื่ออะไร', level: 'รองชนะเลิศอันดับ 1 • อุดมศึกษาและบุคคลทั่วไป' },

@@ -6,6 +6,7 @@ export interface OutboundMailRecord {
   kind: MailKind;
   to: string;
   cc?: string;
+  replyTo?: string;
   subject: string;
   text: string;
   html: string;
@@ -35,14 +36,19 @@ export function getAppPublicUrl(): string {
     : 'http://localhost:5173/innoawards';
 }
 
+export function getMailerReplyTo(): string {
+  return process.env.EMAIL_REPLY_TO?.trim() || 'innoawards@technopark.kmutnb.ac.th';
+}
+
 function getMailerConfig() {
   const host = process.env.EMAIL_HOST?.trim() || 'smtp.gmail.com';
   const port = Number(process.env.EMAIL_PORT) || 465;
   const user = process.env.EMAIL_USERNAME?.trim() || '';
   const pass = process.env.EMAIL_PASSWORD?.trim() || '';
   const fromName = process.env.EMAIL_FROM_NAME?.trim() || 'KMUTNB Innovation Awards 2027';
+  const replyTo = getMailerReplyTo();
   const secure = port === 465;
-  return { host, port, user, pass, fromName, secure };
+  return { host, port, user, pass, fromName, replyTo, secure };
 }
 
 function createSmtpTransporter(): Transporter | null {
@@ -76,6 +82,7 @@ function buildDistinctCc(toEmail: string, candidateCc?: string | null): string |
 }
 
 function wrapEmailLayout(titleTh: string, bodyHtml: string): string {
+  const contactEmail = normalizeOptionalEmail(getMailerReplyTo()) || 'innoawards@technopark.kmutnb.ac.th';
   return `<!doctype html>
 <html lang="th">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
@@ -90,7 +97,7 @@ function wrapEmailLayout(titleTh: string, bodyHtml: string): string {
     </div>
     <div style="padding:14px 24px;background:#faf8f4;border-top:1px solid #e5e0d5;font-size:12px;color:#6b7280;">
       อุทยานเทคโนโลยี มหาวิทยาลัยเทคโนโลยีพระจอมเกล้าพระนครเหนือ (KMUTNB Techno Park)<br/>
-      อีเมลฉบับนี้ส่งโดยระบบอัตโนมัติ กรุณาเก็บข้อมูลหรือรหัสติดตามผลงานไว้เป็นหลักฐาน
+      หากมีข้อสงสัยหรือต้องการความช่วยเหลือ สามารถตอบกลับอีเมลนี้หรือติดต่อ <a href="mailto:${escapeHtml(contactEmail)}" style="color:#c2410c;text-decoration:none;font-weight:700;">${escapeHtml(contactEmail)}</a>
     </div>
   </div>
 </body>
@@ -98,8 +105,10 @@ function wrapEmailLayout(titleTh: string, bodyHtml: string): string {
 }
 
 async function dispatchMail(record: Omit<OutboundMailRecord, 'createdAt'>): Promise<boolean> {
+  const replyTo = normalizeOptionalEmail(record.replyTo) || normalizeOptionalEmail(getMailerReplyTo());
   const fullRecord: OutboundMailRecord = {
     ...record,
+    ...(replyTo ? { replyTo } : {}),
     createdAt: new Date().toISOString(),
   };
 
@@ -120,6 +129,7 @@ async function dispatchMail(record: Omit<OutboundMailRecord, 'createdAt'>): Prom
       from: `"${cfg.fromName}" <${cfg.user}>`,
       to: record.to,
       ...(record.cc ? { cc: record.cc } : {}),
+      ...(replyTo ? { replyTo } : {}),
       subject: record.subject,
       text: record.text,
       html: record.html,
