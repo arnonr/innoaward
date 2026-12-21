@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { RefreshCw, Users } from 'lucide-react';
+import { AlertTriangle, CheckSquare, Download, RefreshCw, Users } from 'lucide-react';
 import { LaurelMedalMark, TrophyChaliceMark } from './EditorialMarks';
 import EditorialSelect from './EditorialSelect';
+import { buildExportQueryUrl, triggerAuthenticatedCsvDownload } from './adminOpsUtils';
 import {
   CATEGORY_META_2570,
   EVAL_ROUNDS,
@@ -11,8 +12,8 @@ import {
 
 const ROUND_ADVANCEMENT_BANNERS = Object.freeze({
   ROUND_1: {
-    badge: 'ROUND 1 • คัดเลือกสูงสุด 60 ทีม',
-    text: 'คัดเลือกผลงานผ่านเข้ารอบที่ 2 สูงสุด 60 ทีม จัดสรรโควตาตามสัดส่วนผลงานที่ผ่านเกณฑ์มาตรฐานของแต่ละประเภทการแข่งขัน',
+    badge: 'ROUND 1 • โควตาตามหมวด × ประเภท',
+    text: 'คัดเลือกจากผลงานที่ผ่าน Stage 0 โดยกำหนดเปอร์เซ็นต์ต่อกลุ่มหมวดนวัตกรรม × ประเภทการแข่งขัน และปัดจำนวนขึ้น',
   },
   ROUND_2: {
     badge: 'ROUND 2 • ประเภทละ 6 ทีม (รวม 18 ทีม)',
@@ -60,6 +61,9 @@ export default function JudgingLeaderboardPanel({
   authToken = '',
   refreshKey = 0,
   onSelectSubmission,
+  isAdmin = false,
+  onBulkStatusChange,
+  bulkBusy = false,
 }) {
   const [internalRound, setInternalRound] = useState('ROUND_1');
   const [internalLevel, setInternalLevel] = useState('all');
@@ -68,6 +72,11 @@ export default function JudgingLeaderboardPanel({
   const [roundRuleTh, setRoundRuleTh] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [exportBusy, setExportBusy] = useState(false);
+  const [selectedIds, setSelectedIds] = useState([]);
+  const [pendingBulkAction, setPendingBulkAction] = useState(null);
+  const [round1Percent, setRound1Percent] = useState(10);
 
   const activeRound = controlledRound || internalRound;
   const activeLevel = controlledEducationLevel ?? internalLevel;
@@ -123,6 +132,12 @@ export default function JudgingLeaderboardPanel({
     fetchLeaderboard();
   }, [fetchLeaderboard, refreshKey]);
 
+  // Reset bulk selection whenever round, year, or filters change
+  useEffect(() => {
+    setSelectedIds([]);
+    setPendingBulkAction(null);
+  }, [activeRound, year, activeLevel, activeCategory]);
+
   const categoryOptions = useMemo(() => {
     const source =
       Array.isArray(categories) && categories.length > 0
@@ -177,12 +192,12 @@ export default function JudgingLeaderboardPanel({
 
   const banner = ROUND_ADVANCEMENT_BANNERS[activeRound] || ROUND_ADVANCEMENT_BANNERS.ROUND_1;
   const scoredCount = displayEntries.filter((e) => e.avgScore !== null && e.avgScore !== undefined).length;
-  const cutoffRank = activeRound === 'ROUND_1' ? 60 : 6;
+  const cutoffRank = activeRound === 'ROUND_1' ? Number.POSITIVE_INFINITY : 6;
   const isPerTierAllView =
     (activeRound === 'ROUND_2' || activeRound === 'ROUND_3') && activeLevel === 'all';
   const cutoffSummaryLabel =
     activeRound === 'ROUND_1'
-      ? 'เส้นตัดรอบที่ 1: อันดับ 1–60 (จัดสรรโควตาตามสัดส่วนผลงานที่ผ่านเกณฑ์ของแต่ละประเภท)'
+      ? `รอบ 1: โควตา = ปัดขึ้น(จำนวนผู้ผ่าน Stage 0 ในหมวด × ประเภท × ${round1Percent}%)`
       : isPerTierAllView
         ? 'เกณฑ์รอบนี้: อันดับ 1–6 ของแต่ละประเภท (รวม 18 ทีม) — เลือกกรองประเภทเพื่อดูเส้นตัดรายระดับ'
         : activeRound === 'ROUND_2'
@@ -214,6 +229,7 @@ export default function JudgingLeaderboardPanel({
     return displayEntries.map((entry, idx) => {
       const judgeCount = Number(entry.judgeCount) || 0;
       const key = entry.submissionId || entry.id || entry.trackingCode;
+      const selectableId = entry.submissionId || entry.id || '';
       const hasRank = entry.rank !== null && entry.rank !== undefined;
       const effectiveRank = isPerTierAllView ? perTierRankMap.get(key) : entry.rank;
       const isWithinCutoff =
@@ -239,6 +255,7 @@ export default function JudgingLeaderboardPanel({
       return {
         entry,
         key,
+        selectableId,
         judgeCount,
         hasRank,
         isWithinCutoff,
@@ -247,6 +264,138 @@ export default function JudgingLeaderboardPanel({
       };
     });
   }, [cutoffRank, displayEntries, isPerTierAllView, perTierRankMap]);
+
+  const visibleSelectableIds = useMemo(
+    () => entryRows.map((r) => r.selectableId).filter(Boolean),
+    [entryRows]
+  );
+  const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+  const allVisibleSelected =
+    visibleSelectableIds.length > 0 && visibleSelectableIds.every((id) => selectedSet.has(id));
+  const someVisibleSelected =
+    !allVisibleSelected && visibleSelectableIds.some((id) => selectedSet.has(id));
+  const colSpanCount = isAdmin ? 10 : 9;
+
+  const toggleSelectOne = (id) => {
+    if (!id) return;
+    setPendingBulkAction(null);
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const toggleSelectAllVisible = () => {
+    setPendingBulkAction(null);
+    if (allVisibleSelected) {
+      setSelectedIds([]);
+    } else {
+      setSelectedIds(visibleSelectableIds);
+    }
+  };
+
+  const quotaGroups = useMemo(() => {
+    if (activeRound !== 'ROUND_1') return [];
+    const grouped = new Map();
+    for (const entry of displayEntries) {
+      const category = entry.categoryCode || entry.category || '__unknown_category__';
+      const tier = entry.educationLevelCode || entry.educationLevel || '__unknown_tier__';
+      const key = `${category}::${tier}`;
+      const bucket = grouped.get(key) || { key, category, tier, entries: [] };
+      bucket.entries.push(entry);
+      grouped.set(key, bucket);
+    }
+    return [...grouped.values()].map((bucket) => {
+      const quota = Math.ceil((bucket.entries.length * Math.max(0, Number(round1Percent) || 0)) / 100);
+      const ranked = bucket.entries
+        .filter((entry) => entry.avgScore !== null && entry.avgScore !== undefined)
+        .sort((a, b) => Number(b.avgScore) - Number(a.avgScore) || String(a.trackingCode || '').localeCompare(String(b.trackingCode || '')));
+      return { ...bucket, quota, selected: ranked.slice(0, quota) };
+    }).sort((a, b) => a.category.localeCompare(b.category) || a.tier.localeCompare(b.tier));
+  }, [activeRound, displayEntries, round1Percent]);
+
+  const selectRound1Quotas = () => {
+    const ids = quotaGroups.flatMap((group) => group.selected.map((entry) => entry.submissionId || entry.id).filter(Boolean));
+    setPendingBulkAction(null);
+    setSelectedIds(ids);
+  };
+
+  const handleExportRoundCsv = async () => {
+    if (!apiBase || exportBusy) return;
+    setExportBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const url = buildExportQueryUrl(apiBase, {
+        year,
+        type: 'scores',
+        round: activeRound,
+        category: activeCategory,
+        educationLevel: activeLevel,
+      });
+      const fallback = `innoaward-${year}-scores-${String(activeRound).toLowerCase()}.csv`;
+      const result = await triggerAuthenticatedCsvDownload(url, fallback, authToken);
+      if (result.ok) {
+        setNotice(result.message);
+      } else {
+        setError(result.message);
+      }
+    } finally {
+      setExportBusy(false);
+    }
+  };
+
+  const bulkActionOptions = useMemo(() => {
+    const count = selectedIds.length;
+    if (activeRound === 'ROUND_1') {
+      return [
+        {
+          status: 'PASSED_FIRST_ROUND',
+          label: `อนุมัติผ่านรอบ 1 (${count} ทีม)`,
+          variant: 'primary',
+        },
+        {
+          status: 'REJECTED',
+          label: `ไม่ผ่านคัดเลือก (${count} ทีม)`,
+          variant: 'danger',
+        },
+      ];
+    }
+    if (activeRound === 'ROUND_2') {
+      return [
+        {
+          status: 'FINALIST',
+          label: `อนุมัติเข้ารอบชิงชนะเลิศ (${count} ทีม)`,
+          variant: 'primary',
+        },
+        {
+          status: 'REJECTED',
+          label: `ไม่ผ่านคัดเลือก (${count} ทีม)`,
+          variant: 'danger',
+        },
+      ];
+    }
+    return [
+      {
+        status: 'REJECTED',
+        label: `ไม่ผ่านคัดเลือก (${count} ทีม)`,
+        variant: 'danger',
+      },
+    ];
+  }, [activeRound, selectedIds.length]);
+
+  const handleConfirmBulkAction = async () => {
+    if (!pendingBulkAction || selectedIds.length === 0 || typeof onBulkStatusChange !== 'function') {
+      return;
+    }
+    const { status, label } = pendingBulkAction;
+    setPendingBulkAction(null);
+    setError('');
+    setNotice('');
+    const result = await onBulkStatusChange(selectedIds, status, label);
+    if (result !== false) {
+      setSelectedIds([]);
+    }
+  };
 
   return (
     <div className="eas-leaderboard-panel">
@@ -267,18 +416,32 @@ export default function JudgingLeaderboardPanel({
           ))}
         </div>
 
-        {!Array.isArray(controlledEntries) && apiBase && (
-          <button
-            type="button"
-            className="btn-outline-editorial"
-            style={{ minHeight: '44px', padding: '7px 12px', fontSize: '0.8rem' }}
-            disabled={loading}
-            onClick={fetchLeaderboard}
-          >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-            <span>{loading ? 'กำลังโหลด...' : 'รีเฟรชอันดับ'}</span>
-          </button>
-        )}
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+          {isAdmin && apiBase && (
+            <button
+              type="button"
+              className="btn-outline-editorial"
+              style={{ minHeight: '44px', padding: '7px 12px', fontSize: '0.8rem' }}
+              disabled={exportBusy}
+              onClick={handleExportRoundCsv}
+            >
+              <Download className="w-4 h-4" />
+              <span>{exportBusy ? 'กำลังส่งออก...' : 'ส่งออก CSV คะแนนรอบนี้'}</span>
+            </button>
+          )}
+          {!Array.isArray(controlledEntries) && apiBase && (
+            <button
+              type="button"
+              className="btn-outline-editorial"
+              style={{ minHeight: '44px', padding: '7px 12px', fontSize: '0.8rem' }}
+              disabled={loading}
+              onClick={fetchLeaderboard}
+            >
+              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+              <span>{loading ? 'กำลังโหลด...' : 'รีเฟรชอันดับ'}</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Round Advancement Rule Banner */}
@@ -350,14 +513,146 @@ export default function JudgingLeaderboardPanel({
         <div>
           <strong>{cutoffSummaryLabel}</strong>
         </div>
+        {isAdmin && activeRound === 'ROUND_1' && (
+          <div style={{ display: 'grid', gap: '8px', marginTop: '8px' }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              เปอร์เซ็นต์คัดผ่านต่อกลุ่ม
+              <input
+                type="number"
+                min="0"
+                max="100"
+                step="0.1"
+                value={round1Percent}
+                  onChange={(event) => setRound1Percent(Math.min(100, Math.max(0, Number(event.target.value) || 0)))}
+                aria-label="เปอร์เซ็นต์โควตารอบที่ 1"
+                style={{ width: '88px', minHeight: '36px', padding: '4px 8px' }}
+              />
+              <span>%</span>
+              <button type="button" className="btn-outline-editorial" onClick={selectRound1Quotas} style={{ minHeight: '38px', padding: '4px 10px' }}>
+                เลือกตามโควตาแนะนำ
+              </button>
+            </label>
+            {quotaGroups.length > 0 && (
+              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }} aria-label="สรุปโควตาตามหมวดและประเภท">
+                {quotaGroups.map((group) => (
+                  <span key={group.key} className="screening-chip eas-num">
+                    {categoryOptions.find((option) => option.value === group.category)?.label || group.category} · {levelOptions.find((option) => option.value === group.tier)?.label || group.tier}: {group.entries.length} × {round1Percent}% → {group.quota}
+                  </span>
+                ))}
+              </div>
+            )}
+            {(activeLevel !== 'all' || activeCategory !== 'all') && (
+              <small>โควตาและการเลือกใช้ข้อมูลตามตัวกรองปัจจุบัน กรุณาเลือก “ทุกประเภท” และ “ทุกหมวด” เพื่อคัดเลือกครบทุกกลุ่ม</small>
+            )}
+          </div>
+        )}
         <div>
           <strong>กติกา Tie-Break (กรณีคะแนน Mean เท่ากัน):</strong> แสดงอันดับร่วมแบบมาตรฐาน (เช่น 1, 1, 3) และใช้ค่า Trimmed Mean (เมื่อมีกรรมการ ≥ 3 ท่าน) และ SD ประกอบการพิจารณาตัดสินชี้ขาดของคณะกรรมการ
         </div>
       </div>
 
+      {notice && (
+        <div className="editorial-alert-success" role="status" style={{ marginBottom: '12px' }}>
+          {notice}
+        </div>
+      )}
       {error && (
         <div className="editorial-alert-error" role="alert" style={{ marginBottom: '12px' }}>
           {error}
+        </div>
+      )}
+
+      {/* Admin Bulk Action Bar */}
+      {isAdmin && selectedIds.length > 0 && (
+        <div
+          role="region"
+          aria-label="จัดการสถานะผลงานแบบกลุ่ม"
+          style={{
+            marginBottom: '12px',
+            padding: '12px 14px',
+            borderRadius: '12px',
+            background: 'var(--bg-surface)',
+            border: '1px solid var(--kmutnb-vermilion)',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: '10px',
+            flexWrap: 'wrap',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.86rem', fontWeight: 700, color: 'var(--ink-primary)' }}>
+            <CheckSquare className="w-4 h-4" style={{ color: 'var(--kmutnb-vermilion)' }} />
+            <span>เลือกไว้ {selectedIds.length} ทีม</span>
+          </div>
+
+          {pendingBulkAction ? (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              <AlertTriangle className="w-4 h-4" style={{ color: 'var(--status-warn-ink)' }} />
+              <span style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--ink-primary)' }}>
+                ยืนยัน: {pendingBulkAction.label}?
+              </span>
+              <button
+                type="button"
+                className="btn-solid-primary"
+                disabled={bulkBusy}
+                style={{
+                  minHeight: '44px',
+                  padding: '6px 14px',
+                  fontSize: '0.8rem',
+                  background: pendingBulkAction.variant === 'danger' ? 'var(--status-error-ink)' : undefined,
+                }}
+                onClick={handleConfirmBulkAction}
+              >
+                {bulkBusy ? 'กำลังอัปเดต...' : 'ยืนยันดำเนินการ'}
+              </button>
+              <button
+                type="button"
+                className="btn-outline-editorial"
+                disabled={bulkBusy}
+                style={{ minHeight: '44px', padding: '6px 12px', fontSize: '0.8rem' }}
+                onClick={() => setPendingBulkAction(null)}
+              >
+                ยกเลิก
+              </button>
+            </div>
+          ) : (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              {bulkActionOptions.map((act) => (
+                <button
+                  key={act.status}
+                  type="button"
+                  className={act.variant === 'primary' ? 'btn-solid-primary' : 'btn-outline-editorial'}
+                  disabled={bulkBusy || typeof onBulkStatusChange !== 'function'}
+                  style={{
+                    minHeight: '44px',
+                    padding: '6px 12px',
+                    fontSize: '0.8rem',
+                    ...(act.variant === 'danger'
+                      ? {
+                          color: 'var(--status-error-ink)',
+                          borderColor: 'var(--status-error-border)',
+                        }
+                      : {}),
+                  }}
+                  onClick={() => setPendingBulkAction(act)}
+                >
+                  {act.label}
+                </button>
+              ))}
+              <button
+                type="button"
+                className="btn-outline-editorial"
+                disabled={bulkBusy}
+                style={{ minHeight: '44px', padding: '6px 10px', fontSize: '0.8rem' }}
+                onClick={() => {
+                  setSelectedIds([]);
+                  setPendingBulkAction(null);
+                }}
+              >
+                ล้างการเลือก
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -369,6 +664,21 @@ export default function JudgingLeaderboardPanel({
           </caption>
           <thead>
             <tr>
+              {isAdmin && (
+                <th scope="col" style={{ width: '44px', textAlign: 'center' }}>
+                  <input
+                    type="checkbox"
+                    aria-label="เลือกผลงานทั้งหมดที่แสดง"
+                    checked={allVisibleSelected}
+                    ref={(el) => {
+                      if (el) el.indeterminate = someVisibleSelected;
+                    }}
+                    disabled={visibleSelectableIds.length === 0 || bulkBusy}
+                    onChange={toggleSelectAllVisible}
+                    style={{ width: '18px', height: '18px', accentColor: 'var(--kmutnb-vermilion)', cursor: 'pointer' }}
+                  />
+                </th>
+              )}
               <th scope="col" style={{ width: '62px', textAlign: 'center' }}>อันดับ</th>
               <th scope="col" style={{ width: '124px' }}>รหัสผลงาน</th>
               <th scope="col" style={{ minWidth: '170px' }}>ชื่อผลงาน / ทีม</th>
@@ -383,24 +693,25 @@ export default function JudgingLeaderboardPanel({
           <tbody>
             {loading && displayEntries.length === 0 ? (
               <tr>
-                <td colSpan={9} className="eas-table-empty">
+                <td colSpan={colSpanCount} className="eas-table-empty">
                   กำลังโหลดตารางจัดอันดับคะแนน...
                 </td>
               </tr>
             ) : entryRows.length === 0 ? (
               <tr>
-                <td colSpan={9} className="eas-table-empty">
+                <td colSpan={colSpanCount} className="eas-table-empty">
                   ยังไม่มีผลงานที่ตรงกับตัวกรองใน{ROUND_META[activeRound]?.shortNameTh || activeRound}
                 </td>
               </tr>
             ) : (
-              entryRows.map(({ entry, key, judgeCount, hasRank, isWithinCutoff, showCutoffDivider, trimmedDisplay }) => {
+              entryRows.map(({ entry, key, selectableId, judgeCount, hasRank, isWithinCutoff, showCutoffDivider, trimmedDisplay }) => {
+                const isSelected = Boolean(selectableId && selectedSet.has(selectableId));
                 return (
                   <React.Fragment key={key}>
                     {showCutoffDivider && (
                       <tr className="eas-cutoff-divider-row">
                         <td
-                          colSpan={9}
+                          colSpan={colSpanCount}
                           style={{
                             padding: '8px 12px',
                             background: 'var(--status-warn-bg)',
@@ -419,6 +730,18 @@ export default function JudgingLeaderboardPanel({
                     <tr
                       className={`${isWithinCutoff ? 'is-top-tier' : ''} ${entry.isTied ? 'is-tied-row' : ''}`}
                     >
+                      {isAdmin && (
+                        <td style={{ textAlign: 'center' }}>
+                          <input
+                            type="checkbox"
+                            aria-label={`เลือกผลงาน ${entry.trackingCode || entry.titleTh}`}
+                            checked={isSelected}
+                            disabled={!selectableId || bulkBusy}
+                            onChange={() => toggleSelectOne(selectableId)}
+                            style={{ width: '18px', height: '18px', accentColor: 'var(--kmutnb-vermilion)', cursor: 'pointer' }}
+                          />
+                        </td>
+                      )}
                       <td style={{ textAlign: 'center' }}>
                         {hasRank ? (
                           <div className="eas-rank-cell">
@@ -504,6 +827,31 @@ export default function JudgingLeaderboardPanel({
 
       {/* Mobile Leaderboard Cards (< 640px) */}
       <div className="eas-lb-mobile-cards">
+        {isAdmin && visibleSelectableIds.length > 0 && (
+          <label
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '8px',
+              minHeight: '44px',
+              padding: '6px 10px',
+              fontSize: '0.84rem',
+              fontWeight: 600,
+              color: 'var(--ink-primary)',
+              cursor: 'pointer',
+            }}
+          >
+            <input
+              type="checkbox"
+              aria-label="เลือกผลงานทั้งหมดที่แสดง (มือถือ)"
+              checked={allVisibleSelected}
+              disabled={bulkBusy}
+              onChange={toggleSelectAllVisible}
+              style={{ width: '18px', height: '18px', accentColor: 'var(--kmutnb-vermilion)' }}
+            />
+            <span>เลือกทั้งหมด ({visibleSelectableIds.length} ทีม)</span>
+          </label>
+        )}
         {loading && displayEntries.length === 0 ? (
           <div className="eas-table-empty">กำลังโหลดตารางจัดอันดับคะแนน...</div>
         ) : entryRows.length === 0 ? (
@@ -511,7 +859,8 @@ export default function JudgingLeaderboardPanel({
             ยังไม่มีผลงานที่ตรงกับตัวกรองใน{ROUND_META[activeRound]?.shortNameTh || activeRound}
           </div>
         ) : (
-          entryRows.map(({ entry, key, judgeCount, hasRank, isWithinCutoff, showCutoffDivider, trimmedDisplay }) => {
+          entryRows.map(({ entry, key, selectableId, judgeCount, hasRank, isWithinCutoff, showCutoffDivider, trimmedDisplay }) => {
+            const isSelected = Boolean(selectableId && selectedSet.has(selectableId));
             return (
               <React.Fragment key={`mob-${key}`}>
                 {showCutoffDivider && (
@@ -520,6 +869,16 @@ export default function JudgingLeaderboardPanel({
                 <div className={`eas-lb-mobile-card ${isWithinCutoff ? 'is-top-tier' : ''}`}>
                   <div className="eas-lb-mobile-card-top">
                     <div className="eas-rank-cell">
+                      {isAdmin && (
+                        <input
+                          type="checkbox"
+                          aria-label={`เลือกผลงาน ${entry.trackingCode || entry.titleTh}`}
+                          checked={isSelected}
+                          disabled={!selectableId || bulkBusy}
+                          onChange={() => toggleSelectOne(selectableId)}
+                          style={{ width: '18px', height: '18px', accentColor: 'var(--kmutnb-vermilion)', cursor: 'pointer', marginRight: '4px' }}
+                        />
+                      )}
                       {hasRank ? (
                         <>
                           <span className={`eas-rank-badge eas-num rubric-weight-val ${isWithinCutoff ? 'is-top' : ''}`}>

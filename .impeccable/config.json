@@ -1,3 +1,27 @@
 {
-  "buildPath": "code"
+  "buildPath": "code",
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "docs/scoring-workflow-guide.html"
+        ],
+        "createdAt": "2026-12-21T15:55:48.560Z",
+        "reason": "false positive: table cells and swimlane cells already inset their text with internal padding"
+      },
+      {
+        "rule": "oversized-h1",
+        "value": "*",
+        "files": [
+          "docs/scoring-workflow-guide.html"
+        ],
+        "createdAt": "2026-12-21T15:55:48.738Z",
+        "reason": "false positive: h1 is capped at 2.35rem by clamp; 192px is raw 3.2vw at an unrealistic viewport"
+      }
+    ]
+  }
 }

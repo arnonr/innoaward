@@ -130,6 +130,7 @@ export default function AdminCriteriaTreeEditor({
   const [pendingSwitchCode, setPendingSwitchCode] = useState('');
   const [pendingYearDiscard, setPendingYearDiscard] = useState(false);
   const [confirmDeleteTarget, setConfirmDeleteTarget] = useState(null);
+  const [forceConfirmState, setForceConfirmState] = useState(null);
   const [internalSaving, setInternalSaving] = useState(false);
   const [localNotice, setLocalNotice] = useState('');
   const [localError, setLocalError] = useState('');
@@ -153,6 +154,7 @@ export default function AdminCriteriaTreeEditor({
     prevYearRef.current = year;
     setConfirmResetCode('');
     setConfirmDeleteTarget(null);
+    setForceConfirmState(null);
     setPendingSwitchCode('');
     if (dirtyCodes.size > 0) {
       setPendingYearDiscard(true);
@@ -188,6 +190,7 @@ export default function AdminCriteriaTreeEditor({
     setLocalNotice('');
     setLocalError('');
     setConfirmDeleteTarget(null);
+    setForceConfirmState(null);
     setDraftsByCode((prev) => {
       const current = prev[activeCode] ? cloneTreePreservingUids(prev[activeCode]) : null;
       const nextTree = attachStableUids(updater(current));
@@ -339,6 +342,7 @@ export default function AdminCriteriaTreeEditor({
     setPendingSwitchCode('');
     setConfirmResetCode('');
     setConfirmDeleteTarget(null);
+    setForceConfirmState(null);
     setLocalNotice('');
     setLocalError('');
   };
@@ -352,26 +356,63 @@ export default function AdminCriteriaTreeEditor({
     applyCategorySwitch(targetCode);
   };
 
-  const handleSaveCategoryTree = async () => {
+  const appendRecalcNote = (baseMsg, count) => {
+    const num = Number(count) || 0;
+    if (num <= 0) return baseMsg;
+    return `${baseMsg} (คำนวณคะแนนใหม่ให้อัตโนมัติ ${num} รายการ)`;
+  };
+
+  const handleSaveCategoryTree = async ({ force = false } = {}) => {
     if (!activeCode || !activeTree || !validation.valid || isBusy) return;
     const normalized = normalizeCriteriaTree(activeTree);
     setLocalNotice('');
     setLocalError('');
+    if (force) setForceConfirmState(null);
 
     if (typeof onSave === 'function') {
       try {
-        const result = await onSave(activeCode, normalized);
+        const result = await onSave(activeCode, normalized, { force: Boolean(force) });
+        if (result && typeof result === 'object' && result.requiresConfirmation) {
+          setForceConfirmState({
+            action: 'save',
+            categoryCode: activeCode,
+            message:
+              result.message ||
+              'การแก้ไขโครงสร้างเกณฑ์นี้กระทบกับผลประเมินที่มีอยู่แล้ว ยืนยันที่จะบันทึกต่อหรือไม่?',
+            affectedEvaluationsCount: result.affectedEvaluationsCount || 0,
+            incompatibleCount: result.incompatibleCount || 0,
+          });
+          return;
+        }
         if (result !== false) {
+          setForceConfirmState(null);
           setDirtyCodes((prev) => {
             const next = new Set(prev);
             next.delete(activeCode);
             return next;
           });
+          const recalcCount =
+            result && typeof result === 'object' ? result.recalculatedEvaluationsCount : 0;
           setLocalNotice(
-            `บันทึกโครงสร้างเกณฑ์คะแนน "${activeCategory?.nameTh}" ปี พ.ศ. ${year} เรียบร้อยแล้ว`
+            appendRecalcNote(
+              `บันทึกโครงสร้างเกณฑ์คะแนน "${activeCategory?.nameTh}" ปี พ.ศ. ${year} เรียบร้อยแล้ว`,
+              recalcCount
+            )
           );
         }
       } catch (err) {
+        if (err && err.requiresConfirmation) {
+          setForceConfirmState({
+            action: 'save',
+            categoryCode: activeCode,
+            message:
+              err.message ||
+              'การแก้ไขโครงสร้างเกณฑ์นี้กระทบกับผลประเมินที่มีอยู่แล้ว ยืนยันที่จะบันทึกต่อหรือไม่?',
+            affectedEvaluationsCount: err.affectedEvaluationsCount || 0,
+            incompatibleCount: err.incompatibleCount || 0,
+          });
+          return;
+        }
         setLocalError(err?.message || 'ไม่สามารถบันทึกเกณฑ์คะแนนได้');
       }
       return;
@@ -391,21 +432,36 @@ export default function AdminCriteriaTreeEditor({
           method: 'PUT',
           credentials: 'include',
           headers,
-          body: JSON.stringify({ year, criteriaTree: normalized }),
+          body: JSON.stringify({ year, criteriaTree: normalized, force: Boolean(force) }),
         }
       );
       const data = await res.json();
+      if (res.status === 409 && data?.requiresConfirmation) {
+        setForceConfirmState({
+          action: 'save',
+          categoryCode: activeCode,
+          message:
+            data.message ||
+            'การแก้ไขโครงสร้างเกณฑ์นี้กระทบกับผลประเมินที่มีอยู่แล้ว ยืนยันที่จะบันทึกต่อหรือไม่?',
+          affectedEvaluationsCount: data.affectedEvaluationsCount || 0,
+          incompatibleCount: data.incompatibleCount || 0,
+        });
+        return;
+      }
       if (data.success) {
         const savedTree = attachStableUids(normalizeCriteriaTree(data.criteriaTree || normalized));
+        setForceConfirmState(null);
         setDraftsByCode((prev) => ({ ...prev, [activeCode]: savedTree }));
         setDirtyCodes((prev) => {
           const next = new Set(prev);
           next.delete(activeCode);
           return next;
         });
-        const msg =
+        const msg = appendRecalcNote(
           data.message ||
-          `บันทึกโครงสร้างเกณฑ์คะแนน "${activeCategory?.nameTh}" ปี พ.ศ. ${year} เรียบร้อยแล้ว`;
+            `บันทึกโครงสร้างเกณฑ์คะแนน "${activeCategory?.nameTh}" ปี พ.ศ. ${year} เรียบร้อยแล้ว`,
+          data.recalculatedEvaluationsCount
+        );
         setLocalNotice(msg);
         if (typeof onNotice === 'function') onNotice(msg);
       } else {
@@ -422,15 +478,37 @@ export default function AdminCriteriaTreeEditor({
     }
   };
 
-  const handleResetCategoryTree = async () => {
+  const handleResetCategoryTree = async ({ force = false } = {}) => {
     if (!activeCode || isBusy) return;
     setLocalNotice('');
     setLocalError('');
     setConfirmResetCode('');
+    if (force) setForceConfirmState(null);
 
     if (typeof onReset === 'function') {
       try {
-        const returnedTree = await onReset(activeCode);
+        const result = await onReset(activeCode, { force: Boolean(force) });
+        if (result && typeof result === 'object' && result.requiresConfirmation) {
+          setForceConfirmState({
+            action: 'reset',
+            categoryCode: activeCode,
+            message:
+              result.message ||
+              'การรีเซ็ตเกณฑ์คะแนนนี้กระทบกับผลประเมินที่มีอยู่แล้ว ยืนยันที่จะรีเซ็ตต่อหรือไม่?',
+            affectedEvaluationsCount: result.affectedEvaluationsCount || 0,
+            incompatibleCount: result.incompatibleCount || 0,
+          });
+          return;
+        }
+        if (result === false) return;
+        const returnedTree =
+          result && typeof result === 'object' && result.criteriaTree
+            ? result.criteriaTree
+            : result && typeof result === 'object' && Array.isArray(result.leaves)
+              ? result
+              : null;
+        const recalcCount =
+          result && typeof result === 'object' ? result.recalculatedEvaluationsCount : 0;
         const resolved = attachStableUids(
           normalizeCriteriaTree(returnedTree) ||
           getDefaultCriteriaTree2570(activeCode)
@@ -438,15 +516,31 @@ export default function AdminCriteriaTreeEditor({
         if (resolved) {
           setDraftsByCode((prev) => ({ ...prev, [activeCode]: resolved }));
         }
+        setForceConfirmState(null);
         setDirtyCodes((prev) => {
           const next = new Set(prev);
           next.delete(activeCode);
           return next;
         });
         setLocalNotice(
-          `รีเซ็ตเกณฑ์คะแนน "${activeCategory?.nameTh}" กลับเป็นค่ามาตรฐานปี 2570 เรียบร้อยแล้ว`
+          appendRecalcNote(
+            `รีเซ็ตเกณฑ์คะแนน "${activeCategory?.nameTh}" กลับเป็นค่ามาตรฐานปี 2570 เรียบร้อยแล้ว`,
+            recalcCount
+          )
         );
       } catch (err) {
+        if (err && err.requiresConfirmation) {
+          setForceConfirmState({
+            action: 'reset',
+            categoryCode: activeCode,
+            message:
+              err.message ||
+              'การรีเซ็ตเกณฑ์คะแนนนี้กระทบกับผลประเมินที่มีอยู่แล้ว ยืนยันที่จะรีเซ็ตต่อหรือไม่?',
+            affectedEvaluationsCount: err.affectedEvaluationsCount || 0,
+            incompatibleCount: err.incompatibleCount || 0,
+          });
+          return;
+        }
         setLocalError(err?.message || 'ไม่สามารถรีเซ็ตเกณฑ์คะแนนได้');
       }
       return;
@@ -473,24 +567,39 @@ export default function AdminCriteriaTreeEditor({
           method: 'POST',
           credentials: 'include',
           headers,
-          body: JSON.stringify({ year }),
+          body: JSON.stringify({ year, force: Boolean(force) }),
         }
       );
       const data = await res.json();
+      if (res.status === 409 && data?.requiresConfirmation) {
+        setForceConfirmState({
+          action: 'reset',
+          categoryCode: activeCode,
+          message:
+            data.message ||
+            'การรีเซ็ตเกณฑ์คะแนนนี้กระทบกับผลประเมินที่มีอยู่แล้ว ยืนยันที่จะรีเซ็ตต่อหรือไม่?',
+          affectedEvaluationsCount: data.affectedEvaluationsCount || 0,
+          incompatibleCount: data.incompatibleCount || 0,
+        });
+        return;
+      }
       if (data.success) {
         const resetTree = attachStableUids(
           normalizeCriteriaTree(data.criteriaTree) ||
           getDefaultCriteriaTree2570(activeCode)
         );
+        setForceConfirmState(null);
         setDraftsByCode((prev) => ({ ...prev, [activeCode]: resetTree }));
         setDirtyCodes((prev) => {
           const next = new Set(prev);
           next.delete(activeCode);
           return next;
         });
-        const msg =
+        const msg = appendRecalcNote(
           data.message ||
-          `รีเซ็ตเกณฑ์คะแนน "${activeCategory?.nameTh}" กลับเป็นค่ามาตรฐานปี 2570 เรียบร้อยแล้ว`;
+            `รีเซ็ตเกณฑ์คะแนน "${activeCategory?.nameTh}" กลับเป็นค่ามาตรฐานปี 2570 เรียบร้อยแล้ว`,
+          data.recalculatedEvaluationsCount
+        );
         setLocalNotice(msg);
         if (typeof onNotice === 'function') onNotice(msg);
       } else {
@@ -669,6 +778,72 @@ export default function AdminCriteriaTreeEditor({
         </div>
       )}
 
+      {forceConfirmState && forceConfirmState.categoryCode === activeCode && (
+        <div
+          role="alertdialog"
+          aria-label="ยืนยันการแก้ไขโครงสร้างเกณฑ์ที่มีผลต่อคะแนนเดิม"
+          style={{
+            marginBottom: '12px',
+            padding: '12px 14px',
+            borderRadius: '10px',
+            background: 'var(--status-warn-bg)',
+            border: '1px solid var(--status-warn-border)',
+            color: 'var(--status-warn-ink)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '12px',
+            flexWrap: 'wrap',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', flex: '1 1 280px' }}>
+            <AlertTriangle className="w-4 h-4" style={{ flexShrink: 0, marginTop: '2px' }} />
+            <div style={{ fontSize: '0.84rem', lineHeight: 1.55 }}>
+              <div style={{ fontWeight: 700 }}>{forceConfirmState.message}</div>
+              {(forceConfirmState.affectedEvaluationsCount > 0 || forceConfirmState.incompatibleCount > 0) && (
+                <div style={{ fontSize: '0.78rem', marginTop: '2px' }}>
+                  ผลประเมินที่ได้รับผลกระทบ: {forceConfirmState.affectedEvaluationsCount} รายการ
+                  {forceConfirmState.incompatibleCount > 0
+                    ? ` (ไม่สามารถคำนวณใหม่อัตโนมัติได้ ${forceConfirmState.incompatibleCount} รายการ)`
+                    : ''}
+                </div>
+              )}
+            </div>
+          </div>
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="btn-solid-primary"
+              disabled={isBusy}
+              style={{
+                minHeight: '44px',
+                padding: '6px 14px',
+                fontSize: '0.8rem',
+                background: 'var(--status-error-ink)',
+              }}
+              onClick={() => {
+                const action = forceConfirmState.action;
+                if (action === 'reset') handleResetCategoryTree({ force: true });
+                else handleSaveCategoryTree({ force: true });
+              }}
+            >
+              {forceConfirmState.action === 'reset'
+                ? 'ยืนยันรีเซ็ตทับเกณฑ์เดิม'
+                : 'ยืนยันบันทึกทับเกณฑ์เดิม'}
+            </button>
+            <button
+              type="button"
+              className="btn-outline-editorial"
+              disabled={isBusy}
+              style={{ minHeight: '44px', padding: '6px 12px', fontSize: '0.8rem' }}
+              onClick={() => setForceConfirmState(null)}
+            >
+              ยกเลิก
+            </button>
+          </div>
+        </div>
+      )}
+
       {localNotice && (
         <div role="status" className="editorial-alert-success" style={{ marginBottom: '12px' }}>
           {localNotice}
@@ -745,7 +920,7 @@ export default function AdminCriteriaTreeEditor({
                       background: 'var(--status-error-ink)',
                     }}
                     disabled={isBusy}
-                    onClick={handleResetCategoryTree}
+                    onClick={() => handleResetCategoryTree()}
                   >
                     <span>ยืนยันรีเซ็ตเป็นค่าเริ่มต้น 2570</span>
                   </button>
@@ -776,7 +951,7 @@ export default function AdminCriteriaTreeEditor({
                 className="btn-solid-primary"
                 style={{ minHeight: '44px', padding: '8px 16px', fontSize: '0.84rem' }}
                 disabled={!validation.valid || isBusy}
-                onClick={handleSaveCategoryTree}
+                onClick={() => handleSaveCategoryTree()}
               >
                 <Save className="w-4 h-4" />
                 <span>

@@ -37,7 +37,7 @@ describe("Winners Hall of Fame & Announcements Modules", () => {
     const response = await app.handle(new Request("http://localhost/api/winners"));
     expect(response.status).toBe(200);
 
-    const json = await response.json();
+    const json: any = await response.json();
     expect(json.success).toBe(true);
     expect(Array.isArray(json.data)).toBe(true);
     expect(json.data.length).toBeGreaterThanOrEqual(6);
@@ -49,7 +49,7 @@ describe("Winners Hall of Fame & Announcements Modules", () => {
     );
     expect(response.status).toBe(200);
 
-    const json = await response.json();
+    const json: any = await response.json();
     expect(json.success).toBe(true);
     expect(json.data.length).toBe(6);
     expect(json.data.every((w: any) => w.year === 2569)).toBe(true);
@@ -66,7 +66,7 @@ describe("Winners Hall of Fame & Announcements Modules", () => {
     );
     expect(response.status).toBe(200);
 
-    const json = await response.json();
+    const json: any = await response.json();
     expect(json.success).toBe(true);
     expect(json.data.every((w: any) => w.category === "medical_device")).toBe(true);
   });
@@ -75,7 +75,7 @@ describe("Winners Hall of Fame & Announcements Modules", () => {
     const response = await app.handle(new Request("http://localhost/api/announcements"));
     expect(response.status).toBe(200);
 
-    const json = await response.json();
+    const json: any = await response.json();
     expect(json.success).toBe(true);
     expect(Array.isArray(json.data)).toBe(true);
     expect(json.data.length).toBeGreaterThanOrEqual(2);

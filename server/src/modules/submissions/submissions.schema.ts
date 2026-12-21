@@ -106,3 +106,12 @@ export const updateStatusSchema = t.Object({
   awardBadgeText: t.Optional(t.String({ maxLength: 300 })),
   prizeDetails: t.Optional(t.String({ maxLength: 2000 })),
 });
+
+export const bulkStatusSchema = t.Object({
+  submissionIds: t.Array(t.String({ minLength: 1, maxLength: 100 }), {
+    minItems: 1,
+    maxItems: 200,
+  }),
+  status: t.Enum(SubmissionStatus),
+  feedback: t.Optional(t.String({ maxLength: 2000 })),
+});

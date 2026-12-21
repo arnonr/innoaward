@@ -1,0 +1,1669 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>คู่มือลำดับขั้นตอนระบบจัดการคะแนนและผู้ดูแลระบบ — KMUTNB Innovation Awards 2027</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Anuphan:wght@500;600;700&family=Sarabun:wght@400;500;600;700&display=swap"
+    rel="stylesheet"
+  />
+  <style>
+    :root {
+      --bg-canvas: #F8F7F4;
+      --bg-surface: #FFFFFF;
+      --bg-subtle: #EFECE6;
+      --bg-stage: #0E1525;
+      --bg-stage-elevated: #162036;
+      --ink-primary: #111827;
+      --ink-secondary: #374151;
+      --ink-muted: #6B7280;
+      --ink-on-dark: #F8FAFC;
+      --ink-on-dark-muted: #CBD5E1;
+      --kmutnb-vermilion: #C2410C;
+      --kmutnb-vermilion-hover: #9A3412;
+      --kmutnb-vermilion-bright: #EA580C;
+      --honor-gold: #9A6B16;
+      --honor-gold-bright: #E2B44B;
+      --border-hairline: #E5E0D8;
+      --border-strong: #CBD5E1;
+      --border-dark-hairline: rgba(255, 255, 255, 0.14);
+
+      --status-ok-bg: #ECFDF5;
+      --status-ok-border: #A7F3D0;
+      --status-ok-ink: #065F46;
+      --status-warn-bg: #FFF7ED;
+      --status-warn-border: #FDBA74;
+      --status-warn-ink: #9A3412;
+      --status-info-bg: #EFF6FF;
+      --status-info-border: #BFDBFE;
+      --status-info-ink: #1E40AF;
+      --status-err-bg: #FEF2F2;
+      --status-err-border: #FECACA;
+      --status-err-ink: #991B1B;
+
+      --role-admin: #0E1525;
+      --role-judge: #C2410C;
+      --role-contestant: #1D4ED8;
+
+      --font-th-display: 'Anuphan', sans-serif;
+      --font-th-body: 'Sarabun', sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --radius-lg: 14px;
+      --radius-md: 10px;
+      --radius-sm: 6px;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    ::selection { background: rgba(194, 65, 12, 0.16); color: var(--ink-primary); }
+
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background: var(--bg-canvas);
+      color: var(--ink-primary);
+      font-family: var(--font-th-body);
+      font-size: 16px;
+      line-height: 1.65;
+      letter-spacing: 0;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    h1, h2, h3, h4 {
+      font-family: var(--font-th-display);
+      letter-spacing: 0;
+      line-height: 1.3;
+      margin: 0;
+    }
+
+    .tabular { font-variant-numeric: tabular-nums; }
+    .mono { font-family: var(--font-mono); font-size: 0.9em; }
+
+    /* Hero Stage */
+    .hero {
+      background: var(--bg-stage);
+      color: var(--ink-on-dark);
+      border-bottom: 3px solid var(--kmutnb-vermilion);
+      padding: 44px 24px 36px;
+    }
+    .container {
+      max-width: 1160px;
+      margin: 0 auto;
+    }
+    .hero-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 20px;
+      flex-wrap: wrap;
+    }
+    .hero-brand {
+      font-family: var(--font-th-display);
+      font-size: 0.85rem;
+      font-weight: 700;
+      color: var(--honor-gold-bright);
+      margin-bottom: 10px;
+    }
+    .hero h1 {
+      font-size: clamp(1.65rem, 3.2vw, 2.35rem);
+      font-weight: 700;
+      color: var(--ink-on-dark);
+      max-width: 28ch;
+    }
+    .hero-lead {
+      color: var(--ink-on-dark-muted);
+      max-width: 68ch;
+      margin: 12px 0 0;
+      font-size: 1rem;
+    }
+    .hero-actions {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      min-height: 44px;
+      padding: 9px 16px;
+      border-radius: var(--radius-md);
+      font-family: var(--font-th-display);
+      font-size: 0.88rem;
+      font-weight: 600;
+      text-decoration: none;
+      cursor: pointer;
+      border: 1px solid transparent;
+      transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+    }
+    .btn:focus-visible {
+      outline: 3px solid var(--kmutnb-vermilion);
+      outline-offset: 2px;
+    }
+    .btn-primary {
+      background: var(--kmutnb-vermilion);
+      color: #FFFFFF;
+    }
+    .btn-primary:hover { background: var(--kmutnb-vermilion-hover); }
+    .btn-ghost-dark {
+      background: transparent;
+      color: var(--ink-on-dark);
+      border-color: var(--border-dark-hairline);
+    }
+    .btn-ghost-dark:hover { background: var(--bg-stage-elevated); }
+    .btn-outline {
+      background: var(--bg-surface);
+      color: var(--ink-primary);
+      border-color: var(--border-hairline);
+    }
+    .btn-outline:hover { background: var(--bg-subtle); }
+
+    .hero-meta-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 12px;
+      margin-top: 26px;
+      padding-top: 22px;
+      border-top: 1px solid var(--border-dark-hairline);
+    }
+    .hero-stat {
+      background: var(--bg-stage-elevated);
+      border: 1px solid var(--border-dark-hairline);
+      border-radius: var(--radius-md);
+      padding: 12px 14px;
+    }
+    .hero-stat-label {
+      font-size: 0.78rem;
+      color: var(--ink-on-dark-muted);
+      margin-bottom: 4px;
+    }
+    .hero-stat-value {
+      font-family: var(--font-th-display);
+      font-size: 1rem;
+      font-weight: 700;
+      color: var(--ink-on-dark);
+    }
+
+    /* Sticky Quick Nav & Filter Bar */
+    .sticky-bar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: var(--bg-surface);
+      border-bottom: 1px solid var(--border-hairline);
+    }
+    .sticky-inner {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      padding: 10px 24px;
+      max-width: 1160px;
+      margin: 0 auto;
+    }
+    .nav-links {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .nav-link {
+      display: inline-flex;
+      align-items: center;
+      min-height: 36px;
+      padding: 6px 10px;
+      border-radius: var(--radius-sm);
+      font-family: var(--font-th-display);
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--ink-secondary);
+      text-decoration: none;
+    }
+    .nav-link:hover {
+      background: var(--bg-subtle);
+      color: var(--ink-primary);
+    }
+    .role-filter {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    .role-pill {
+      min-height: 36px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--border-hairline);
+      background: var(--bg-canvas);
+      color: var(--ink-secondary);
+      font-family: var(--font-th-display);
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .role-pill[aria-pressed="true"] {
+      background: var(--ink-primary);
+      border-color: var(--ink-primary);
+      color: #FFFFFF;
+    }
+    .role-pill[data-role="judge"][aria-pressed="true"] {
+      background: var(--role-judge);
+      border-color: var(--role-judge);
+    }
+    .role-pill[data-role="contestant"][aria-pressed="true"] {
+      background: var(--role-contestant);
+      border-color: var(--role-contestant);
+    }
+
+    /* Main Sections */
+    main { padding: 32px 24px 64px; }
+    section { margin-bottom: 42px; scroll-margin-top: 84px; }
+    .section-head {
+      margin-bottom: 18px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border-hairline);
+    }
+    .section-head h2 {
+      font-size: 1.45rem;
+      font-weight: 700;
+      color: var(--ink-primary);
+    }
+    .section-head p {
+      margin: 6px 0 0;
+      color: var(--ink-secondary);
+      font-size: 0.95rem;
+      max-width: 75ch;
+    }
+
+    /* Sheets / Cards */
+    .sheet {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-lg);
+      padding: 20px;
+    }
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .role-card h3 {
+      font-size: 1.12rem;
+      margin: 10px 0 8px;
+    }
+    .role-card ul {
+      margin: 0;
+      padding-left: 20px;
+      color: var(--ink-secondary);
+      font-size: 0.92rem;
+    }
+    .role-card li { margin-bottom: 5px; }
+    .role-tag {
+      display: inline-flex;
+      align-items: center;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-family: var(--font-th-display);
+      font-size: 0.76rem;
+      font-weight: 700;
+      border: 1px solid transparent;
+    }
+    .role-tag.admin { background: #F1F5F9; color: #0E1525; border-color: #CBD5E1; }
+    .role-tag.judge { background: #FFF7ED; color: #9A3412; border-color: #FDBA74; }
+    .role-tag.contestant { background: #EFF6FF; color: #1E40AF; border-color: #BFDBFE; }
+    .role-tag.system { background: #F3F4F6; color: #374151; border-color: #D1D5DB; }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-family: var(--font-th-display);
+      font-size: 0.76rem;
+      font-weight: 700;
+      border: 1px solid;
+      white-space: nowrap;
+    }
+    .badge-ok { background: var(--status-ok-bg); border-color: var(--status-ok-border); color: var(--status-ok-ink); }
+    .badge-warn { background: var(--status-warn-bg); border-color: var(--status-warn-border); color: var(--status-warn-ink); }
+    .badge-info { background: var(--status-info-bg); border-color: var(--status-info-border); color: var(--status-info-ink); }
+    .badge-err { background: var(--status-err-bg); border-color: var(--status-err-border); color: var(--status-err-ink); }
+
+    .policy-note {
+      margin-top: 14px;
+      padding: 12px 14px;
+      border-radius: var(--radius-md);
+      background: var(--bg-subtle);
+      border: 1px solid var(--border-hairline);
+      font-size: 0.88rem;
+      color: var(--ink-secondary);
+    }
+
+    /* Tables */
+    .table-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-lg);
+      background: var(--bg-surface);
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      min-width: 720px;
+      font-size: 0.92rem;
+    }
+    th, td {
+      padding: 12px 14px;
+      text-align: left;
+      vertical-align: top;
+      border-bottom: 1px solid var(--border-hairline);
+    }
+    th {
+      background: var(--bg-subtle);
+      font-family: var(--font-th-display);
+      font-weight: 700;
+      font-size: 0.84rem;
+      color: var(--ink-primary);
+    }
+    tr:last-child td { border-bottom: none; }
+
+    /* Email Highlight Box */
+    .callout-warn {
+      background: var(--status-warn-bg);
+      border: 1px solid var(--status-warn-border);
+      border-radius: var(--radius-lg);
+      padding: 16px 18px;
+      margin-bottom: 16px;
+      color: var(--ink-primary);
+    }
+    .callout-warn h3 {
+      font-size: 1rem;
+      color: var(--status-warn-ink);
+      margin-bottom: 6px;
+    }
+    .callout-warn p { margin: 0; font-size: 0.92rem; }
+
+    /* Invite Template Box */
+    .template-box {
+      background: var(--bg-canvas);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-md);
+      padding: 16px;
+      margin-top: 14px;
+    }
+    .template-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 10px;
+    }
+    .template-head h3 { font-size: 0.96rem; }
+    .template-pre {
+      margin: 0;
+      padding: 12px 14px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-sm);
+      font-family: var(--font-th-body);
+      font-size: 0.9rem;
+      line-height: 1.65;
+      white-space: pre-wrap;
+      color: var(--ink-primary);
+    }
+
+    /* Swimlane Flow Overview */
+    .swimlane-wrap {
+      overflow-x: auto;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-lg);
+    }
+    .swimlane {
+      display: grid;
+      grid-template-columns: 112px repeat(7, minmax(156px, 1fr));
+      min-width: 1180px;
+    }
+    .lane-cell {
+      padding: 10px 10px;
+      border-right: 1px solid var(--border-hairline);
+      border-bottom: 1px solid var(--border-hairline);
+      font-size: 0.82rem;
+      line-height: 1.45;
+    }
+    .lane-cell:nth-child(8n) { border-right: none; }
+    .lane-header {
+      background: var(--bg-subtle);
+      font-family: var(--font-th-display);
+      font-weight: 700;
+      color: var(--ink-primary);
+    }
+    .lane-label {
+      background: var(--bg-canvas);
+      font-family: var(--font-th-display);
+      font-weight: 700;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 4px;
+    }
+    .lane-box {
+      border-radius: var(--radius-sm);
+      padding: 8px 9px;
+      border: 1px solid var(--border-hairline);
+      background: var(--bg-canvas);
+      color: var(--ink-primary);
+      height: 100%;
+    }
+    .lane-box.admin { background: #F8FAFC; border-color: #CBD5E1; }
+    .lane-box.judge { background: #FFF7ED; border-color: #FDBA74; }
+    .lane-box.contestant { background: #EFF6FF; border-color: #BFDBFE; }
+    .lane-box strong {
+      display: block;
+      font-family: var(--font-th-display);
+      font-size: 0.8rem;
+      margin-bottom: 3px;
+    }
+    .lane-empty {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #9CA3AF;
+      font-size: 0.8rem;
+    }
+
+    /* Phase Playbook Cards */
+    .phase-list {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .phase-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-lg);
+      padding: 20px;
+      transition: opacity 0.15s ease;
+    }
+    .phase-card.is-dimmed { opacity: 0.34; }
+    .phase-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border-hairline);
+    }
+    .phase-num {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 72px;
+      padding: 4px 10px;
+      border-radius: var(--radius-sm);
+      background: var(--bg-stage);
+      color: var(--ink-on-dark);
+      font-family: var(--font-th-display);
+      font-size: 0.8rem;
+      font-weight: 700;
+      margin-bottom: 6px;
+    }
+    .phase-head h3 { font-size: 1.16rem; }
+    .phase-roles {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    .step-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 12px;
+    }
+    .step-box {
+      background: var(--bg-canvas);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-md);
+      padding: 13px 14px;
+    }
+    .step-box.is-dimmed { opacity: 0.34; }
+    .step-box-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .step-where {
+      font-size: 0.78rem;
+      color: var(--ink-muted);
+      margin-bottom: 6px;
+    }
+    .step-box ol, .step-box ul {
+      margin: 0;
+      padding-left: 18px;
+      font-size: 0.9rem;
+      color: var(--ink-secondary);
+    }
+    .step-box li { margin-bottom: 4px; }
+    .phase-foot {
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px dashed var(--border-hairline);
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      font-size: 0.86rem;
+      color: var(--ink-secondary);
+    }
+
+    /* Judge Onboarding Walkthrough */
+    .onboarding-steps {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 12px;
+    }
+    .onboard-item {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-md);
+      padding: 14px;
+    }
+    .onboard-num {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      background: var(--kmutnb-vermilion);
+      color: #FFFFFF;
+      font-family: var(--font-th-display);
+      font-size: 0.86rem;
+      font-weight: 700;
+      margin-bottom: 8px;
+    }
+    .onboard-item h3 { font-size: 0.98rem; margin-bottom: 6px; }
+    .onboard-item p { margin: 0; font-size: 0.88rem; color: var(--ink-secondary); }
+
+    /* Interactive Gate Simulator */
+    .sim-controls {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      margin-bottom: 16px;
+    }
+    .sim-field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      min-width: 220px;
+      flex: 1 1 220px;
+    }
+    .sim-field label {
+      font-family: var(--font-th-display);
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--ink-secondary);
+    }
+    .sim-field select {
+      min-height: 44px;
+      padding: 8px 12px;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border-strong);
+      background: var(--bg-surface);
+      font-family: var(--font-th-body);
+      font-size: 0.94rem;
+      color: var(--ink-primary);
+    }
+    .sim-results {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+    }
+    .sim-card {
+      padding: 14px;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border-hairline);
+      background: var(--bg-canvas);
+    }
+    .sim-card.allowed {
+      background: var(--status-ok-bg);
+      border-color: var(--status-ok-border);
+    }
+    .sim-card.blocked {
+      background: var(--status-err-bg);
+      border-color: var(--status-err-border);
+    }
+    .sim-card h4 { font-size: 0.95rem; margin-bottom: 6px; }
+    .sim-card p { margin: 0; font-size: 0.86rem; color: var(--ink-secondary); }
+
+    /* Formula Block */
+    .formula-box {
+      background: var(--bg-stage);
+      color: var(--ink-on-dark);
+      border-radius: var(--radius-lg);
+      padding: 18px 20px;
+      margin-bottom: 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .formula-expr {
+      font-family: var(--font-th-display);
+      font-size: 1.08rem;
+      font-weight: 700;
+      color: var(--honor-gold-bright);
+    }
+
+    /* Accordion FAQ */
+    .faq-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    details.faq-item {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-md);
+      padding: 0;
+    }
+    details.faq-item summary {
+      padding: 14px 16px;
+      cursor: pointer;
+      font-family: var(--font-th-display);
+      font-size: 0.96rem;
+      font-weight: 700;
+      color: var(--ink-primary);
+      list-style: none;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      min-height: 48px;
+    }
+    details.faq-item summary::-webkit-details-marker { display: none; }
+    details.faq-item summary::after {
+      content: '+';
+      font-size: 1.2rem;
+      color: var(--kmutnb-vermilion);
+      flex-shrink: 0;
+    }
+    details.faq-item[open] summary::after { content: '−'; }
+    details.faq-item[open] summary { border-bottom: 1px solid var(--border-hairline); }
+    .faq-body {
+      padding: 14px 16px;
+      font-size: 0.92rem;
+      color: var(--ink-secondary);
+    }
+
+    .footer {
+      background: var(--bg-stage);
+      color: var(--ink-on-dark-muted);
+      padding: 24px;
+      font-size: 0.85rem;
+      border-top: 1px solid var(--border-dark-hairline);
+    }
+    .footer-inner {
+      max-width: 1160px;
+      margin: 0 auto;
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    @media (max-width: 900px) {
+      .grid-3, .grid-2, .sim-results { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 600px) {
+      .hero { padding: 30px 16px 26px; }
+      main { padding: 24px 16px 48px; }
+      .sticky-inner { padding: 10px 16px; }
+    }
+    @media print {
+      .sticky-bar, .hero-actions, .role-filter, .sim-controls, #copy-template-btn { display: none !important; }
+      body { background: #FFFFFF; font-size: 12pt; }
+      .hero { background: #FFFFFF !important; color: #111827 !important; border-bottom: 2px solid #C2410C; padding: 12px 0; }
+      .hero h1, .hero-stat-value { color: #111827 !important; }
+      .hero-lead, .hero-stat-label { color: #374151 !important; }
+      .hero-stat { background: #F8F7F4 !important; border-color: #CBD5E1 !important; }
+      .phase-card, .sheet, .table-wrap, details.faq-item { break-inside: avoid; }
+      details.faq-item .faq-body { display: block !important; }
+      .phase-card.is-dimmed, .step-box.is-dimmed { opacity: 1 !important; }
+    }
+  </style>
+</head>
+<body>
+  <header class="hero">
+    <div class="container">
+      <div class="hero-top">
+        <div>
+          <div class="hero-brand">KMUTNB INNOVATION AWARDS 2027 • คู่มือปฏิบัติการระบบการประกวด</div>
+          <h1>ลำดับขั้นตอนระบบจัดการคะแนนและผู้ดูแลระบบ</h1>
+          <p class="hero-lead">
+            สรุปชัดว่า <strong>ผู้ดูแลระบบ (Admin)</strong>, <strong>คณะกรรมการ (Judge)</strong> และ <strong>ผู้สมัคร (Contestant)</strong>
+            ต้องทำอะไรบ้าง ในเมนูใด ระบบส่งอีเมลตอนไหนบ้าง และมีกติกาการล็อกรอบกับความลับคะแนนอย่างไร
+          </p>
+        </div>
+        <div class="hero-actions">
+          <button type="button" class="btn btn-primary" onclick="window.print()">พิมพ์ / บันทึก PDF</button>
+          <a href="#judge-onboarding" class="btn btn-ghost-dark">คู่มือเข้าใช้งานสำหรับกรรมการ</a>
+        </div>
+      </div>
+
+      <div class="hero-meta-grid">
+        <div class="hero-stat">
+          <div class="hero-stat-label">นโยบายความลับคะแนน (แบบ A)</div>
+          <div class="hero-stat-value">Blind Scoring + Admin ไม่ลงคะแนน</div>
+        </div>
+        <div class="hero-stat">
+          <div class="hero-stat-label">กติกาการเลื่อนรอบ (แบบ 1)</div>
+          <div class="hero-stat-value">Strict Gate: คัดกรอง → R1 → R2 → R3</div>
+        </div>
+        <div class="hero-stat">
+          <div class="hero-stat-label">เกณฑ์คะแนนมาตรฐาน</div>
+          <div class="hero-stat-value tabular">EAS 0–5 รายข้อย่อย (เต็ม 100 คะแนน)</div>
+        </div>
+        <div class="hero-stat">
+          <div class="hero-stat-label">โควตาการคัดเลือก</div>
+          <div class="hero-stat-value tabular">R1: โควตา % แยกหมวด × ประเภท → 18 ทีม (R2) → 18 รางวัล (R3)</div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <div class="sticky-bar" role="navigation" aria-label="แถบนำทางและกรองบทบาท">
+    <div class="sticky-inner">
+      <div class="nav-links">
+        <a class="nav-link" href="#roles">บทบาทและสิทธิ์</a>
+        <a class="nav-link" href="#emails">อีเมล &amp; การแจ้งเตือน</a>
+        <a class="nav-link" href="#swimlane">แผนผังภาพรวม</a>
+        <a class="nav-link" href="#playbook">ขั้นตอน 7 ระยะ</a>
+        <a class="nav-link" href="#judge-onboarding">วิธีเข้าใช้สำหรับกรรมการ</a>
+        <a class="nav-link" href="#gate-sim">ตัวเช็กสิทธิ์รอบ</a>
+        <a class="nav-link" href="#faq">แก้ปัญหาหน้างาน</a>
+      </div>
+      <div class="role-filter" role="group" aria-label="กรองขั้นตอนตามบทบาท">
+        <button type="button" class="role-pill" data-role="all" aria-pressed="true">ทุกบทบาท</button>
+        <button type="button" class="role-pill" data-role="admin" aria-pressed="false">Admin</button>
+        <button type="button" class="role-pill" data-role="judge" aria-pressed="false">กรรมการ (Judge)</button>
+        <button type="button" class="role-pill" data-role="contestant" aria-pressed="false">ผู้สมัคร</button>
+      </div>
+    </div>
+  </div>
+
+  <main class="container">
+    <!-- 1. Roles & Governance -->
+    <section id="roles">
+      <div class="section-head">
+        <h2>1. บทบาทและขอบเขตสิทธิ์ของแต่ละฝ่าย</h2>
+        <p>ระบบแยกหน้าที่อย่างชัดเจนเพื่อความโปร่งใส ไม่ให้คะแนนทดสอบหรือความเห็นของกรรมการท่านอื่นไปกระทบผลการตัดสิน</p>
+      </div>
+
+      <div class="grid-3">
+        <article class="sheet role-card">
+          <span class="role-tag admin">ADMIN • ผู้ดูแลระบบ</span>
+          <h3>บริหารจัดการและตรวจทาน (ไม่ลงคะแนน)</h3>
+          <ul>
+            <li>เข้าเมนู <strong>“แอดมิน &amp; กรรมการ”</strong> บนแถบนำทาง</li>
+            <li>ตั้งค่าปีการแข่งขัน วันปิดรับสมัคร สถานะปี หมวดนวัตกรรม และเกณฑ์คะแนนรายหมวด (R1/R2/R3 รวม <span class="tabular">100%</span>)</li>
+            <li>สร้างบัญชีกรรมการ ผูกหมวดนวัตกรรม แก้ไขข้อมูล และถอดสิทธิ์</li>
+            <li>คัดกรองเอกสารขั้นต้น (Stage 0), ย้ายหมวดหมู่, แก้ไขข้อมูล/แนบไฟล์แทนทีม และลบผลงาน</li>
+            <li>ดูคะแนน/คอมเมนต์แยกรายกรรมการทุกคน ลบคะแนนผิด และดูตาราง <strong>Leaderboard</strong></li>
+            <li>ปรับสถานะแบบกลุ่ม (Bulk), ส่งออก CSV, มอบรางวัล 4 ระดับ และจัดการประกาศข่าวสาร</li>
+            <li><strong>ข้อจำกัด:</strong> ระบบบล็อกการให้คะแนน (<span class="mono">403</span>) เพื่อไม่ให้คะแนน Admin ปนในค่าเฉลี่ย</li>
+          </ul>
+        </article>
+
+        <article class="sheet role-card">
+          <span class="role-tag judge">JUDGE • คณะกรรมการ</span>
+          <h3>ประเมินผลงานแบบ Blind Scoring</h3>
+          <ul>
+            <li>เข้าเมนู <strong>“ประเมินผลงาน”</strong> บนแถบนำทาง</li>
+            <li>เห็นเฉพาะผลงานใน <strong>หมวดนวัตกรรมที่ได้รับมอบหมาย</strong> ในปีนั้น</li>
+            <li>เห็นเฉพาะผลงานที่ Admin กด <strong>“ผ่านคัดกรอง”</strong> แล้วเท่านั้น (ไม่เห็น <span class="mono">DRAFT</span>, <span class="mono">SUBMITTED</span>, <span class="mono">REJECTED</span>)</li>
+            <li>ให้คะแนนระดับ <span class="tabular">0–5</span> รายข้อย่อยพร้อมคำอธิบายเกณฑ์และข้อเสนอแนะ</li>
+            <li><strong>ความลับคะแนน:</strong> เห็นเฉพาะคะแนนของตัวเอง ไม่เห็นค่าเฉลี่ยรวม SD Trimmed Mean จำนวนกรรมการที่ประเมินแล้ว และเข้าหน้า Leaderboard ไม่ได้ (<span class="mono">403</span>)</li>
+          </ul>
+        </article>
+
+        <article class="sheet role-card">
+          <span class="role-tag contestant">CONTESTANT • ผู้สมัคร</span>
+          <h3>ส่งผลงาน ติดตามผล และแนบเอกสารรอบถัดไป</h3>
+          <ul>
+            <li>ลงทะเบียนด้วยอีเมลและรหัสผ่าน ส่งได้สูงสุด <span class="tabular">2</span> ผลงานต่อบัญชีต่อปี</li>
+            <li>บันทึกฉบับร่าง (<span class="mono">DRAFT</span>) และแก้ไขข้อมูลได้จนถึงวันปิดรับสมัคร หรือก่อนเข้าตรวจคัดกรอง</li>
+            <li>ติดตามสถานะผ่านรหัส <span class="mono">KMUTNB-2570-XXXX</span></li>
+            <li>เมื่อถูกส่งกลับแก้ไข (<span class="mono">DRAFT</span>) สามารถปรับแก้และส่งใหม่ได้ทันที</li>
+            <li>เมื่อผ่านรอบที่ 1 สามารถอัปโหลด <strong>โปสเตอร์ (Poster)</strong> และ <strong>สไลด์นำเสนอ (Presentation)</strong> เพิ่มเติมได้</li>
+          </ul>
+        </article>
+      </div>
+
+      <div class="policy-note">
+        <strong>หมายเหตุเรื่องการแสดงชื่อถ้วยรางวัล:</strong> ระหว่างที่ยังไม่ได้เปิดเผยแพร่ชื่ออย่างเป็นทางการ ระบบจะแสดงคำว่า <strong>“ถ้วยรางวัลเกียรติยศ”</strong> (สำหรับประเภทบุคคลทั่วไป) และ <strong>“ถ้วยรางวัล มจพ.”</strong> (สำหรับประเภทอุดมศึกษาและต่ำกว่าอุดมศึกษา) โดย Admin เปิด/ปิดการแสดงผลได้ในหน้าตั้งค่าปีการแข่งขัน
+      </div>
+    </section>
+
+    <!-- 2. Email & Notification Matrix -->
+    <section id="emails">
+      <div class="section-head">
+        <h2>2. ตารางการส่งอีเมลและการแจ้งเตือน (จุดสำคัญที่ต้องรู้)</h2>
+        <p>อ้างอิงจากการทำงานจริงในระบบส่งเมล (<span class="mono">server/src/lib/mailer.ts</span>) เพื่อไม่ให้ทีมงานเข้าใจผิดว่าระบบส่งเมลให้กรรมการอัตโนมัติหรือไม่</p>
+      </div>
+
+      <div class="callout-warn" role="note">
+        <h3>มีปุ่ม “ส่งอีเมลเชิญ” ให้ Admin กดส่งได้เองเมื่อพร้อม (ไม่ส่งรัวอัตโนมัติตอนแก้ไข)</h3>
+        <p>
+          เมื่อ Admin บันทึกเพิ่มกรรมการใหม่ ระบบจะ <strong>ยังไม่ส่งอีเมลอัตโนมัติ</strong> เพื่อป้องกันการส่งซ้ำระหว่างกำลังจัดหมวดหมู่ —
+          เมื่อกำหนดหมวดนวัตกรรมเรียบร้อยแล้ว ให้กดปุ่ม <strong>“ส่งอีเมลเชิญ”</strong> บนการ์ดกรรมการหรือแถบสีเขียวหลังสร้างบัญชี
+          ระบบจะส่งอีเมล <strong><span class="mono">judge_invitation</span></strong> พร้อมรายชื่อหมวดที่รับผิดชอบและ <strong>ลิงก์ตั้งรหัสผ่าน (ใช้ได้ 1 ครั้ง ภายใน 72 ชั่วโมง)</strong>
+          ไปยังอีเมลกรรมการทันที โดย <strong>ไม่ลบรหัสผ่านเดิม</strong> หากกรรมการตั้งไว้แล้ว (และยังมีปุ่ม “คัดลอกรหัส” กับแม่แบบข้อความสำรองไว้ใช้ผ่าน LINE ได้เช่นเดิม)
+        </p>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th style="width: 24%;">เหตุการณ์</th>
+              <th style="width: 17%;">สถานะอีเมล</th>
+              <th style="width: 22%;">ผู้รับ / ช่องทาง</th>
+              <th>รายละเอียดที่เกิดขึ้นจริงในระบบ</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>ผู้สมัครส่งผลงาน / บันทึกแก้ไขผลงานที่ส่งแล้ว</strong></td>
+              <td><span class="badge badge-ok">ส่งเมลอัตโนมัติ</span></td>
+              <td>เจ้าของบัญชีผู้สมัคร<br /><span style="color:var(--ink-muted);font-size:0.84rem;">(+ CC ผู้ประสานงานหลัก ถ้าอีเมลไม่ซ้ำ)</span></td>
+              <td>ส่งอีเมลยืนยัน <span class="mono">submission_confirmation</span> พร้อมรหัสติดตาม ชื่อผลงาน หมวด ประเภท และลิงก์ตรวจสถานะ</td>
+            </tr>
+            <tr>
+              <td><strong>Admin กด “ส่งกลับแก้ไข (Draft)”</strong> (รายชิ้นหรือ Bulk)</td>
+              <td><span class="badge badge-ok">ส่งเมลอัตโนมัติ</span></td>
+              <td>เจ้าของบัญชีผู้สมัคร<br /><span style="color:var(--ink-muted);font-size:0.84rem;">(+ CC ผู้ประสานงานหลัก)</span></td>
+              <td>ส่งอีเมล <span class="mono">submission_returned_draft</span> พร้อมหมายเหตุ/รายการที่ต้องแก้ไข และปุ่มกลับไปแก้ไขก่อนปิดรับสมัคร</td>
+            </tr>
+            <tr>
+              <td><strong>ผู้ใช้กด “ลืมรหัสผ่าน?”</strong> (ใช้ได้ทั้งผู้สมัครและกรรมการ)</td>
+              <td><span class="badge badge-ok">ส่งเมลอัตโนมัติ</span></td>
+              <td>อีเมลเจ้าของบัญชี</td>
+              <td>ส่งอีเมล <span class="mono">password_reset</span> พร้อมลิงก์ตั้งรหัสผ่านใหม่ (ใช้งานได้ 1 ครั้งภายในระยะเวลาที่กำหนด)</td>
+            </tr>
+            <tr>
+              <td><strong>Admin กดปุ่ม “ส่งอีเมลเชิญ” บนการ์ดกรรมการ</strong> (หรือแถบหลังสร้างบัญชี)</td>
+              <td><span class="badge badge-ok">ส่งเมลตามคำสั่ง (On-Demand)</span></td>
+              <td>อีเมลกรรมการ</td>
+              <td>ส่งอีเมล <span class="mono">judge_invitation</span> พร้อมหมวดนวัตกรรมที่รับผิดชอบ อีเมลเข้าสู่ระบบ ลิงก์เข้าเว็บตรง และลิงก์ตั้งรหัสผ่านแบบใช้ครั้งเดียว (อายุ 72 ชม.) โดยไม่กระทบรหัสผ่านเดิม</td>
+            </tr>
+            <tr>
+              <td><strong>Admin สร้างบัญชีกรรมการ หรือผูกหมวดนวัตกรรม</strong></td>
+              <td><span class="badge badge-warn">รอ Admin กดส่ง</span></td>
+              <td>ปุ่ม “ส่งอีเมลเชิญ” / “คัดลอกรหัส”</td>
+              <td>ไม่ส่งเมลอัตโนมัติระหว่างจัดหมวด — หากเว้นว่างช่องรหัสผ่าน ระบบสุ่มรหัสชั่วคราว 16 ตัวแสดงบนหน้าจอให้ Admin เลือกกด <strong>“ส่งอีเมลเชิญ”</strong> หรือคัดลอกรหัสส่งทาง LINE ได้เอง</td>
+            </tr>
+            <tr>
+              <td><strong>Admin รีเซ็ตรหัสผ่านให้ผู้ใช้/กรรมการ</strong> (แท็บจัดการกรรมการ)</td>
+              <td><span class="badge badge-warn">ไม่ได้ส่งอัตโนมัติ</span></td>
+              <td>Admin คัดลอกไปแจ้งผู้ใช้เอง</td>
+              <td>แสดงรหัสผ่านชั่วคราวใหม่พร้อมปุ่ม <strong>“คัดลอกรหัส”</strong> สำหรับกรณีผู้ใช้ไม่ได้รับเมลลืมรหัสผ่าน</td>
+            </tr>
+            <tr>
+              <td><strong>Admin เปลี่ยนสถานะเป็น ผ่านคัดกรอง / ผ่านรอบ 1 / ผ่านรอบ 2 / ไม่ผ่าน / มอบรางวัล</strong></td>
+              <td><span class="badge badge-info">อัปเดตบนหน้าเว็บ</span></td>
+              <td>หน้าตรวจสถานะด้วยรหัสติดตาม</td>
+              <td>ระบบเปลี่ยนสถานะและบันทึกข้อเสนอแนะทันที (ไม่ได้ยิงอีเมลอัตโนมัติ)</td>
+            </tr>
+            <tr>
+              <td><strong>Admin กด “เผยแพร่ประกาศผล” (One-Click Publish)</strong></td>
+              <td><span class="badge badge-info">ประกาศบนเว็บไซต์</span></td>
+              <td>หน้า “ประกาศผล” สาธารณะ</td>
+              <td>สร้าง/อัปเดตประกาศและรายชื่อผลงานที่ผ่านเกณฑ์ขึ้นหน้าเว็บไซต์ทันที และเปลี่ยนสถานะปีการแข่งขันตามรอบที่ประกาศ</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="template-box">
+        <div class="template-head">
+          <h3>แม่แบบข้อความแจ้งบัญชีเข้าใช้งานสำหรับส่งให้กรรมการ (คัดลอกไปเติมข้อมูลได้ทันที)</h3>
+          <button type="button" id="copy-template-btn" class="btn btn-outline">คัดลอกข้อความแม่แบบ</button>
+        </div>
+        <pre class="template-pre" id="judge-invite-template">เรื่อง: ขอเรียนเชิญเป็นคณะกรรมการประเมินผลงาน โครงการ KMUTNB Innovation Awards 2027
+
+เรียน [ชื่อ-นามสกุลกรรมการ]
+
+อุทยานเทคโนโลยี มจพ. ขอแจ้งข้อมูลบัญชีสำหรับเข้าสู่ระบบประเมินผลงานในกลุ่มนวัตกรรมที่ท่านรับผิดชอบ ([ชื่อหมวดนวัตกรรม]) ดังนี้ครับ/ค่ะ
+
+• เว็บไซต์เข้าระบบ: https://technopark.kmutnb.ac.th/innoawards
+• อีเมลเข้าสู่ระบบ: [อีเมลกรรมการ]
+• รหัสผ่านเริ่มต้น: [รหัสผ่านชั่วคราว 16 ตัวอักษรจากระบบ]
+
+ขั้นตอนการใช้งาน:
+1. เปิดเว็บไซต์และกดปุ่ม “เข้าสู่ระบบ” กรอกอีเมลและรหัสผ่านด้านบน
+2. กดปุ่ม “ประเมินผลงาน” ที่แถบเมนูด้านบน
+3. เลือกรอบการประเมิน → กด “ดูรายละเอียด” เพื่อตรวจเอกสารและวิดีโอ → กด “ให้คะแนน (0–5)” และบันทึกคะแนน
+
+หมายเหตุ: เพื่อความเป็นกลาง ระบบใช้รูปแบบ Blind Scoring (กรรมการแต่ละท่านจะเห็นเฉพาะคะแนนของตนเอง) หากต้องการเปลี่ยนรหัสผ่านสามารถกด “ลืมรหัสผ่าน?” ที่หน้าเข้าสู่ระบบได้ทันทีครับ/ค่ะ</pre>
+      </div>
+    </section>
+
+    <!-- 3. Visual Swimlane Flowchart -->
+    <section id="swimlane">
+      <div class="section-head">
+        <h2>3. แผนผังลำดับการทำงานภาพรวม (Swimlane 7 ระยะ)</h2>
+        <p>แสดงการส่งต่องานระหว่าง Admin, กรรมการ และผู้สมัคร ตั้งแต่ตั้งค่าระบบจนถึงประกาศผลรางวัลและส่งออกรายงาน</p>
+      </div>
+
+      <div class="swimlane-wrap">
+        <div class="swimlane" role="table" aria-label="แผนผังการทำงาน 7 ระยะ">
+          <!-- Header row -->
+          <div class="lane-cell lane-header">บทบาท</div>
+          <div class="lane-cell lane-header">ระยะ 0<br />ตั้งค่าปี &amp; เกณฑ์</div>
+          <div class="lane-cell lane-header">ระยะ 1<br />แต่งตั้งกรรมการ</div>
+          <div class="lane-cell lane-header">ระยะ 2<br />รับสมัคร &amp; คัดกรอง</div>
+          <div class="lane-cell lane-header">ระยะ 3<br />รอบที่ 1 (เอกสาร)</div>
+          <div class="lane-cell lane-header">ระยะ 4<br />รอบที่ 2 (โปสเตอร์)</div>
+          <div class="lane-cell lane-header">ระยะ 5<br />รอบที่ 3 (ชิงชนะเลิศ)</div>
+          <div class="lane-cell lane-header">ระยะ 6<br />ประกาศผล &amp; ปิดปี</div>
+
+          <!-- Admin lane -->
+          <div class="lane-cell lane-label">
+            <span class="role-tag admin">ADMIN</span>
+          </div>
+          <div class="lane-cell">
+            <div class="lane-box admin"><strong>ตั้งค่าหลัก</strong>ตรวจ 5 หมวด, น้ำหนัก R1–R3 รวม 100%, วันปิดรับสมัคร, สถานะปี</div>
+          </div>
+          <div class="lane-cell">
+            <div class="lane-box admin"><strong>เพิ่ม &amp; ส่งเมลเชิญ</strong>สร้างบัญชี กำหนดสิทธิ์แยกรอบและหมวด (R1 แยกหมวด, R2/R3 ชุดกลาง) แล้วกด “ส่งอีเมลเชิญ”</div>
+          </div>
+          <div class="lane-cell">
+            <div class="lane-box admin"><strong>ตรวจ Stage 0</strong>ผ่านคัดกรอง / ส่งกลับ Draft (ยิงเมล) / ไม่ผ่าน / ย้ายหมวด</div>
+          </div>
+          <div class="lane-cell">
+            <div class="lane-box admin"><strong>คุม &amp; ตัดรอบ 1</strong>ตรวจคะแนนรายคน, Leaderboard, โควตา % ต่อหมวด × ประเภทจาก Stage 0 (ปัดขึ้น), Export CSV, Bulk ผ่าน, ประกาศผล R1</div>
+          </div>
+          <div class="lane-cell">
+            <div class="lane-box admin"><strong>คุม &amp; ตัดรอบ 2</strong>เช็ก Poster, Bulk ผ่าน 18 ทีม (ประเภทละ 6), ประกาศผู้เข้ารอบชิง</div>
+          </div>
+          <div class="lane-cell">
+            <div class="lane-box admin"><strong>ตัดสิน &amp; มอบรางวัล</strong>ตรวจ Tie-Break, มอบรางวัล 4 ระดับครบ 18 รางวัล</div>
+          </div>
+          <div class="lane-cell">
+            <div class="lane-box admin"><strong>เผยแพร่ &amp; สรุปผล</strong>ประกาศผล R3 (ปีเป็น COMPLETED), อัปโหลด PDF ประกาศ, Export CSV</div>
+          </div>
+
+          <!-- Judge lane -->
+          <div class="lane-cell lane-label">
+            <span class="role-tag judge">JUDGE</span>
+          </div>
+          <div class="lane-cell lane-empty">—</div>
+          <div class="lane-cell">
+            <div class="lane-box judge"><strong>เข้าสู่ระบบ</strong>กดลิงก์จากอีเมลเชิญตั้งรหัสผ่าน แล้วเข้าเมนู “ประเมินผลงาน”</div>
+          </div>
+          <div class="lane-cell lane-empty">รอ Admin คัดกรอง</div>
+          <div class="lane-cell">
+            <div class="lane-box judge"><strong>ให้คะแนน R1</strong>ประเมินข้อเสนอ+วิดีโอ แบบ Blind (0–5) เห็นเฉพาะคะแนนตน</div>
+          </div>
+          <div class="lane-cell">
+            <div class="lane-box judge"><strong>ให้คะแนน R2</strong>ประเมินออนไลน์+Poster (เริ่มนับคะแนนรอบใหม่)</div>
+          </div>
+          <div class="lane-cell">
+            <div class="lane-box judge"><strong>ให้คะแนน R3</strong>ประเมินสาธิตจริง+Pitching (รวมข้อ 5.2 = 100% ล้วน)</div>
+          </div>
+          <div class="lane-cell lane-empty">สิ้นสุดการประเมิน</div>
+
+          <!-- Contestant lane -->
+          <div class="lane-cell lane-label">
+            <span class="role-tag contestant">ผู้สมัคร</span>
+          </div>
+          <div class="lane-cell lane-empty">—</div>
+          <div class="lane-cell lane-empty">—</div>
+          <div class="lane-cell">
+            <div class="lane-box contestant"><strong>ส่งผลงาน</strong>กรอก 3 ขั้นตอน แนบ PDF+วิดีโอ+ภาพ (รับเมลยืนยัน) / แก้ไขตาม Draft</div>
+          </div>
+          <div class="lane-cell">
+            <div class="lane-box contestant"><strong>เช็กผล R1</strong>ติดตามผ่านรหัสติดตาม <span class="mono">KMUTNB-2570-XXXX</span></div>
+          </div>
+          <div class="lane-cell">
+            <div class="lane-box contestant"><strong>แนบ Poster</strong>อัปโหลดโปสเตอร์และสไลด์นำเสนอเพิ่มในระบบ</div>
+          </div>
+          <div class="lane-cell">
+            <div class="lane-box contestant"><strong>นำเสนอสด</strong>สาธิตต้นแบบจริงและ Pitching + Q&amp;A หน้างาน</div>
+          </div>
+          <div class="lane-cell">
+            <div class="lane-box contestant"><strong>ดูผลรางวัล</strong>ตรวจสอบประกาศและทำเนียบผู้ได้รับรางวัลบนหน้าเว็บ</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. Detailed Step-by-Step Playbook -->
+    <section id="playbook">
+      <div class="section-head">
+        <h2>4. รายละเอียดการปฏิบัติงานทีละระยะ (ใครทำอะไร ทำที่เมนูไหน)</h2>
+        <p>ใช้ปุ่มกรองบทบาทด้านบน (Admin / กรรมการ / ผู้สมัคร) เพื่อเน้นเฉพาะหน้าที่ของคุณได้</p>
+      </div>
+
+      <div class="phase-list">
+        <!-- Phase 0 -->
+        <article class="phase-card" data-roles="admin">
+          <div class="phase-head">
+            <div>
+              <span class="phase-num">ระยะที่ 0</span>
+              <h3>เตรียมปีการแข่งขัน เกณฑ์คะแนน และวันปิดรับสมัคร</h3>
+            </div>
+            <div class="phase-roles">
+              <span class="role-tag admin">ADMIN</span>
+            </div>
+          </div>
+          <div class="step-grid">
+            <div class="step-box" data-role="admin">
+              <div class="step-box-head"><span class="role-tag admin">ADMIN</span></div>
+              <div class="step-where">เมนู: แอดมิน &amp; กรรมการ → ตั้งค่าการประกวดและเกณฑ์คะแนน</div>
+              <ol>
+                <li>เลือกปี พ.ศ. มุมขวาบนของหน้าต่างให้ตรงกับรอบที่จะจัดการ (เช่น <span class="tabular">2570</span>)</li>
+                <li>แท็บย่อย <strong>“ปีและประกาศผล”</strong>: ตรวจวันปิดรับสมัคร และสถานะปี (<span class="mono">OPEN_FOR_SUBMISSION</span> ช่วงรับสมัคร, <span class="mono">REVIEWING</span> ช่วงตัดสิน)</li>
+                <li>แท็บย่อย <strong>“หมวดและเกณฑ์คะแนน”</strong>: ตรวจน้ำหนักเกณฑ์ย่อยทั้ง 5 หมวด โดยผลรวมแต่ละรอบ (<span class="mono">R1</span>, <span class="mono">R2</span>, <span class="mono">R3</span>) ต้องเท่ากับ <span class="tabular">100%</span> พอดี</li>
+                <li>แท็บย่อย <strong>“รางวัลและกติกา”</strong>: ตรวจสิทธิ์ผู้สมัครและยอดเงินรางวัลแต่ละประเภท</li>
+              </ol>
+            </div>
+          </div>
+          <div class="phase-foot">
+            <span><strong>ผลลัพธ์ของระยะนี้:</strong> ระบบพร้อมเปิดรับสมัครและมีเกณฑ์คะแนนครบทุกหมวด</span>
+            <span><strong>อีเมล:</strong> ไม่มี</span>
+          </div>
+        </article>
+
+        <!-- Phase 1 -->
+        <article class="phase-card" data-roles="admin judge">
+          <div class="phase-head">
+            <div>
+              <span class="phase-num">ระยะที่ 1</span>
+              <h3>แต่งตั้งกรรมการ ผูกหมวดนวัตกรรม และส่งข้อมูลเข้าสู่ระบบ</h3>
+            </div>
+            <div class="phase-roles">
+              <span class="role-tag admin">ADMIN</span>
+              <span class="role-tag judge">JUDGE</span>
+            </div>
+          </div>
+          <div class="step-grid">
+            <div class="step-box" data-role="admin">
+              <div class="step-box-head"><span class="role-tag admin">ADMIN</span></div>
+              <div class="step-where">เมนู: แอดมิน &amp; กรรมการ → จัดการกรรมการประจำกลุ่มนวัตกรรม</div>
+              <ol>
+                <li>กรอก <strong>ชื่อ-นามสกุล</strong>, <strong>อีเมล</strong> และ <strong>สังกัด</strong> ของกรรมการ</li>
+                <li><strong>รหัสผ่าน:</strong> เว้นว่างได้เพื่อให้ระบบสุ่มรหัสชั่วคราว 16 ตัวอักษร (หรือกำหนดเอง ≥ 8 ตัวอักษร)</li>
+                <li>ติ๊กเลือก <strong>กลุ่มนวัตกรรม</strong> ที่กรรมการรับผิดชอบในปีนั้น (ไม่ต้องผูกเป็นรายชิ้นงาน)</li>
+                <li>กดบันทึก → เมื่อจัดหมวดครบแล้วกดปุ่ม <strong>“ส่งอีเมลเชิญ”</strong> เพื่อให้ระบบส่งลิงก์ตั้งรหัสผ่าน (อายุ 72 ชม.) พร้อมชื่อหมวดให้กรรมการทางอีเมล (หรือกด “คัดลอกรหัส” ส่งทาง LINE ได้)</li>
+                <li>ภายหลังสามารถแก้ไขชื่อ/สังกัด/รหัสผ่าน หรือติ๊กสลับหมวดได้ทันที และดูความคืบหน้าจำนวนผลงานที่กรรมการประเมินแล้วแยกตาม R1/R2/R3</li>
+              </ol>
+            </div>
+            <div class="step-box" data-role="judge">
+              <div class="step-box-head"><span class="role-tag judge">JUDGE</span></div>
+              <div class="step-where">หน้าแรกเว็บไซต์ → เข้าสู่ระบบ → ประเมินผลงาน</div>
+              <ol>
+                <li>เปิด URL ที่ได้รับจาก Admin แล้วกด <strong>“เข้าสู่ระบบ”</strong></li>
+                <li>กรอกอีเมลและรหัสผ่านเริ่มต้น (หากอยากเปลี่ยนรหัสเอง กด “ลืมรหัสผ่าน?” เพื่อรับลิงก์ตั้งรหัสใหม่ทางอีเมล)</li>
+                <li>กดปุ่ม <strong>“ประเมินผลงาน”</strong> บนแถบนำทางด้านบนเพื่อเข้าสู่คิวผลงาน</li>
+              </ol>
+            </div>
+          </div>
+          <div class="phase-foot">
+            <span><strong>ผลลัพธ์ของระยะนี้:</strong> กรรมการแต่ละท่านพร้อมเห็นผลงานเฉพาะในหมวดที่ตนเองรับผิดชอบ</span>
+            <span><strong>อีเมล:</strong> ส่งเมล <span class="mono">judge_invitation</span> เมื่อ Admin กดปุ่ม “ส่งอีเมลเชิญ” (ลิงก์ใช้ได้ 1 ครั้ง อายุ 72 ชม.)</span>
+          </div>
+        </article>
+
+        <!-- Phase 2 -->
+        <article class="phase-card" data-roles="contestant admin">
+          <div class="phase-head">
+            <div>
+              <span class="phase-num">ระยะที่ 2</span>
+              <h3>รับสมัครผลงาน และตรวจคัดกรองเอกสารขั้นต้น (Stage 0)</h3>
+            </div>
+            <div class="phase-roles">
+              <span class="role-tag contestant">ผู้สมัคร</span>
+              <span class="role-tag admin">ADMIN</span>
+            </div>
+          </div>
+          <div class="step-grid">
+            <div class="step-box" data-role="contestant">
+              <div class="step-box-head"><span class="role-tag contestant">ผู้สมัคร</span></div>
+              <div class="step-where">เมนู: ส่งผลงานประกวด</div>
+              <ol>
+                <li>สมัครสมาชิกและกรอกแบบฟอร์ม 3 ขั้นตอน (สูงสุด 2 ผลงาน/บัญชี/ปี)</li>
+                <li>แนบไฟล์หลักครบ 3 อย่าง: <strong>ข้อเสนอโครงการ PDF</strong>, <strong>วิดีโอสาธิต 2–3 นาที</strong> และ <strong>ภาพต้นแบบ</strong></li>
+                <li>ยืนยันคำรับรองและกดส่ง → เก็บรหัสติดตาม <span class="mono">KMUTNB-2570-XXXX</span></li>
+              </ol>
+            </div>
+            <div class="step-box" data-role="admin">
+              <div class="step-box-head"><span class="role-tag admin">ADMIN</span></div>
+              <div class="step-where">เมนู: แอดมิน &amp; กรรมการ → ประเมินและคัดกรองผลงาน → 0. ตรวจคัดกรอง</div>
+              <ol>
+                <li>ตรวจคุณสมบัติ เอกสาร วิดีโอ ข้อมูลอาจารย์ที่ปรึกษา (ระดับต่ำกว่าอุดมศึกษา) และประวัติรับรางวัล</li>
+                <li>ถ้าส่งผิดหมวด กด <strong>“ย้ายหมวดหมู่”</strong> ก่อนเริ่มให้คะแนน</li>
+                <li>ถ้าข้อมูลตกหล่น/ต้องแก้ กด <strong>“ส่งกลับแก้ไข (Draft)”</strong> พร้อมระบุหมายเหตุ (ระบบส่งเมลแจ้งผู้สมัครอัตโนมัติ)</li>
+                <li>ถ้าไม่ผ่านคุณสมบัติ กด <strong>“ไม่ผ่านคัดกรอง”</strong></li>
+                <li>ถ้าเอกสารครบถูกต้อง กด <strong>“ผ่านคัดกรอง”</strong> (หรือเลือกติ๊กหลายรายการแล้วกดปุ่ม Bulk) เพื่อเปลี่ยนสถานะเป็น <span class="mono">UNDER_REVIEW</span></li>
+              </ol>
+            </div>
+          </div>
+          <div class="phase-foot">
+            <span><strong>ประตูเข้มงวด (Gate):</strong> กรรมการจะเห็นผลงานก็ต่อเมื่อ Admin กด “ผ่านคัดกรอง” แล้วเท่านั้น</span>
+            <span><strong>อีเมล:</strong> ยิงเมลเมื่อส่งผลงาน และเมื่อส่งกลับแก้ไข Draft</span>
+          </div>
+        </article>
+
+        <!-- Phase 3 -->
+        <article class="phase-card" data-roles="judge admin contestant">
+          <div class="phase-head">
+            <div>
+              <span class="phase-num">ระยะที่ 3</span>
+              <h3>รอบที่ 1 — คัดเลือกเอกสารและคลิปวิดีโอ (โควตาตามสัดส่วนหมวด × ประเภท)</h3>
+            </div>
+            <div class="phase-roles">
+              <span class="role-tag judge">JUDGE</span>
+              <span class="role-tag admin">ADMIN</span>
+              <span class="role-tag contestant">ผู้สมัคร</span>
+            </div>
+          </div>
+          <div class="step-grid">
+            <div class="step-box" data-role="judge">
+              <div class="step-box-head"><span class="role-tag judge">JUDGE</span></div>
+              <div class="step-where">คิวผลงาน → 1. ตัดสินรอบที่ 1 (คัดเลือกเอกสาร)</div>
+              <ol>
+                <li>กรอง <strong>“ยังไม่ประเมินเท่านั้น”</strong> เพื่อเก็บงานที่ค้างให้ครบ</li>
+                <li>กด <strong>“ดูรายละเอียด”</strong> เพื่ออ่านบทคัดย่อ PDF ข้อเสนอ และเปิดวิดีโอสาธิต</li>
+                <li>กด <strong>“ให้คะแนน (0–5)”</strong> กรอกครบทุกข้อย่อย (ข้อ 5.2 จะถูกปิดไว้ในรอบ 1–2)</li>
+                <li>กรอกข้อเสนอแนะ แล้วกด <strong>“ยืนยันการบันทึกคะแนน”</strong> หรือ <strong>“บันทึกและไปผลงานถัดไป”</strong></li>
+              </ol>
+            </div>
+            <div class="step-box" data-role="admin">
+              <div class="step-box-head"><span class="role-tag admin">ADMIN</span></div>
+              <div class="step-where">แท็บ Leaderboard &amp; แท็บประเมินและคัดกรองผลงาน</div>
+              <ol>
+                <li>เปลี่ยนสถานะปีเป็น <span class="mono">REVIEWING</span> เมื่อปิดรับสมัครแล้ว</li>
+                <li>ติดตามความคืบหน้ากรรมการแต่ละท่านในแท็บจัดการกรรมการ และตรวจคะแนนรายบุคคลผ่านปุ่ม <strong>“ดูแฟ้มและคะแนนรายกรรมการ”</strong></li>
+                <li>เปิดแท็บ <strong>“ตารางจัดอันดับคะแนน (Leaderboard)”</strong> รอบที่ 1 กรองดูตามประเภท/หมวด และกด <strong>“ส่งออก CSV คะแนนรอบนี้”</strong> เพื่อนำเข้าที่ประชุม</li>
+                <li>กำหนดเปอร์เซ็นต์คัดผ่านใน Leaderboard เพื่อคำนวณโควตาแยกหมวด × ประเภทจากผู้ผ่าน Stage 0 โดยปัดขึ้น แล้วกด <strong>“เลือกตามโควตาแนะนำ”</strong> (ปรับรายการเพิ่มหรือลดได้ก่อนยืนยัน Bulk)</li>
+                <li>ไปที่แท็บตั้งค่า → <strong>“ประกาศผลการตัดสินขึ้นหน้าเว็บไซต์ (One-Click Publish)”</strong> เลือกรอบที่ 1</li>
+              </ol>
+            </div>
+            <div class="step-box" data-role="contestant">
+              <div class="step-box-head"><span class="role-tag contestant">ผู้สมัคร</span></div>
+              <div class="step-where">หน้าตรวจสถานะ / หน้าประกาศผล</div>
+              <p style="margin:0;font-size:0.9rem;color:var(--ink-secondary);">ตรวจสอบประกาศผลรอบที่ 1 หากผ่านเข้ารอบให้เตรียมจัดทำไฟล์ <strong>โปสเตอร์ (Poster)</strong> สำหรับรอบที่ 2</p>
+            </div>
+          </div>
+          <div class="phase-foot">
+            <span><strong>ผลลัพธ์ของระยะนี้:</strong> ผลงานที่ผ่านได้สถานะ <span class="mono">PASSED_FIRST_ROUND</span> และปลดล็อกให้คะแนนรอบที่ 2</span>
+            <span><strong>อีเมล:</strong> ประกาศขึ้นหน้าเว็บไซต์</span>
+          </div>
+        </article>
+
+        <!-- Phase 4 -->
+        <article class="phase-card" data-roles="contestant judge admin">
+          <div class="phase-head">
+            <div>
+              <span class="phase-num">ระยะที่ 4</span>
+              <h3>รอบที่ 2 — ประเมินออนไลน์และโปสเตอร์ (ประเภทละ 6 ทีม รวม 18 ทีม)</h3>
+            </div>
+            <div class="phase-roles">
+              <span class="role-tag contestant">ผู้สมัคร</span>
+              <span class="role-tag judge">JUDGE</span>
+              <span class="role-tag admin">ADMIN</span>
+            </div>
+          </div>
+          <div class="step-grid">
+            <div class="step-box" data-role="contestant">
+              <div class="step-box-head"><span class="role-tag contestant">ผู้สมัคร</span></div>
+              <div class="step-where">เข้าสู่ระบบ → ผลงานของฉัน / อัปเดตไฟล์เพิ่มเติม</div>
+              <p style="margin:0;font-size:0.9rem;color:var(--ink-secondary);">อัปโหลด <strong>ไฟล์โปสเตอร์ (PDF/รูปภาพ ≤ 30 MB)</strong> และสไลด์นำเสนอ (ถ้ามี ≤ 50 MB) ระบบอนุญาตให้แนบเพิ่มได้แม้เลยวันปิดรับสมัครแล้ว</p>
+            </div>
+            <div class="step-box" data-role="judge">
+              <div class="step-box-head"><span class="role-tag judge">JUDGE</span></div>
+              <div class="step-where">คิวผลงาน → 2. ตัดสินรอบที่ 2 (ต้องส่ง POSTER)</div>
+              <ol>
+                <li>สังเกตป้าย <strong>“ส่ง POSTER แล้ว”</strong> / <strong>“ยังไม่ส่ง POSTER”</strong> บนการ์ดผลงาน</li>
+                <li>เปิดดูโปสเตอร์และหลักฐานเพิ่มเติม แล้วให้คะแนนรอบที่ 2 (เริ่มนับคะแนนใหม่ ไม่บวกทับรอบที่ 1)</li>
+              </ol>
+            </div>
+            <div class="step-box" data-role="admin">
+              <div class="step-box-head"><span class="role-tag admin">ADMIN</span></div>
+              <div class="step-where">แท็บ Leaderboard (รอบที่ 2) &amp; แท็บตั้งค่า</div>
+              <ol>
+                <li>หากทีมส่งไฟล์ไม่ทันหรือแนบผิด Admin ช่วยอัปโหลดผ่านปุ่ม <strong>“แก้ไข/แนบไฟล์”</strong> ได้</li>
+                <li>เปิด Leaderboard รอบที่ 2 กรองแยกทีละประเภทเพื่อดูเส้นตัด <strong>อันดับ 1–6 ต่อประเภท</strong> (รวม 18 ทีม)</li>
+                <li>Bulk อนุมัติ <strong>“เข้ารอบชิงชนะเลิศ”</strong> (<span class="mono">FINALIST</span>) และกด One-Click Publish รอบที่ 2 (สถานะปีเป็น <span class="mono">FINALIST_ANNOUNCED</span>)</li>
+              </ol>
+            </div>
+          </div>
+          <div class="phase-foot">
+            <span><strong>ข้อควรระวัง:</strong> หากกด “ไม่ผ่านคัดเลือก” ในรอบนี้ ระบบจะคง <span class="mono">round1Status = PASSED</span> ไว้ และตั้ง <span class="mono">round2Status = FAILED</span></span>
+            <span><strong>อีเมล:</strong> ประกาศขึ้นหน้าเว็บไซต์</span>
+          </div>
+        </article>
+
+        <!-- Phase 5 -->
+        <article class="phase-card" data-roles="contestant judge admin">
+          <div class="phase-head">
+            <div>
+              <span class="phase-num">ระยะที่ 5</span>
+              <h3>รอบที่ 3 — รอบชิงชนะเลิศ (ตัดสิน 18 รางวัลจากคะแนนรอบ 3 ล้วน 100%)</h3>
+            </div>
+            <div class="phase-roles">
+              <span class="role-tag contestant">ผู้สมัคร</span>
+              <span class="role-tag judge">JUDGE</span>
+              <span class="role-tag admin">ADMIN</span>
+            </div>
+          </div>
+          <div class="step-grid">
+            <div class="step-box" data-role="contestant">
+              <div class="step-box-head"><span class="role-tag contestant">ผู้สมัคร</span></div>
+              <div class="step-where">วันตัดสินหน้างาน</div>
+              <p style="margin:0;font-size:0.9rem;color:var(--ink-secondary);">นำชิ้นงานต้นแบบจริงมาสาธิต จัดแสดงบูธ นำเสนอ Pitching และตอบข้อซักถามคณะกรรมการ</p>
+            </div>
+            <div class="step-box" data-role="judge">
+              <div class="step-box-head"><span class="role-tag judge">JUDGE</span></div>
+              <div class="step-where">คิวผลงาน → 3. ตัดสินรอบชิงชนะเลิศ (Final)</div>
+              <p style="margin:0;font-size:0.9rem;color:var(--ink-secondary);">ให้คะแนนครบทุกข้อย่อยรวม <strong>ข้อ 5.2 (การนำเสนอ/สาธิตต้นแบบจริง/Q&amp;A น้ำหนัก 15%)</strong> ตัดสินจากคะแนนรอบ 3 ล้วน 100% ไม่นำรอบ 1–2 มารวม</p>
+            </div>
+            <div class="step-box" data-role="admin">
+              <div class="step-box-head"><span class="role-tag admin">ADMIN</span></div>
+              <div class="step-where">แท็บ Leaderboard (รอบที่ 3) &amp; ปุ่ม “มอบรางวัล”</div>
+              <ol>
+                <li>เปิด Leaderboard รอบที่ 3 กรองแยกทีละประเภท เทียบคะแนนเต็ม 100 ข้ามหมวด</li>
+                <li>กรณีคะแนน Mean เท่ากัน ดูค่า <strong>Trimmed Mean</strong> (เมื่อ ≥ 3 กรรมการ) และ <strong>SD</strong> ประกอบมติที่ประชุมกลาง</li>
+                <li>กดปุ่ม <strong>“มอบรางวัล”</strong> รายชิ้น เลือกระดับรางวัลให้ครบ 4 ระดับ:
+                  <ul>
+                    <li><strong>รางวัลชนะเลิศ</strong> (<span class="mono">GRAND_WINNER</span>)</li>
+                    <li><strong>รองชนะเลิศอันดับ 1</strong> (<span class="mono">RUNNER_UP_1</span>)</li>
+                    <li><strong>รองชนะเลิศอันดับ 2</strong> (<span class="mono">RUNNER_UP_2</span>)</li>
+                    <li><strong>รางวัลชมเชย</strong> (<span class="mono">HONORABLE_MENTION</span>)</li>
+                  </ul>
+                </li>
+              </ol>
+            </div>
+          </div>
+          <div class="phase-foot">
+            <span><strong>ผลลัพธ์ของระยะนี้:</strong> ผลงานได้รับสถานะ <span class="mono">AWARDED</span> พร้อมชื่อรางวัลถูกต้องทั้ง 4 ระดับ</span>
+            <span><strong>อีเมล:</strong> รอประกาศผลอย่างเป็นทางการในระยะที่ 6</span>
+          </div>
+        </article>
+
+        <!-- Phase 6 -->
+        <article class="phase-card" data-roles="admin contestant">
+          <div class="phase-head">
+            <div>
+              <span class="phase-num">ระยะที่ 6</span>
+              <h3>ประกาศผลผู้ชนะ ปิดปีการแข่งขัน และจัดเก็บรายงาน</h3>
+            </div>
+            <div class="phase-roles">
+              <span class="role-tag admin">ADMIN</span>
+              <span class="role-tag contestant">ผู้สมัคร</span>
+            </div>
+          </div>
+          <div class="step-grid">
+            <div class="step-box" data-role="admin">
+              <div class="step-box-head"><span class="role-tag admin">ADMIN</span></div>
+              <div class="step-where">ตั้งค่าการประกวด → ปีและประกาศผล</div>
+              <ol>
+                <li>กด <strong>“เผยแพร่ประกาศผลประจำปี”</strong> เลือกรอบที่ 3 → ระบบสร้างประกาศรายชื่อผู้ชนะและเปลี่ยนสถานะปีเป็น <span class="mono">COMPLETED</span> (ล็อกไม่ให้แก้/ลบคะแนนได้อีก)</li>
+                <li>ใช้ส่วน <strong>“จัดการประกาศข่าวสารและเอกสารทางการ”</strong> เพื่อแนบ PDF ประกาศ แก้ไขข้อความ หรือซ่อน/ลบประกาศ</li>
+                <li>กด <strong>“ส่งออก CSV ผลงาน”</strong> และ <strong>“ส่งออก CSV คะแนน”</strong> เก็บเป็นหลักฐาน (ไม่มีเลขบัตรประชาชนตาม PDPA)</li>
+              </ol>
+            </div>
+            <div class="step-box" data-role="contestant">
+              <div class="step-box-head"><span class="role-tag contestant">ผู้สมัคร</span></div>
+              <div class="step-where">หน้าประกาศผล &amp; ทำเนียบผู้ได้รับรางวัล</div>
+              <p style="margin:0;font-size:0.9rem;color:var(--ink-secondary);">ตรวจสอบรายชื่อและรางวัลบนหน้าเว็บไซต์สาธารณะ และเมื่อถึงปีถัดไป Admin สามารถเปิดปีใหม่พร้อมคัดลอกหมวด/เกณฑ์เดิมได้อัตโนมัติ</p>
+            </div>
+          </div>
+          <div class="phase-foot">
+            <span><strong>หมายเหตุ:</strong> หากเผลอกดประกาศผลรอบ 3 ก่อนเวลา Admin สามารถสลับสถานะปีกลับจาก <span class="mono">COMPLETED</span> ในการ์ดสถานะปีได้</span>
+            <span><strong>อีเมล:</strong> ประกาศขึ้นหน้าเว็บไซต์</span>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- 5. Judge Onboarding Walkthrough -->
+    <section id="judge-onboarding">
+      <div class="section-head">
+        <h2>5. สรุปสั้นๆ: กรรมการต้องเข้าใช้งานอย่างไร? (ส่งหน้านี้ให้กรรมการได้)</h2>
+        <p>คู่มือ 6 ขั้นตอนตั้งแต่ได้รับรหัสผ่านจาก Admin จนบันทึกคะแนนเสร็จครบทุกผลงาน</p>
+      </div>
+
+      <div class="onboarding-steps">
+        <div class="onboard-item">
+          <div class="onboard-num">1</div>
+          <h3>เปิดอีเมลเชิญ / ตั้งรหัสผ่าน</h3>
+          <p>เปิดอีเมลเชิญจากโครงการแล้วกดปุ่ม <strong>“ตั้งรหัสผ่านและเข้าสู่ระบบกรรมการ”</strong> (ลิงก์ใช้ได้ 1 ครั้ง ภายใน 72 ชั่วโมง) หรือใช้รหัสเริ่มต้นที่ Admin แจ้ง</p>
+        </div>
+        <div class="onboard-item">
+          <div class="onboard-num">2</div>
+          <h3>เข้าสู่ระบบหน้าเว็บ</h3>
+          <p>กดปุ่ม <strong>“เข้าสู่ระบบ”</strong> กรอกอีเมลและรหัสผ่าน (ระบบใช้ HttpOnly Cookie ปลอดภัยและจดจำเซสชันอัตโนมัติ)</p>
+        </div>
+        <div class="onboard-item">
+          <div class="onboard-num">3</div>
+          <h3>เปิดเมนู “ประเมินผลงาน”</h3>
+          <p>กดปุ่ม <strong>“ประเมินผลงาน”</strong> บนแถบเมนูด้านบน ระบบจะคัดเฉพาะผลงานในหมวดที่คุณรับผิดชอบและผ่านคัดกรองแล้ว</p>
+        </div>
+        <div class="onboard-item">
+          <div class="onboard-num">4</div>
+          <h3>ตรวจเอกสารและสื่อ</h3>
+          <p>เลือกปุ่มรอบที่เปิดใช้งาน แล้วกด <strong>“ดูรายละเอียด”</strong> เพื่อเปิดข้อเสนอ PDF วิดีโอสาธิต ภาพต้นแบบ และโปสเตอร์ (รอบ 2)</p>
+        </div>
+        <div class="onboard-item">
+          <div class="onboard-num">5</div>
+          <h3>ให้คะแนน 0–5 รายข้อย่อย</h3>
+          <p>กด <strong>“ให้คะแนน (0–5)”</strong> คลิกปุ่มคะแนนหรือกดลูกศร/เลข <span class="mono">0–5</span> บนคีย์บอร์ด ดูคำอธิบายเกณฑ์รายข้อ และใส่ข้อเสนอแนะ</p>
+        </div>
+        <div class="onboard-item">
+          <div class="onboard-num">6</div>
+          <h3>บันทึกและไปชิ้นถัดไป</h3>
+          <p>กด <strong>“บันทึกและไปผลงานถัดไป”</strong> ระบบจะคำนวณคะแนนเต็ม 100 ให้อัตโนมัติและแสดงความคืบหน้า “ประเมินแล้ว X / Y ผลงาน”</p>
+        </div>
+      </div>
+
+      <div class="policy-note">
+        <strong>กรณีเข้าสู่ระบบไม่ได้ / ลืมรหัสผ่าน:</strong> กดปุ่ม <strong>“ลืมรหัสผ่าน?”</strong> ที่หน้าเข้าสู่ระบบเพื่อรับลิงก์ตั้งรหัสผ่านใหม่ทางอีเมล หรือติดต่อเจ้าหน้าที่ Admin เพื่อออกรหัสผ่านชั่วคราวใหม่ได้ทันที
+      </div>
+    </section>
+
+    <!-- 6. Interactive Round-Gate Simulator -->
+    <section id="gate-sim">
+      <div class="section-head">
+        <h2>6. ทดลองเช็กสิทธิ์การให้คะแนนแต่ละรอบ (Strict Gate Simulator)</h2>
+        <p>ลองเลือกสถานะของผลงาน เพื่อดูว่ากรรมการสามารถให้คะแนนรอบที่ 1, 2 และ 3 ได้หรือไม่ และจะปรากฏบน Leaderboard รอบใด</p>
+      </div>
+
+      <div class="sheet">
+        <div class="sim-controls">
+          <div class="sim-field">
+            <label for="sim-status">สถานะปัจจุบันของผลงาน (status)</label>
+            <select id="sim-status">
+              <option value="DRAFT">DRAFT — ฉบับร่าง / ส่งกลับแก้ไข</option>
+              <option value="SUBMITTED">SUBMITTED — ส่งแล้ว รอ Admin ตรวจคัดกรอง</option>
+              <option value="UNDER_REVIEW" selected>UNDER_REVIEW — ผ่านตรวจคัดกรองแล้ว</option>
+              <option value="PASSED_FIRST_ROUND">PASSED_FIRST_ROUND — ผ่านรอบที่ 1</option>
+              <option value="FINALIST">FINALIST — ผ่านรอบที่ 2 (เข้ารอบชิง)</option>
+              <option value="AWARDED">AWARDED — ได้รับรางวัล</option>
+              <option value="REJECTED">REJECTED — ไม่ผ่านการคัดเลือก</option>
+            </select>
+          </div>
+          <div class="sim-field">
+            <label for="sim-year-status">สถานะปีการแข่งขัน</label>
+            <select id="sim-year-status">
+              <option value="OPEN_FOR_SUBMISSION">OPEN_FOR_SUBMISSION — เปิดรับสมัคร</option>
+              <option value="REVIEWING" selected>REVIEWING — กำลังประเมินผล</option>
+              <option value="FINALIST_ANNOUNCED">FINALIST_ANNOUNCED — ประกาศผู้เข้ารอบชิง</option>
+              <option value="COMPLETED">COMPLETED — ประกาศผลผู้ชนะแล้ว (ล็อก)</option>
+            </select>
+          </div>
+        </div>
+        <div class="sim-results" id="sim-results" aria-live="polite"></div>
+      </div>
+    </section>
+
+    <!-- 7. Scoring Formula & Stats -->
+    <section id="formula">
+      <div class="section-head">
+        <h2>7. สูตรคำนวณคะแนนและค่าสถิติตัดสิน</h2>
+        <p>ระบบคำนวณอัตโนมัติทั้งฝั่งหน้าจอกรรมการและฝั่งเซิร์ฟเวอร์ (ตัวเลขเดียวกัน 100%)</p>
+      </div>
+
+      <div class="formula-box">
+        <div>
+          <div style="font-size:0.8rem;color:var(--ink-on-dark-muted);margin-bottom:4px;">สูตรคะแนนรวมถ่วงน้ำหนักต่อกรรมการ 1 ท่าน (เต็ม 100)</div>
+          <div class="formula-expr">คะแนนรวม = ผลรวมของ [ (คะแนนรายข้อ 0–5 ÷ 5) × น้ำหนัก% ของข้อนั้น ]</div>
+        </div>
+        <span class="badge badge-warn">ทศนิยม 2 ตำแหน่ง</span>
+      </div>
+
+      <div class="grid-2">
+        <div class="sheet">
+          <h3 style="font-size:1rem;margin-bottom:8px;">ค่าสถิติในหน้า Admin &amp; Leaderboard</h3>
+          <ul style="margin:0;padding-left:20px;color:var(--ink-secondary);font-size:0.92rem;">
+            <li><strong>Mean (คะแนนเฉลี่ยหลัก):</strong> ผลรวมคะแนนถ่วงน้ำหนักของกรรมการทุกท่านหารด้วยจำนวนกรรมการ</li>
+            <li><strong>SD (ส่วนเบี่ยงเบนมาตรฐานตัวอย่าง, N − 1):</strong> ใช้ดูว่ากรรมการให้คะแนนเกาะกลุ่มหรือแตกต่างกันมาก</li>
+            <li><strong>Trimmed Mean:</strong> ตัดคะแนนสูงสุด 1 ค่า และต่ำสุด 1 ค่า แล้วเฉลี่ยที่เหลือ (คำนวณเมื่อมีกรรมการ <strong>≥ 3 ท่าน</strong>)</li>
+            <li><strong>Tied Competition Rank:</strong> หากคะแนนเท่ากันจะได้อันดับร่วม เช่น <span class="tabular">1, 1, 3</span></li>
+          </ul>
+        </div>
+        <div class="sheet">
+          <h3 style="font-size:1rem;margin-bottom:8px;">ความปลอดภัยและ PDPA</h3>
+          <ul style="margin:0;padding-left:20px;color:var(--ink-secondary);font-size:0.92rem;">
+            <li>ไฟล์ <strong>CSV Export</strong> แนบ UTF-8 BOM เปิดใน Excel ภาษาไทยไม่เพี้ยน และป้องกัน Formula Injection</li>
+            <li><strong>ไม่ส่งออกเลขบัตรประชาชน</strong> ในไฟล์ CSV Export</li>
+            <li>ไฟล์ประกาศข่าวสารและสื่อแนบทั้งหมดถูกตรวจสอบ URL และสิทธิ์การเข้าถึงก่อนเปิดใช้งาน</li>
+            <li>เมื่อปีเปลี่ยนเป็น <span class="mono">COMPLETED</span> ระบบล็อกการให้คะแนน ลบคะแนน และลบผลงานอัตโนมัติ</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- 8. FAQ & Troubleshooting -->
+    <section id="faq">
+      <div class="section-head">
+        <h2>8. การแก้ปัญหาหน้างาน (FAQ สำหรับ Admin &amp; กรรมการ)</h2>
+        <p>คลิกที่หัวข้อเพื่อดูวิธีจัดการที่ปลอดภัยโดยไม่ทำให้ข้อมูลคะแนนเสียหาย</p>
+      </div>
+
+      <div class="faq-list">
+        <details class="faq-item">
+          <summary>ถ้า Admin แก้น้ำหนักเกณฑ์คะแนนหลังจากมีกรรมการให้คะแนนไปแล้ว จะเกิดอะไรขึ้น?</summary>
+          <div class="faq-body">
+            หากแก้เฉพาะตัวเลขน้ำหนักหรือข้อความโดย <strong>รหัสข้อประเมิน (<span class="mono">leaf.code</span>) เดิมยังอยู่ครบ</strong> ระบบจะคำนวณคะแนนรวม (<span class="mono">weightedTotal</span>) ของผลประเมินเดิมใหม่ทั้งหมดให้อัตโนมัติใน transaction เดียวกัน พร้อมแจ้งจำนวนรายการที่คำนวณใหม่ แต่หากลบหรือเปลี่ยนรหัสข้อที่มีคะแนนอยู่แล้ว ระบบจะแจ้งเตือน <span class="mono">409</span> ให้ Admin ยืนยันก่อนบันทึกเสมอ
+          </div>
+        </details>
+
+        <details class="faq-item">
+          <summary>กรรมการเผลอกดให้คะแนนผิดชิ้นงาน หรืออยากลบคะแนนออก ต้องทำอย่างไร?</summary>
+          <div class="faq-body">
+            หากต้องการแก้ไขคะแนน กรรมการกดปุ่ม <strong>“แก้ไขคะแนน (0–5)”</strong> แล้วบันทึกทับได้เองเลย แต่หากต้องการ <strong>ลบคะแนนทิ้งทั้งหมด</strong> ให้ Admin กด <strong>“ดูแฟ้มและคะแนนรายกรรมการ”</strong> → เลือกรอบ → กดยืนยัน <strong>“ลบคะแนนนี้”</strong> (ทำได้ตราบใดที่สถานะปียังไม่เป็น <span class="mono">COMPLETED</span>)
+          </div>
+        </details>
+
+        <details class="faq-item">
+          <summary>ผลงานส่งมาผิดหมวดนวัตกรรม ต้องย้ายหมวดหมู่หลังมีคะแนนแล้วได้ไหม?</summary>
+          <div class="faq-body">
+            ย้ายได้ครับ กดปุ่ม <strong>“ย้ายหมวดหมู่”</strong> บนการ์ดผลงาน หากยังไม่มีผลประเมินระบบจะย้ายให้ทันที แต่หากมีผลประเมินแล้ว ระบบจะขึ้นคำเตือนยืนยัน (<span class="mono">409</span>) เพื่อป้องกันการใช้คะแนนจากเกณฑ์หมวดเก่า โดยหากยืนยันระบบจะล้างคะแนนเดิมทั้งหมดให้กรรมการหมวดใหม่ประเมินใหม่
+          </div>
+        </details>
+
+        <details class="faq-item">
+          <summary>เผลอกด “เผยแพร่ประกาศผลรอบที่ 3” จนสถานะปีล็อกเป็น COMPLETED แก้กลับได้ไหม?</summary>
+          <div class="faq-body">
+            ได้ครับ ให้ Admin ไปที่แท็บ <strong>ตั้งค่าการประกวดและเกณฑ์คะแนน → ปีและประกาศผล</strong> แล้วเปลี่ยนการ์ด <strong>สถานะปีการแข่งขัน</strong> กลับเป็น <span class="mono">FINALIST_ANNOUNCED</span> หรือ <span class="mono">REVIEWING</span> เพื่อให้แก้ไขคะแนนหรือข้อมูลรางวัลได้อีกครั้ง
+          </div>
+        </details>
+
+        <details class="faq-item">
+          <summary>ผู้สมัครส่งไฟล์โปสเตอร์ไม่ทัน หรือพิมพ์ชื่อทีม/อาจารย์ที่ปรึกษาผิด Admin แก้ให้ได้ไหม?</summary>
+          <div class="faq-body">
+            ได้ครับ กดปุ่ม <strong>“แก้ไข/แนบไฟล์”</strong> บนการ์ดผลงานในคิวของ Admin เพื่อแก้ข้อมูลหลัก (ชื่อผลงาน ชื่อทีม บทคัดย่อ อาจารย์ ผู้ประสานงาน) หรืออัปโหลดไฟล์ทั้ง 5 ช่องแทนทีมได้ทันที
+          </div>
+        </details>
+
+        <details class="faq-item">
+          <summary>ต้องการถอดสิทธิ์กรรมการที่เคยให้คะแนนไปแล้ว ประวัติคะแนนจะหายไหม?</summary>
+          <div class="faq-body">
+            <strong>ไม่หายครับ</strong> หากกรรมการยังไม่มีประวัติคะแนนและไม่เคยส่งผลงาน ระบบจะลบบัญชีออกให้ แต่หากมีประวัติคะแนนแล้ว ระบบจะแจ้งยืนยัน (<span class="mono">409</span>) แล้วถอดหมวดที่รับผิดชอบพร้อมเปลี่ยนสิทธิ์บัญชีกลับเป็นผู้สมัครทั่วไป (<span class="mono">CONTESTANT</span>) โดยยังคงเก็บประวัติคะแนนเดิมไว้เพื่อการตรวจสอบ
+          </div>
+        </details>
+
+        <details class="faq-item">
+          <summary>ข้อควรระวังเมื่ออัปโหลด PDF ประกาศใหม่ผ่านหน้า Admin</summary>
+          <div class="faq-body">
+            ปัจจุบันระบบจัดเก็บไฟล์ PDF ที่อัปโหลดผ่านแท็บจัดการประกาศข่าวสารในช่อง <span class="mono">/api/uploads/files/:year/proposal/:filename</span> ซึ่งเส้นทางดังกล่าวถูกจำกัดสิทธิ์สำหรับผู้มีส่วนเกี่ยวข้องอยู่ — หากต้องการให้บุคคลทั่วไปกดดาวน์โหลด PDF ประกาศที่อัปโหลดผ่านหน้า Admin ได้โดยไม่ต้องล็อกอิน แนะนำใช้ลิงก์ Google Drive / URL สาธารณะชั่วคราว หรือแจ้งทีมพัฒนาเพิ่มสิทธิ์อ่านสาธารณะสำหรับไฟล์ใน <span class="mono">Announcement.pdfUrl</span> ที่เผยแพร่แล้วครับ
+          </div>
+        </details>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+      <div><strong>KMUTNB Innovation Awards 2027</strong> — คู่มือระบบจัดการคะแนนและผู้ดูแลระบบ</div>
+      <div>อุทยานเทคโนโลยี มหาวิทยาลัยเทคโนโลยีพระจอมเกล้าพระนครเหนือ (Techno Park, KMUTNB)</div>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      // Role filter pills
+      var pills = document.querySelectorAll('.role-pill');
+      var phases = document.querySelectorAll('.phase-card');
+      var stepBoxes = document.querySelectorAll('.step-box');
+
+      function applyRoleFilter(role) {
+        pills.forEach(function (btn) {
+          btn.setAttribute('aria-pressed', btn.getAttribute('data-role') === role ? 'true' : 'false');
+        });
+        phases.forEach(function (card) {
+          if (role === 'all') {
+            card.classList.remove('is-dimmed');
+            return;
+          }
+          var roles = (card.getAttribute('data-roles') || '').split(/\s+/);
+          card.classList.toggle('is-dimmed', roles.indexOf(role) === -1);
+        });
+        stepBoxes.forEach(function (box) {
+          if (role === 'all') {
+            box.classList.remove('is-dimmed');
+            return;
+          }
+          box.classList.toggle('is-dimmed', box.getAttribute('data-role') !== role);
+        });
+      }
+
+      pills.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          applyRoleFilter(btn.getAttribute('data-role') || 'all');
+        });
+      });
+
+      // Copy judge invite template
+      var copyBtn = document.getElementById('copy-template-btn');
+      var templateEl = document.getElementById('judge-invite-template');
+      if (copyBtn && templateEl) {
+        copyBtn.addEventListener('click', function () {
+          var text = templateEl.textContent || '';
+          var done = function () {
+            var old = copyBtn.textContent;
+            copyBtn.textContent = 'คัดลอกข้อความแล้ว!';
+            window.setTimeout(function () { copyBtn.textContent = old; }, 2200);
+          };
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(done).catch(function () {});
+          } else {
+            var ta = document.createElement('textarea');
+            ta.value = text;
+            document.body.appendChild(ta);
+            ta.select();
+            try { document.execCommand('copy'); done(); } catch (_) {}
+            document.body.removeChild(ta);
+          }
+        });
+      }
+
+      // Strict Round-Gate Simulator (Option A + Option 1)
+      var statusEl = document.getElementById('sim-status');
+      var yearEl = document.getElementById('sim-year-status');
+      var resultsEl = document.getElementById('sim-results');
+
+      function renderSimulation() {
+        if (!statusEl || !yearEl || !resultsEl) return;
+        var st = statusEl.value;
+        var yr = yearEl.value;
+        var lockedYear = yr === 'COMPLETED';
+
+        var r1Base = ['UNDER_REVIEW', 'PASSED_FIRST_ROUND', 'FINALIST', 'AWARDED'].indexOf(st) !== -1;
+        var r2Base = ['PASSED_FIRST_ROUND', 'FINALIST', 'AWARDED'].indexOf(st) !== -1;
+        var r3Base = ['FINALIST', 'AWARDED'].indexOf(st) !== -1;
+
+        var items = [
+          {
+            title: 'รอบที่ 1 (คัดเลือกเอกสาร)',
+            baseOk: r1Base,
+            ok: r1Base && !lockedYear,
+            reason: lockedYear
+              ? 'ปีการแข่งขันปิดและประกาศผลแล้ว (COMPLETED) จึงล็อกการให้คะแนน'
+              : r1Base
+                ? 'กรรมการให้คะแนนได้ และแสดงบน Leaderboard รอบที่ 1'
+                : st === 'SUBMITTED'
+                  ? 'ล็อก: ต้องรอ Admin กด “ผ่านคัดกรอง” (UNDER_REVIEW) ก่อน'
+                  : 'ล็อก: ผลงานอยู่สถานะฉบับร่างหรือไม่ผ่านคัดกรอง'
+          },
+          {
+            title: 'รอบที่ 2 (ออนไลน์ + โปสเตอร์)',
+            baseOk: r2Base,
+            ok: r2Base && !lockedYear,
+            reason: lockedYear
+              ? 'ปีการแข่งขันปิดและประกาศผลแล้ว (COMPLETED) จึงล็อกการให้คะแนน'
+              : r2Base
+                ? 'กรรมการให้คะแนนรอบ 2 ได้ และแสดงบน Leaderboard รอบที่ 2'
+                : 'ล็อก: ต้องผ่านการคัดเลือกรอบที่ 1 (PASSED_FIRST_ROUND) ก่อน'
+          },
+          {
+            title: 'รอบที่ 3 (รอบชิงชนะเลิศ)',
+            baseOk: r3Base,
+            ok: r3Base && !lockedYear,
+            reason: lockedYear
+              ? 'ปีการแข่งขันปิดและประกาศผลแล้ว (COMPLETED) จึงล็อกการให้คะแนน'
+              : r3Base
+                ? 'กรรมการให้คะแนนรอบ 3 (รวมข้อ 5.2) ได้ และแสดงบน Leaderboard รอบที่ 3'
+                : 'ล็อก: ต้องผ่านรอบที่ 2 เข้าสู่รอบชิงชนะเลิศ (FINALIST) ก่อน'
+          }
+        ];
+
+        resultsEl.innerHTML = items.map(function (it) {
+          var cls = it.ok ? 'allowed' : 'blocked';
+          var badge = it.ok
+            ? '<span class="badge badge-ok">ให้คะแนนได้</span>'
+            : '<span class="badge badge-err">ล็อก</span>';
+          var lbText = it.baseOk
+            ? 'แสดงใน Leaderboard (Admin เท่านั้น)'
+            : 'ไม่แสดงใน Leaderboard รอบนี้';
+          return '<div class="sim-card ' + cls + '">' +
+            '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">' +
+            '<h4>' + it.title + '</h4>' + badge +
+            '</div>' +
+            '<p>' + it.reason + '</p>' +
+            '<p style="margin-top:6px;font-size:0.78rem;color:#6B7280;">' + lbText + '</p>' +
+            '</div>';
+        }).join('');
+      }
+
+      if (statusEl && yearEl) {
+        statusEl.addEventListener('change', renderSimulation);
+        yearEl.addEventListener('change', renderSimulation);
+        renderSimulation();
+      }
+    })();
+  </script>
+</body>
+</html>

@@ -1,4 +1,4 @@
-import { Elysia } from 'elysia';
+import { Elysia, t } from 'elysia';
 import { prisma } from '../../lib/prisma';
 import { authPlugin } from '../../middlewares/auth.middleware';
 import { generateTrackingCode } from '../../lib/tracking';
@@ -9,6 +9,7 @@ import {
   sendSubmissionReturnedDraftEmail,
 } from '../../lib/mailer';
 import {
+  bulkStatusSchema,
   reassignCategorySchema,
   submissionPayloadSchema,
   updateArtifactsSchema,
@@ -28,10 +29,16 @@ import {
 import {
   KMUTNB_TROPHY_SHORT_TH,
   ROYAL_TROPHY_SHORT_TH,
+  maskRoyalTrophyText,
 } from '../config/competition-defaults';
+import {
+  calculateAggregateMetrics,
+  calculateCompetitionRankings,
+} from '../judging/criteria-tree-utils';
 import {
   AwardTier,
   CompetitionStatus,
+  EvaluationRound,
   Role,
   RoundStatus,
   SubmissionStatus,
@@ -55,13 +62,11 @@ async function canViewFullDossier(
     return true;
   }
   if (currentUser.role === Role.JUDGE) {
-    const assignment = await prisma.judgeCategoryAssignment.findUnique({
+    const assignment = await prisma.judgeCategoryAssignment.findFirst({
       where: {
-        competitionYearId_judgeId_categoryId: {
-          competitionYearId: found.competitionYearId,
-          judgeId: currentUser.id,
-          categoryId: found.categoryId,
-        },
+        competitionYearId: found.competitionYearId,
+        judgeId: currentUser.id,
+        categoryId: found.categoryId,
       },
       select: { id: true },
     });
@@ -76,8 +81,628 @@ class QuotaExceededError extends Error {
   }
 }
 
+function maskSubmissionForApiResponse(record: any) {
+  const masked = maskSubmissionRecordForApi(record);
+  const isPub = Boolean(masked.royalTrophyPublished);
+  return {
+    ...masked,
+    awardBadgeText:
+      masked.awardBadgeText != null
+        ? maskRoyalTrophyText(masked.awardBadgeText, isPub)
+        : masked.awardBadgeText,
+    awardNameEn:
+      masked.awardNameEn != null
+        ? maskRoyalTrophyText(masked.awardNameEn, isPub)
+        : masked.awardNameEn,
+  };
+}
+
+function resolveDefaultAwardFields(
+  awardTier: AwardTier,
+  opts: { isRoyalTrophy: boolean; trophyShortTh: string }
+): { awardNameTh: string; awardNameEn: string; awardBadgeText: string } {
+  const safeTrophyShort = opts.trophyShortTh.trim() || KMUTNB_TROPHY_SHORT_TH;
+  switch (awardTier) {
+    case AwardTier.GRAND_WINNER: {
+      const label = opts.isRoyalTrophy
+        ? `รางวัลชนะเลิศ (${ROYAL_TROPHY_SHORT_TH})`
+        : `รางวัลชนะเลิศ (${safeTrophyShort})`;
+      return {
+        awardNameTh: label,
+        awardNameEn: 'Grand Winner',
+        awardBadgeText: label,
+      };
+    }
+    case AwardTier.RUNNER_UP_1:
+      return {
+        awardNameTh: 'รางวัลรองชนะเลิศอันดับ 1',
+        awardNameEn: '1st Runner-Up',
+        awardBadgeText: 'รองชนะเลิศอันดับ 1',
+      };
+    case AwardTier.RUNNER_UP_2:
+      return {
+        awardNameTh: 'รางวัลรองชนะเลิศอันดับ 2',
+        awardNameEn: '2nd Runner-Up',
+        awardBadgeText: 'รองชนะเลิศอันดับ 2',
+      };
+    case AwardTier.HONORABLE_MENTION:
+    default:
+      return {
+        awardNameTh: 'รางวัลชมเชย',
+        awardNameEn: 'Honorable Mention',
+        awardBadgeText: 'รางวัลชมเชย',
+      };
+  }
+}
+
+interface StatusTransitionExisting {
+  status: SubmissionStatus;
+  round1Status: RoundStatus;
+  round2Status: RoundStatus;
+  round3Status: RoundStatus;
+  awardTier: AwardTier | null;
+  round3Result: string | null;
+  awardNameTh: string | null;
+  awardNameEn: string | null;
+  awardBadgeText: string | null;
+  prizeDetails: string | null;
+}
+
+interface StatusTransitionInput {
+  status?: SubmissionStatus;
+  round1Status?: RoundStatus;
+  round2Status?: RoundStatus;
+  round3Status?: RoundStatus;
+  awardTier?: AwardTier;
+  round3Result?: string;
+  awardNameTh?: string;
+  awardNameEn?: string;
+  awardBadgeText?: string;
+  prizeDetails?: string;
+}
+
+function resolveStatusTransitions(
+  existing: StatusTransitionExisting,
+  body: StatusTransitionInput
+) {
+  const nextStatus = body.status ?? existing.status;
+
+  let nextRound1Status = body.round1Status ?? existing.round1Status;
+  let nextRound2Status = body.round2Status ?? existing.round2Status;
+  let nextRound3Status = body.round3Status ?? existing.round3Status;
+
+  let nextAwardTier: AwardTier | null = body.awardTier ?? existing.awardTier;
+  let resolvedRound3Result = body.round3Result ?? existing.round3Result ?? '';
+  let resolvedAwardNameTh = body.awardNameTh ?? existing.awardNameTh ?? '';
+  let resolvedAwardNameEn = body.awardNameEn ?? existing.awardNameEn ?? '';
+  let resolvedAwardBadgeText = body.awardBadgeText ?? existing.awardBadgeText ?? '';
+  let resolvedPrizeDetails = body.prizeDetails ?? existing.prizeDetails ?? '';
+
+  const clearAwards = () => {
+    nextAwardTier = null;
+    resolvedRound3Result = '';
+    resolvedAwardNameTh = '';
+    resolvedAwardNameEn = '';
+    resolvedAwardBadgeText = '';
+    resolvedPrizeDetails = '';
+  };
+
+  if (body.status !== undefined) {
+    if (
+      nextStatus === SubmissionStatus.DRAFT ||
+      nextStatus === SubmissionStatus.SUBMITTED ||
+      nextStatus === SubmissionStatus.UNDER_REVIEW
+    ) {
+      nextRound1Status = body.round1Status ?? RoundStatus.PENDING;
+      nextRound2Status = body.round2Status ?? RoundStatus.PENDING;
+      nextRound3Status = body.round3Status ?? RoundStatus.PENDING;
+      clearAwards();
+    } else if (nextStatus === SubmissionStatus.REJECTED) {
+      if (existing.status === SubmissionStatus.AWARDED) {
+        nextRound1Status = body.round1Status ?? RoundStatus.FAILED;
+        nextRound2Status = body.round2Status ?? RoundStatus.FAILED;
+        nextRound3Status = body.round3Status ?? RoundStatus.FAILED;
+      } else if (
+        existing.status === SubmissionStatus.FINALIST ||
+        existing.round2Status === RoundStatus.PASSED
+      ) {
+        nextRound1Status = body.round1Status ?? RoundStatus.PASSED;
+        nextRound2Status = body.round2Status ?? RoundStatus.PASSED;
+        nextRound3Status = body.round3Status ?? RoundStatus.FAILED;
+      } else if (
+        existing.status === SubmissionStatus.PASSED_FIRST_ROUND ||
+        existing.round1Status === RoundStatus.PASSED
+      ) {
+        nextRound1Status = body.round1Status ?? RoundStatus.PASSED;
+        nextRound2Status = body.round2Status ?? RoundStatus.FAILED;
+        nextRound3Status = body.round3Status ?? RoundStatus.PENDING;
+      } else {
+        nextRound1Status = body.round1Status ?? RoundStatus.FAILED;
+        nextRound2Status = body.round2Status ?? RoundStatus.PENDING;
+        nextRound3Status = body.round3Status ?? RoundStatus.PENDING;
+      }
+      clearAwards();
+    } else if (nextStatus === SubmissionStatus.PASSED_FIRST_ROUND) {
+      nextRound1Status = body.round1Status ?? RoundStatus.PASSED;
+      nextRound2Status = body.round2Status ?? RoundStatus.PENDING;
+      nextRound3Status = body.round3Status ?? RoundStatus.PENDING;
+      clearAwards();
+    } else if (nextStatus === SubmissionStatus.FINALIST) {
+      nextRound1Status = body.round1Status ?? RoundStatus.PASSED;
+      nextRound2Status = body.round2Status ?? RoundStatus.PASSED;
+      nextRound3Status = body.round3Status ?? RoundStatus.PENDING;
+      clearAwards();
+    } else if (nextStatus === SubmissionStatus.AWARDED) {
+      nextRound1Status = body.round1Status ?? RoundStatus.PASSED;
+      nextRound2Status = body.round2Status ?? RoundStatus.PASSED;
+      nextRound3Status = body.round3Status ?? RoundStatus.PASSED;
+    }
+  }
+
+  return {
+    nextStatus,
+    nextRound1Status,
+    nextRound2Status,
+    nextRound3Status,
+    nextAwardTier,
+    resolvedRound3Result,
+    resolvedAwardNameTh,
+    resolvedAwardNameEn,
+    resolvedAwardBadgeText,
+    resolvedPrizeDetails,
+  };
+}
+
+function sanitizeCsvCell(value: unknown): string {
+  const raw = value === null || value === undefined ? '' : String(value);
+  const neutralized = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  return `"${neutralized.replace(/"/g, '""')}"`;
+}
+
+function buildCsvDocument(headers: string[], rows: unknown[][]): string {
+  const lines = [
+    headers.map(sanitizeCsvCell).join(','),
+    ...rows.map((row) => row.map(sanitizeCsvCell).join(',')),
+  ];
+  return `\uFEFF${lines.join('\r\n')}`;
+}
+
 export const submissionsController = new Elysia({ prefix: '/api/submissions' })
   .use(authPlugin)
+
+  // Admin CSV Export (MUST be registered BEFORE /:id)
+  .get(
+    '/export',
+    async ({ query, currentUser, set }) => {
+      if (!currentUser || !currentUser.id) {
+        set.status = 401;
+        return { success: false, message: 'กรุณาเข้าสู่ระบบก่อนดำเนินการ (Unauthorized)' };
+      }
+
+      if (currentUser.role !== Role.ADMIN) {
+        set.status = 403;
+        return { success: false, message: 'เฉพาะผู้ดูแลระบบเท่านั้นที่สามารถส่งออกข้อมูล CSV ได้' };
+      }
+
+      let compYear = null;
+      if (query.year && query.year.trim() !== '') {
+        const yearNum = parseInt(query.year.trim(), 10);
+        if (!Number.isInteger(yearNum) || yearNum < 2500 || yearNum > 2700) {
+          set.status = 400;
+          return { success: false, message: 'ปีการแข่งขันที่ระบุไม่ถูกต้อง' };
+        }
+        compYear = await prisma.competitionYear.findUnique({ where: { year: yearNum } });
+        if (!compYear) {
+          set.status = 404;
+          return { success: false, message: 'ไม่พบข้อมูลปีการแข่งขันที่ระบุ' };
+        }
+      } else {
+        compYear = await prisma.competitionYear.findFirst({ where: { isCurrent: true } });
+        if (!compYear) {
+          compYear = await prisma.competitionYear.findFirst({ orderBy: { year: 'desc' } });
+        }
+        if (!compYear) {
+          set.status = 404;
+          return { success: false, message: 'ไม่พบข้อมูลปีการแข่งขันในระบบ' };
+        }
+      }
+
+      const exportType = (query.type || 'submissions').toLowerCase() === 'scores'
+        ? 'scores'
+        : 'submissions';
+
+      const whereClause: any = { competitionYearId: compYear.id };
+      if (query.category && query.category !== 'all') {
+        whereClause.category = {
+          OR: [{ code: query.category }, { id: query.category }],
+        };
+      }
+      if (query.educationLevel && query.educationLevel !== 'all') {
+        whereClause.educationLevel = {
+          OR: [{ code: query.educationLevel }, { id: query.educationLevel }],
+        };
+      }
+
+      if (exportType === 'scores') {
+        const rawRound = (query.round || 'ROUND_1').toUpperCase();
+        const round: EvaluationRound =
+          rawRound === 'ROUND_2'
+            ? EvaluationRound.ROUND_2
+            : rawRound === 'ROUND_3'
+            ? EvaluationRound.ROUND_3
+            : EvaluationRound.ROUND_1;
+
+        if (round === EvaluationRound.ROUND_1) {
+          whereClause.status = {
+            in: [
+              SubmissionStatus.UNDER_REVIEW,
+              SubmissionStatus.PASSED_FIRST_ROUND,
+              SubmissionStatus.FINALIST,
+              SubmissionStatus.AWARDED,
+            ],
+          };
+        } else if (round === EvaluationRound.ROUND_2) {
+          whereClause.status = {
+            notIn: [SubmissionStatus.DRAFT, SubmissionStatus.REJECTED],
+          };
+          whereClause.AND = [
+            ...(whereClause.AND || []),
+            {
+              OR: [
+                { round1Status: RoundStatus.PASSED },
+                {
+                  status: {
+                    in: [
+                      SubmissionStatus.PASSED_FIRST_ROUND,
+                      SubmissionStatus.FINALIST,
+                      SubmissionStatus.AWARDED,
+                    ],
+                  },
+                },
+              ],
+            },
+          ];
+        } else {
+          whereClause.status = {
+            notIn: [SubmissionStatus.DRAFT, SubmissionStatus.REJECTED],
+          };
+          whereClause.AND = [
+            ...(whereClause.AND || []),
+            {
+              OR: [
+                { round2Status: RoundStatus.PASSED },
+                {
+                  status: {
+                    in: [SubmissionStatus.FINALIST, SubmissionStatus.AWARDED],
+                  },
+                },
+              ],
+            },
+          ];
+        }
+
+        const submissions = await prisma.submission.findMany({
+          where: whereClause,
+          include: {
+            category: true,
+            competitionYearCategory: true,
+            educationLevel: true,
+            competitionYearLevel: true,
+            evaluations: {
+              where: { round },
+              include: {
+                judge: { select: { id: true, fullName: true } },
+              },
+              orderBy: { updatedAt: 'asc' },
+            },
+          },
+          orderBy: { trackingCode: 'asc' },
+        });
+
+        const evaluatedItems = submissions
+          .map((sub) => {
+            const metrics = calculateAggregateMetrics(
+              sub.evaluations.map((e) => e.weightedTotal)
+            );
+            return { sub, metrics, score: metrics.mean ?? 0 };
+          })
+          .filter((item) => item.metrics.count > 0);
+
+        const rankedItems = calculateCompetitionRankings(evaluatedItems);
+        const unevaluatedItems = submissions
+          .filter((sub) => sub.evaluations.length === 0)
+          .map((sub) => ({
+            sub,
+            metrics: calculateAggregateMetrics([]),
+            rank: null as number | null,
+            isTied: false,
+          }));
+
+        const allRows = [
+          ...rankedItems.map((item) => ({
+            sub: item.sub,
+            metrics: item.metrics,
+            rank: item.rank as number | null,
+            isTied: item.isTied,
+          })),
+          ...unevaluatedItems,
+        ];
+
+        const headers = [
+          'Rank',
+          'Tied',
+          'Tracking Code',
+          'Round',
+          'Status',
+          'Category',
+          'Level',
+          'Title TH',
+          'Team Name',
+          'Evaluators Count',
+          'Mean Score',
+          'SD',
+          'Trimmed Mean',
+          'Min Score',
+          'Max Score',
+          'Judge Breakdown',
+        ];
+
+        const rows = allRows.map(({ sub, metrics, rank, isTied }) => {
+          const breakdown = sub.evaluations
+            .map((e) => `${e.judge.fullName}: ${e.weightedTotal.toFixed(2)}`)
+            .join('; ');
+          return [
+            rank ?? '',
+            rank === null ? '' : isTied ? 'YES' : 'NO',
+            sub.trackingCode,
+            round,
+            sub.status,
+            sub.competitionYearCategory?.customNameTh || sub.category.nameTh,
+            sub.competitionYearLevel?.customNameTh || sub.educationLevel.nameTh,
+            sub.titleTh,
+            sub.teamName,
+            metrics.count,
+            metrics.mean !== null ? metrics.mean.toFixed(2) : '',
+            metrics.sd !== null ? metrics.sd.toFixed(2) : '',
+            metrics.trimmedMean !== null ? metrics.trimmedMean.toFixed(2) : '',
+            metrics.minScore !== null ? metrics.minScore.toFixed(2) : '',
+            metrics.maxScore !== null ? metrics.maxScore.toFixed(2) : '',
+            breakdown,
+          ];
+        });
+
+        const csv = buildCsvDocument(headers, rows);
+        const filename = `innoaward-${compYear.year}-scores-${round.toLowerCase()}.csv`;
+        return new Response(csv, {
+          status: 200,
+          headers: {
+            'Content-Type': 'text/csv; charset=utf-8',
+            'Content-Disposition': `attachment; filename="${filename}"`,
+            'Cache-Control': 'no-store',
+          },
+        });
+      }
+
+      // Submissions CSV export (PDPA safe: NEVER include idCard!)
+      const submissions = await prisma.submission.findMany({
+        where: whereClause,
+        include: {
+          category: true,
+          competitionYearCategory: true,
+          educationLevel: true,
+          competitionYearLevel: true,
+          members: { orderBy: { orderIndex: 'asc' } },
+        },
+        orderBy: [{ createdAt: 'desc' }],
+      });
+
+      const headers = [
+        'Tracking Code',
+        'Year',
+        'Status',
+        'Round 1',
+        'Round 2',
+        'Round 3',
+        'Category',
+        'Level',
+        'Title TH',
+        'Title EN',
+        'Team Name',
+        'Affiliation',
+        'Members',
+        'Coordinator Name',
+        'Coordinator Phone',
+        'Coordinator Email',
+        'Advisor Name',
+        'Advisor Affiliation',
+        'Development Status',
+        'Prior Award',
+        'Prototype Stage',
+        'IP Status',
+        'Has Proposal',
+        'Has Video',
+        'Has Poster',
+        'Has Presentation',
+        'Award Tier',
+        'Award Name',
+        'Feedback',
+      ];
+
+      const rows = submissions.map((sub) => [
+        sub.trackingCode,
+        compYear.year,
+        sub.status,
+        sub.round1Status,
+        sub.round2Status,
+        sub.round3Status,
+        sub.competitionYearCategory?.customNameTh || sub.category.nameTh,
+        sub.competitionYearLevel?.customNameTh || sub.educationLevel.nameTh,
+        sub.titleTh,
+        sub.titleEn || '',
+        sub.teamName,
+        sub.affiliation || sub.institution || '',
+        sub.members.map((m) => m.fullName).join('; '),
+        sub.primaryCoordName || '',
+        sub.primaryCoordPhone || '',
+        sub.primaryCoordEmail || '',
+        sub.advisorName || '',
+        sub.advisorAffiliation || '',
+        sub.developmentStatus || '',
+        sub.priorAwardStatus || '',
+        sub.prototypeStage || '',
+        sub.ipStatus || '',
+        sub.proposalPdfUrl || sub.documentUrl ? 'YES' : 'NO',
+        sub.videoUrl ? 'YES' : 'NO',
+        sub.posterUrl ? 'YES' : 'NO',
+        sub.presentationUrl ? 'YES' : 'NO',
+        sub.awardTier || '',
+        sub.awardNameTh || '',
+        sub.feedback || '',
+      ]);
+
+      const csv = buildCsvDocument(headers, rows);
+      const filename = `innoaward-${compYear.year}-submissions.csv`;
+      return new Response(csv, {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/csv; charset=utf-8',
+          'Content-Disposition': `attachment; filename="${filename}"`,
+          'Cache-Control': 'no-store',
+        },
+      });
+    },
+    {
+      query: t.Object({
+        year: t.Optional(t.String()),
+        type: t.Optional(t.String()),
+        round: t.Optional(t.String()),
+        category: t.Optional(t.String()),
+        educationLevel: t.Optional(t.String()),
+      }),
+    }
+  )
+
+  // Admin Bulk Status Update (MUST be registered BEFORE /:id)
+  .post(
+    '/bulk-status',
+    async ({ body, currentUser, set }) => {
+      if (!currentUser || !currentUser.id) {
+        set.status = 401;
+        return { success: false, message: 'กรุณาเข้าสู่ระบบก่อนดำเนินการ (Unauthorized)' };
+      }
+
+      if (currentUser.role !== Role.ADMIN) {
+        set.status = 403;
+        return { success: false, message: 'เฉพาะผู้ดูแลระบบเท่านั้นที่สามารถปรับสถานะแบบกลุ่มได้' };
+      }
+
+      if (body.status === SubmissionStatus.AWARDED) {
+        set.status = 400;
+        return {
+          success: false,
+          message:
+            'ไม่สามารถปรับสถานะเป็น AWARDED แบบกลุ่มได้ กรุณากำหนดระดับรางวัลและข้อมูลรางวัลทีละผลงาน',
+        };
+      }
+
+      const uniqueIds = Array.from(
+        new Set(body.submissionIds.map((id) => id.trim()).filter(Boolean))
+      );
+      if (uniqueIds.length === 0) {
+        set.status = 400;
+        return { success: false, message: 'กรุณาระบุรหัสผลงานที่ต้องการปรับสถานะ' };
+      }
+
+      const targets = await prisma.submission.findMany({
+        where: { id: { in: uniqueIds } },
+        include: { user: { select: { email: true } } },
+      });
+
+      const foundIdSet = new Set(targets.map((s) => s.id));
+      const skippedIds = uniqueIds.filter((id) => !foundIdSet.has(id));
+
+      if (targets.length === 0) {
+        return {
+          success: true,
+          updatedCount: 0,
+          skippedIds,
+          message: 'ไม่พบผลงานที่ตรงกับรายการที่เลือก',
+        };
+      }
+
+      const returnedToDraft: Array<{
+        email: string;
+        cc: string | null;
+        trackingCode: string;
+        titleTh: string;
+        feedback: string;
+      }> = [];
+
+      await prisma.$transaction(async (tx) => {
+        for (const target of targets) {
+          const transition = resolveStatusTransitions(target, {
+            status: body.status,
+          });
+          const nextFeedback =
+            body.feedback !== undefined ? body.feedback : target.feedback;
+
+          await tx.submission.update({
+            where: { id: target.id },
+            data: {
+              status: transition.nextStatus,
+              round1Status: transition.nextRound1Status,
+              round2Status: transition.nextRound2Status,
+              round3Status: transition.nextRound3Status,
+              round3Result: transition.resolvedRound3Result,
+              feedback: nextFeedback,
+              awardTier: transition.nextAwardTier,
+              awardNameTh: transition.resolvedAwardNameTh,
+              awardNameEn: transition.resolvedAwardNameEn,
+              awardBadgeText: transition.resolvedAwardBadgeText,
+              prizeDetails: transition.resolvedPrizeDetails,
+            },
+          });
+
+          if (
+            transition.nextStatus === SubmissionStatus.DRAFT &&
+            target.status !== SubmissionStatus.DRAFT &&
+            target.user?.email
+          ) {
+            returnedToDraft.push({
+              email: target.user.email,
+              cc: target.primaryCoordEmail,
+              trackingCode: target.trackingCode,
+              titleTh: target.titleTh,
+              feedback: nextFeedback || '',
+            });
+          }
+        }
+      });
+
+      for (const item of returnedToDraft) {
+        void sendSubmissionReturnedDraftEmail({
+          to: item.email,
+          cc: item.cc,
+          trackingCode: item.trackingCode,
+          titleTh: item.titleTh,
+          feedback: item.feedback,
+          portalUrl: getAppPublicUrl(),
+        });
+      }
+
+      return {
+        success: true,
+        updatedCount: targets.length,
+        skippedIds,
+        message: `ปรับสถานะผลงานสำเร็จ ${targets.length} รายการ${
+          skippedIds.length > 0 ? ` (ข้าม ${skippedIds.length} รายการที่ไม่พบ)` : ''
+        }`,
+      };
+    },
+    {
+      body: bulkStatusSchema,
+    }
+  )
 
   // Create or Update Submission (Authenticated)
   .post(
@@ -679,7 +1304,7 @@ export const submissionsController = new Elysia({ prefix: '/api/submissions' })
           success: true,
           message: isDraft ? 'บันทึกร่างผลงานเรียบร้อยแล้ว' : 'ส่งผลงานเข้าประกวดสำเร็จเรียบร้อย!',
           data: {
-            ...maskSubmissionRecordForApi(freshWithoutUser),
+            ...maskSubmissionForApiResponse(freshWithoutUser),
             members: freshWithoutUser.members.map((m) => ({
               ...m,
               idCard: decryptPii(m.idCard),
@@ -912,13 +1537,11 @@ export const submissionsController = new Elysia({ prefix: '/api/submissions' })
       }
 
       if (currentUser.role === Role.JUDGE) {
-        const assignment = await prisma.judgeCategoryAssignment.findUnique({
+        const assignment = await prisma.judgeCategoryAssignment.findFirst({
           where: {
-            competitionYearId_judgeId_categoryId: {
-              competitionYearId: existing.competitionYearId,
-              judgeId: currentUser.id,
-              categoryId: existing.categoryId,
-            },
+            competitionYearId: existing.competitionYearId,
+            judgeId: currentUser.id,
+            categoryId: existing.categoryId,
           },
           select: { id: true },
         });
@@ -951,73 +1574,19 @@ export const submissionsController = new Elysia({ prefix: '/api/submissions' })
         }
       }
 
-      const nextStatus = body.status ?? existing.status;
+      const transition = resolveStatusTransitions(existing, body);
+      const nextStatus = transition.nextStatus;
+      const nextRound1Status = transition.nextRound1Status;
+      const nextRound2Status = transition.nextRound2Status;
+      const nextRound3Status = transition.nextRound3Status;
+      const nextAwardTier = transition.nextAwardTier;
+      let resolvedRound3Result = transition.resolvedRound3Result;
+      let resolvedAwardNameTh = transition.resolvedAwardNameTh;
+      let resolvedAwardNameEn = transition.resolvedAwardNameEn;
+      let resolvedAwardBadgeText = transition.resolvedAwardBadgeText;
+      const resolvedPrizeDetails = transition.resolvedPrizeDetails;
 
-      let nextRound1Status = body.round1Status ?? existing.round1Status;
-      let nextRound2Status = body.round2Status ?? existing.round2Status;
-      let nextRound3Status = body.round3Status ?? existing.round3Status;
-
-      let nextAwardTier: AwardTier | null = body.awardTier ?? existing.awardTier;
-      let resolvedRound3Result = body.round3Result ?? existing.round3Result;
-      let resolvedAwardNameTh = body.awardNameTh ?? existing.awardNameTh;
-      let resolvedAwardNameEn = body.awardNameEn ?? existing.awardNameEn;
-      let resolvedAwardBadgeText = body.awardBadgeText ?? existing.awardBadgeText;
-      let resolvedPrizeDetails = body.prizeDetails ?? existing.prizeDetails;
-
-      const clearAwards = () => {
-        nextAwardTier = null;
-        resolvedRound3Result = '';
-        resolvedAwardNameTh = '';
-        resolvedAwardNameEn = '';
-        resolvedAwardBadgeText = '';
-        resolvedPrizeDetails = '';
-      };
-
-      if (body.status !== undefined) {
-        if (
-          nextStatus === SubmissionStatus.DRAFT ||
-          nextStatus === SubmissionStatus.SUBMITTED ||
-          nextStatus === SubmissionStatus.UNDER_REVIEW
-        ) {
-          nextRound1Status = body.round1Status ?? RoundStatus.PENDING;
-          nextRound2Status = body.round2Status ?? RoundStatus.PENDING;
-          nextRound3Status = body.round3Status ?? RoundStatus.PENDING;
-          clearAwards();
-        } else if (nextStatus === SubmissionStatus.REJECTED) {
-          nextRound1Status =
-            body.round1Status ??
-            (existing.round1Status === RoundStatus.PASSED
-              ? RoundStatus.FAILED
-              : existing.round1Status);
-          nextRound2Status =
-            body.round2Status ??
-            (existing.round2Status === RoundStatus.PASSED
-              ? RoundStatus.FAILED
-              : RoundStatus.PENDING);
-          nextRound3Status =
-            body.round3Status ??
-            (existing.round3Status === RoundStatus.PASSED
-              ? RoundStatus.FAILED
-              : RoundStatus.PENDING);
-          clearAwards();
-        } else if (nextStatus === SubmissionStatus.PASSED_FIRST_ROUND) {
-          nextRound1Status = body.round1Status ?? RoundStatus.PASSED;
-          nextRound2Status = body.round2Status ?? RoundStatus.PENDING;
-          nextRound3Status = body.round3Status ?? RoundStatus.PENDING;
-          clearAwards();
-        } else if (nextStatus === SubmissionStatus.FINALIST) {
-          nextRound1Status = body.round1Status ?? RoundStatus.PASSED;
-          nextRound2Status = body.round2Status ?? RoundStatus.PASSED;
-          nextRound3Status = body.round3Status ?? RoundStatus.PENDING;
-          clearAwards();
-        } else if (nextStatus === SubmissionStatus.AWARDED) {
-          nextRound1Status = body.round1Status ?? RoundStatus.PASSED;
-          nextRound2Status = body.round2Status ?? RoundStatus.PASSED;
-          nextRound3Status = body.round3Status ?? RoundStatus.PASSED;
-        }
-      }
-
-      if (nextStatus === SubmissionStatus.AWARDED && body.awardTier === AwardTier.GRAND_WINNER) {
+      if (nextStatus === SubmissionStatus.AWARDED && nextAwardTier) {
         const existingYearLevel =
           existing.competitionYearLevel ??
           (await prisma.competitionYearLevel.findUnique({
@@ -1035,19 +1604,48 @@ export const submissionsController = new Elysia({ prefix: '/api/submissions' })
         );
         const trophyShortTh =
           existingYearLevel?.trophyShortTh?.trim() || KMUTNB_TROPHY_SHORT_TH;
-        const defaultGrandWinnerLabel = isRoyalTrophy
-          ? `รางวัลชนะเลิศ (${ROYAL_TROPHY_SHORT_TH})`
-          : `รางวัลชนะเลิศ (${trophyShortTh || KMUTNB_TROPHY_SHORT_TH})`;
+        const defaults = resolveDefaultAwardFields(nextAwardTier, {
+          isRoyalTrophy,
+          trophyShortTh,
+        });
 
-        const manualRound3Result = body.round3Result?.trim();
-        const manualAwardNameTh = body.awardNameTh?.trim();
+        const tierSupplied = body.awardTier !== undefined;
+        const tierChanged = tierSupplied && body.awardTier !== existing.awardTier;
 
-        if (!manualRound3Result) {
-          resolvedRound3Result = manualAwardNameTh || defaultGrandWinnerLabel;
-          resolvedAwardNameTh = manualAwardNameTh || defaultGrandWinnerLabel;
-        } else if (!manualAwardNameTh) {
+        const manualRound3Result = body.round3Result?.trim() || '';
+        const manualAwardNameTh = body.awardNameTh?.trim() || '';
+        const manualAwardNameEn = body.awardNameEn?.trim() || '';
+        const manualAwardBadgeText = body.awardBadgeText?.trim() || '';
+
+        if (!manualRound3Result && !manualAwardNameTh) {
+          if (tierSupplied || !existing.awardNameTh?.trim()) {
+            resolvedRound3Result = defaults.awardNameTh;
+            resolvedAwardNameTh = defaults.awardNameTh;
+          } else if (!existing.round3Result?.trim()) {
+            resolvedRound3Result = existing.awardNameTh;
+          }
+        } else if (manualRound3Result && !manualAwardNameTh) {
+          resolvedRound3Result = manualRound3Result;
           resolvedAwardNameTh = manualRound3Result;
+        } else if (manualAwardNameTh && !manualRound3Result) {
+          resolvedAwardNameTh = manualAwardNameTh;
+          resolvedRound3Result = manualAwardNameTh;
+        } else {
+          resolvedRound3Result = manualRound3Result;
+          resolvedAwardNameTh = manualAwardNameTh;
         }
+
+        resolvedAwardNameEn =
+          manualAwardNameEn ||
+          (tierChanged || !existing.awardNameEn?.trim()
+            ? defaults.awardNameEn
+            : existing.awardNameEn);
+
+        resolvedAwardBadgeText =
+          manualAwardBadgeText ||
+          (tierChanged || !existing.awardBadgeText?.trim()
+            ? defaults.awardBadgeText
+            : existing.awardBadgeText);
       }
 
       const updated = await prisma.submission.update({
@@ -1214,56 +1812,118 @@ export const submissionsController = new Elysia({ prefix: '/api/submissions' })
 
     return {
       success: true,
-      data: submissions.map((s) => maskSubmissionRecordForApi(s)),
+      data: submissions.map((s) => maskSubmissionForApiResponse(s)),
     };
   })
 
-  // Delete Owner Draft Submission (strictly owner-only and DRAFT-only)
-  .delete('/:id', async ({ params, currentUser, set }) => {
-    if (!currentUser) {
-      set.status = 401;
-      return { success: false, message: 'กรุณาเข้าสู่ระบบก่อนดำเนินการ (Unauthorized)' };
-    }
+  // Delete Submission (Contestant: owner-only + DRAFT-only; Admin: guarded by COMPLETED & force flag)
+  .delete(
+    '/:id',
+    async ({ params, query, currentUser, set }) => {
+      if (!currentUser) {
+        set.status = 401;
+        return { success: false, message: 'กรุณาเข้าสู่ระบบก่อนดำเนินการ (Unauthorized)' };
+      }
 
-    const existing = await prisma.submission.findUnique({
-      where: { id: params.id },
-      select: {
-        id: true,
-        userId: true,
-        status: true,
-        trackingCode: true,
-      },
-    });
+      if (currentUser.role === Role.ADMIN) {
+        const existing = await prisma.submission.findUnique({
+          where: { id: params.id },
+          include: {
+            competitionYear: true,
+            _count: { select: { evaluations: true } },
+          },
+        });
 
-    if (!existing) {
-      set.status = 404;
-      return { success: false, message: 'ไม่พบผลงานที่ระบุ' };
-    }
+        if (!existing) {
+          set.status = 404;
+          return { success: false, message: 'ไม่พบผลงานที่ระบุ' };
+        }
 
-    if (currentUser.id !== existing.userId) {
-      set.status = 403;
-      return { success: false, message: 'ไม่มีสิทธิ์ลบฉบับร่างของผู้ใช้อื่น' };
-    }
+        if (existing.competitionYear.status === CompetitionStatus.COMPLETED) {
+          set.status = 400;
+          return {
+            success: false,
+            message: 'ไม่สามารถลบผลงานในปีการแข่งขันที่เสร็จสิ้นแล้วได้',
+          };
+        }
 
-    if (existing.status !== SubmissionStatus.DRAFT) {
-      set.status = 400;
+        const evaluationsCount = existing._count.evaluations;
+        if (
+          (evaluationsCount > 0 || existing.status === SubmissionStatus.AWARDED) &&
+          query.force !== 'true'
+        ) {
+          set.status = 409;
+          return {
+            success: false,
+            requiresConfirmation: true,
+            evaluationsCount,
+            status: existing.status,
+            message: `ผลงานนี้มีผลการประเมินจากกรรมการแล้ว ${evaluationsCount} รายการ หรือมีสถานะ ${existing.status} การลบจะล้างข้อมูลและรายชื่อในประกาศที่เกี่ยวข้อง ยืนยันหรือไม่`,
+          };
+        }
+
+        await prisma.$transaction(async (tx) => {
+          await tx.announcementRoster.deleteMany({
+            where: { submissionId: existing.id },
+          });
+          await tx.submission.delete({
+            where: { id: existing.id },
+          });
+        });
+
+        return {
+          success: true,
+          message: 'ลบผลงานเรียบร้อยแล้ว',
+          deletedId: existing.id,
+          trackingCode: existing.trackingCode,
+        };
+      }
+
+      const existing = await prisma.submission.findUnique({
+        where: { id: params.id },
+        select: {
+          id: true,
+          userId: true,
+          status: true,
+          trackingCode: true,
+        },
+      });
+
+      if (!existing) {
+        set.status = 404;
+        return { success: false, message: 'ไม่พบผลงานที่ระบุ' };
+      }
+
+      if (currentUser.id !== existing.userId) {
+        set.status = 403;
+        return { success: false, message: 'ไม่มีสิทธิ์ลบฉบับร่างของผู้ใช้อื่น' };
+      }
+
+      if (existing.status !== SubmissionStatus.DRAFT) {
+        set.status = 400;
+        return {
+          success: false,
+          message: 'สามารถลบได้เฉพาะผลงานที่อยู่ในสถานะฉบับร่าง (DRAFT) เท่านั้น',
+        };
+      }
+
+      await prisma.submission.delete({
+        where: { id: existing.id },
+      });
+
       return {
-        success: false,
-        message: 'สามารถลบได้เฉพาะผลงานที่อยู่ในสถานะฉบับร่าง (DRAFT) เท่านั้น',
+        success: true,
+        message: 'ลบฉบับร่างผลงานเรียบร้อยแล้ว',
+        deletedId: existing.id,
+        trackingCode: existing.trackingCode,
       };
+    },
+    {
+      query: t.Object({
+        force: t.Optional(t.String()),
+      }),
     }
-
-    await prisma.submission.delete({
-      where: { id: existing.id },
-    });
-
-    return {
-      success: true,
-      message: 'ลบฉบับร่างผลงานเรียบร้อยแล้ว',
-      deletedId: existing.id,
-      trackingCode: existing.trackingCode,
-    };
-  })
+  )
 
   // Get Single Submission by ID (with strict redaction for public lookup)
   .get('/:id', async ({ params, currentUser, set }) => {

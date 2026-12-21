@@ -1,5 +1,5 @@
 import { Elysia, t } from 'elysia';
-import { randomInt } from 'node:crypto';
+import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { prisma } from '../../lib/prisma';
 import { authPlugin } from '../../middlewares/auth.middleware';
 import {
@@ -11,6 +11,7 @@ import {
   CompetitionStatus,
 } from '@prisma/client';
 import { hashPassword } from '../../lib/auth-utils';
+import { getAppPublicUrl, sendJudgeInvitationEmail } from '../../lib/mailer';
 import { formatDossierResponse } from '../submissions/dossier-utils';
 import {
   normalizeRubricConfig,
@@ -37,6 +38,13 @@ function generateTemporaryPassword(length: number = 16): string {
   }
   return out;
 }
+
+const ROUND_1_ELIGIBLE_STATUSES: SubmissionStatus[] = [
+  SubmissionStatus.UNDER_REVIEW,
+  SubmissionStatus.PASSED_FIRST_ROUND,
+  SubmissionStatus.FINALIST,
+  SubmissionStatus.AWARDED,
+];
 
 function resolveCategoryCriteriaTree(
   rawTree: unknown,
@@ -86,34 +94,105 @@ export const judgingController = new Elysia({ prefix: '/api/judging' })
         return { success: false, message: 'ไม่พบข้อมูลปีการแข่งขัน' };
       }
 
-      const judges = await prisma.user.findMany({
-        where: { role: Role.JUDGE },
-        include: {
-          judgeAssignments: {
-            where: { competitionYearId: compYear.id },
-            include: { category: true },
-          },
-          evaluations: {
-            where: {
-              submission: { competitionYearId: compYear.id },
+      const [judges, eligibleR1Grouped, eligibleR2Grouped, eligibleR3Grouped] = await Promise.all([
+        prisma.user.findMany({
+          where: { role: Role.JUDGE },
+          include: {
+            judgeAssignments: {
+              where: { competitionYearId: compYear.id },
+              include: { category: true },
+            },
+            evaluations: {
+              where: {
+                submission: { competitionYearId: compYear.id },
+              },
+              select: {
+                id: true,
+                round: true,
+              },
             },
           },
-        },
-        orderBy: { createdAt: 'asc' },
-      });
+          orderBy: { createdAt: 'asc' },
+        }),
+        prisma.submission.groupBy({
+          by: ['categoryId'],
+          where: {
+            competitionYearId: compYear.id,
+            status: { in: ROUND_1_ELIGIBLE_STATUSES },
+          },
+          _count: { _all: true },
+        }),
+        prisma.submission.groupBy({
+          by: ['categoryId'],
+          where: {
+            competitionYearId: compYear.id,
+            status: { notIn: [SubmissionStatus.DRAFT, SubmissionStatus.REJECTED] },
+            OR: [
+              { round1Status: RoundStatus.PASSED },
+              { status: { in: [SubmissionStatus.PASSED_FIRST_ROUND, SubmissionStatus.FINALIST, SubmissionStatus.AWARDED] } },
+            ],
+          },
+          _count: { _all: true },
+        }),
+        prisma.submission.groupBy({
+          by: ['categoryId'],
+          where: {
+            competitionYearId: compYear.id,
+            status: { notIn: [SubmissionStatus.DRAFT, SubmissionStatus.REJECTED] },
+            OR: [
+              { round2Status: RoundStatus.PASSED },
+              { status: { in: [SubmissionStatus.FINALIST, SubmissionStatus.AWARDED] } },
+            ],
+          },
+          _count: { _all: true },
+        }),
+      ]);
+
+      const eligibleByRound = {
+        ROUND_1: new Map(eligibleR1Grouped.map((row) => [row.categoryId, row._count._all])),
+        ROUND_2: new Map(eligibleR2Grouped.map((row) => [row.categoryId, row._count._all])),
+        ROUND_3: new Map(eligibleR3Grouped.map((row) => [row.categoryId, row._count._all])),
+      };
 
       return {
         success: true,
         year: compYear.year,
-        data: judges.map((j) => ({
-          id: j.id,
-          email: j.email,
-          fullName: j.fullName,
-          phone: j.phone || '',
-          institution: j.institution || '',
-          assignedCategories: j.judgeAssignments.map((a) => a.category.code),
-          evaluationsCount: j.evaluations.length,
-        })),
+        data: judges.map((j) => {
+          const evaluationsByRound = {
+            ROUND_1: 0,
+            ROUND_2: 0,
+            ROUND_3: 0,
+          };
+          for (const ev of j.evaluations) {
+            if (ev.round === EvaluationRound.ROUND_1) evaluationsByRound.ROUND_1 += 1;
+            else if (ev.round === EvaluationRound.ROUND_2) evaluationsByRound.ROUND_2 += 1;
+            else if (ev.round === EvaluationRound.ROUND_3) evaluationsByRound.ROUND_3 += 1;
+          }
+          const assignedCategoriesByRound = {
+            ROUND_1: j.judgeAssignments.filter((a) => a.round === EvaluationRound.ROUND_1).map((a) => a.category.code),
+            ROUND_2: j.judgeAssignments.filter((a) => a.round === EvaluationRound.ROUND_2).map((a) => a.category.code),
+            ROUND_3: j.judgeAssignments.filter((a) => a.round === EvaluationRound.ROUND_3).map((a) => a.category.code),
+          };
+          const eligibleSubmissionsCountByRound = { ROUND_1: 0, ROUND_2: 0, ROUND_3: 0 };
+          for (const assignment of j.judgeAssignments) {
+            const key = assignment.round as keyof typeof eligibleByRound;
+            eligibleSubmissionsCountByRound[key] += eligibleByRound[key].get(assignment.categoryId) ?? 0;
+          }
+
+          return {
+            id: j.id,
+            email: j.email,
+            fullName: j.fullName,
+            phone: j.phone || '',
+            institution: j.institution || '',
+            assignedCategories: assignedCategoriesByRound.ROUND_1,
+            assignedCategoriesByRound,
+            evaluationsCount: j.evaluations.length,
+            evaluationsByRound,
+            eligibleSubmissionsCount: eligibleSubmissionsCountByRound.ROUND_1,
+            eligibleSubmissionsCountByRound,
+          };
+        }),
       };
     },
     {
@@ -180,6 +259,12 @@ export const judgingController = new Elysia({ prefix: '/api/judging' })
       }
 
       const categoryCodes = Array.isArray(body.categories) ? body.categories : [];
+      const requestedRound = (body.round || EvaluationRound.ROUND_1).toUpperCase();
+      if (!['ROUND_1', 'ROUND_2', 'ROUND_3'].includes(requestedRound)) {
+        set.status = 400;
+        return { success: false, message: 'รอบการมอบหมายไม่ถูกต้อง' };
+      }
+      const round = requestedRound as EvaluationRound;
       const categories = await prisma.category.findMany({
         where: {
           OR: [{ code: { in: categoryCodes } }, { id: { in: categoryCodes } }],
@@ -236,6 +321,7 @@ export const judgingController = new Elysia({ prefix: '/api/judging' })
           where: {
             competitionYearId: compYear.id,
             judgeId: userRecord.id,
+            round,
           },
         });
 
@@ -245,6 +331,7 @@ export const judgingController = new Elysia({ prefix: '/api/judging' })
               competitionYearId: compYear.id,
               judgeId: userRecord.id,
               categoryId: cat.id,
+              round,
             })),
           });
         }
@@ -274,6 +361,7 @@ export const judgingController = new Elysia({ prefix: '/api/judging' })
         phone: t.Optional(t.String({ maxLength: 50 })),
         institution: t.Optional(t.String({ maxLength: 300 })),
         categories: t.Array(t.String({ maxLength: 100 }), { maxItems: 50 }),
+        round: t.Optional(t.String({ maxLength: 50 })),
         year: t.Optional(t.Number()),
       }),
     }
@@ -311,6 +399,12 @@ export const judgingController = new Elysia({ prefix: '/api/judging' })
         return { success: false, message: 'ไม่พบข้อมูลปีการแข่งขัน' };
       }
 
+      const roundUpper = (body.round || EvaluationRound.ROUND_1).toUpperCase();
+      if (!['ROUND_1', 'ROUND_2', 'ROUND_3'].includes(roundUpper)) {
+        set.status = 400;
+        return { success: false, message: 'รอบการมอบหมายไม่ถูกต้อง' };
+      }
+      const round = roundUpper as EvaluationRound;
       const categories = await prisma.category.findMany({
         where: {
           OR: [{ code: { in: body.categories } }, { id: { in: body.categories } }],
@@ -322,6 +416,7 @@ export const judgingController = new Elysia({ prefix: '/api/judging' })
           where: {
             competitionYearId: compYear.id,
             judgeId: params.judgeId,
+            round,
           },
         });
 
@@ -331,6 +426,7 @@ export const judgingController = new Elysia({ prefix: '/api/judging' })
               competitionYearId: compYear.id,
               judgeId: params.judgeId,
               categoryId: cat.id,
+              round,
             })),
           });
         }
@@ -345,8 +441,308 @@ export const judgingController = new Elysia({ prefix: '/api/judging' })
     {
       body: t.Object({
         categories: t.Array(t.String({ maxLength: 100 }), { maxItems: 50 }),
+        round: t.Optional(t.String({ maxLength: 50 })),
         year: t.Optional(t.Number()),
       }),
+    }
+  )
+
+  // Update Judge Account Details (ADMIN only)
+  .patch(
+    '/judges/:judgeId',
+    async ({ params, body, currentUser, set }) => {
+      if (!currentUser) {
+        set.status = 401;
+        return { success: false, message: 'กรุณาเข้าสู่ระบบก่อนดำเนินการ' };
+      }
+      if (currentUser.role !== Role.ADMIN) {
+        set.status = 403;
+        return { success: false, message: 'เฉพาะผู้ดูแลระบบ (ADMIN) เท่านั้น' };
+      }
+
+      const targetJudge = await prisma.user.findUnique({
+        where: { id: params.judgeId },
+        select: {
+          id: true,
+          role: true,
+          email: true,
+          fullName: true,
+          phone: true,
+          institution: true,
+        },
+      });
+      if (!targetJudge) {
+        set.status = 404;
+        return { success: false, message: 'ไม่พบบัญชีกรรมการที่ระบุ' };
+      }
+      if (targetJudge.role !== Role.JUDGE) {
+        set.status = 400;
+        return { success: false, message: 'ผู้ใช้ที่ระบุไม่ได้อยู่ในบทบาทกรรมการ (JUDGE)' };
+      }
+
+      const updateData: {
+        fullName?: string;
+        phone?: string;
+        institution?: string;
+        passwordHash?: string;
+      } = {};
+
+      if (body.fullName !== undefined) {
+        const trimmedName = body.fullName.trim();
+        if (trimmedName.length < 2) {
+          set.status = 400;
+          return { success: false, message: 'กรุณาระบุชื่อ-นามสกุลอย่างน้อย 2 ตัวอักษร' };
+        }
+        updateData.fullName = trimmedName;
+      }
+      if (body.phone !== undefined) {
+        updateData.phone = body.phone;
+      }
+      if (body.institution !== undefined) {
+        updateData.institution = body.institution;
+      }
+      if (body.password !== undefined) {
+        const trimmedPassword = body.password.trim();
+        if (trimmedPassword.length > 0 && trimmedPassword.length < 8) {
+          set.status = 400;
+          return {
+            success: false,
+            message: 'รหัสผ่านต้องมีความยาวอย่างน้อย 8 ตัวอักษร',
+          };
+        }
+        if (trimmedPassword.length >= 8) {
+          updateData.passwordHash = await hashPassword(trimmedPassword);
+        }
+      }
+
+      const updated =
+        Object.keys(updateData).length > 0
+          ? await prisma.user.update({
+              where: { id: params.judgeId },
+              data: updateData,
+              select: {
+                id: true,
+                email: true,
+                fullName: true,
+                phone: true,
+                institution: true,
+              },
+            })
+          : targetJudge;
+
+      return {
+        success: true,
+        message: 'อัปเดตข้อมูลบัญชีกรรมการเรียบร้อยแล้ว',
+        data: {
+          id: updated.id,
+          email: updated.email,
+          fullName: updated.fullName,
+          phone: updated.phone || '',
+          institution: updated.institution || '',
+        },
+      };
+    },
+    {
+      body: t.Object({
+        fullName: t.Optional(t.String({ maxLength: 200 })),
+        phone: t.Optional(t.String({ maxLength: 50 })),
+        institution: t.Optional(t.String({ maxLength: 300 })),
+        password: t.Optional(t.String({ maxLength: 200 })),
+      }),
+    }
+  )
+
+  // Delete or Demote Judge Account (ADMIN only)
+  .delete(
+    '/judges/:judgeId',
+    async ({ params, query, currentUser, set }) => {
+      if (!currentUser) {
+        set.status = 401;
+        return { success: false, message: 'กรุณาเข้าสู่ระบบก่อนดำเนินการ' };
+      }
+      if (currentUser.role !== Role.ADMIN) {
+        set.status = 403;
+        return { success: false, message: 'เฉพาะผู้ดูแลระบบ (ADMIN) เท่านั้น' };
+      }
+
+      const targetJudge = await prisma.user.findUnique({
+        where: { id: params.judgeId },
+        select: { id: true, role: true },
+      });
+      if (!targetJudge) {
+        set.status = 404;
+        return { success: false, message: 'ไม่พบบัญชีกรรมการที่ระบุ' };
+      }
+      if (targetJudge.role !== Role.JUDGE) {
+        set.status = 400;
+        return { success: false, message: 'ผู้ใช้ที่ระบุไม่ได้อยู่ในบทบาทกรรมการ (JUDGE)' };
+      }
+
+      const [evaluationsCount, submissionsCount] = await Promise.all([
+        prisma.submissionEvaluation.count({
+          where: { judgeId: params.judgeId },
+        }),
+        prisma.submission.count({
+          where: { userId: params.judgeId },
+        }),
+      ]);
+
+      if (evaluationsCount > 0 && query.force !== 'true') {
+        set.status = 409;
+        return {
+          success: false,
+          requiresConfirmation: true,
+          evaluationsCount,
+          message: `กรรมการท่านนี้มีผลการประเมินในระบบแล้ว ${evaluationsCount} รายการ การถอดสิทธิ์จะเก็บประวัติคะแนนเดิมไว้และเปลี่ยนบัญชีกลับเป็นผู้สมัครทั่วไป ยืนยันหรือไม่`,
+        };
+      }
+
+      const action = await prisma.$transaction(async (tx) => {
+        await tx.judgeCategoryAssignment.deleteMany({
+          where: { judgeId: params.judgeId },
+        });
+        if (evaluationsCount === 0 && submissionsCount === 0) {
+          await tx.user.delete({
+            where: { id: params.judgeId },
+          });
+          return 'deleted' as const;
+        }
+        await tx.user.update({
+          where: { id: params.judgeId },
+          data: { role: Role.CONTESTANT },
+        });
+        return 'demoted' as const;
+      });
+
+      return {
+        success: true,
+        action,
+        evaluationsCount,
+        message:
+          action === 'deleted'
+            ? 'ลบบัญชีกรรมการเรียบร้อยแล้ว'
+            : `ถอดสิทธิ์กรรมการและเก็บประวัติคะแนนเดิม (${evaluationsCount} รายการ) เรียบร้อยแล้ว`,
+      };
+    },
+    {
+      query: t.Object({
+        force: t.Optional(t.String()),
+      }),
+    }
+  )
+
+  // Send On-Demand Judge Invitation Email with 72-hour Single-Use Password Setup Link (ADMIN only)
+  .post(
+    '/judges/:judgeId/send-invite',
+    async ({ params, body, currentUser, set }) => {
+      if (!currentUser) {
+        set.status = 401;
+        return { success: false, message: 'กรุณาเข้าสู่ระบบก่อนดำเนินการ' };
+      }
+      if (currentUser.role !== Role.ADMIN) {
+        set.status = 403;
+        return { success: false, message: 'เฉพาะผู้ดูแลระบบ (ADMIN) เท่านั้น' };
+      }
+
+      const compYear = await resolveCompetitionYear(body?.year);
+      if (!compYear) {
+        set.status = 404;
+        return { success: false, message: 'ไม่พบข้อมูลปีการแข่งขัน' };
+      }
+
+      const targetJudge = await prisma.user.findUnique({
+        where: { id: params.judgeId },
+        include: {
+          judgeAssignments: {
+            where: { competitionYearId: compYear.id },
+            include: { category: true },
+          },
+        },
+      });
+      if (!targetJudge) {
+        set.status = 404;
+        return { success: false, message: 'ไม่พบบัญชีกรรมการที่ระบุ' };
+      }
+      if (targetJudge.role !== Role.JUDGE) {
+        set.status = 400;
+        return { success: false, message: 'ผู้ใช้ที่ระบุไม่ได้อยู่ในบทบาทกรรมการ (JUDGE)' };
+      }
+
+      const yearCategories = await prisma.competitionYearCategory.findMany({
+        where: {
+          competitionYearId: compYear.id,
+          categoryId: { in: targetJudge.judgeAssignments.map((a) => a.categoryId) },
+        },
+        select: { categoryId: true, customNameTh: true },
+      });
+      const customNameByCatId = new Map<string, string>();
+      for (const yc of yearCategories) {
+        if (yc.customNameTh?.trim()) {
+          customNameByCatId.set(yc.categoryId, yc.customNameTh.trim());
+        }
+      }
+      const categoryNames = targetJudge.judgeAssignments.map(
+        (a) => customNameByCatId.get(a.categoryId) || a.category.nameTh
+      );
+
+      const rawToken = randomBytes(32).toString('hex');
+      const tokenHash = createHash('sha256').update(rawToken, 'utf8').digest('hex');
+      const expiresHours = 72;
+      const expiresAt = new Date(Date.now() + expiresHours * 60 * 60 * 1000);
+
+      await prisma.$transaction(async (tx) => {
+        await tx.passwordResetToken.deleteMany({
+          where: { userId: targetJudge.id },
+        });
+        await tx.passwordResetToken.create({
+          data: {
+            userId: targetJudge.id,
+            tokenHash,
+            expiresAt,
+          },
+        });
+      });
+
+      const portalUrl = getAppPublicUrl();
+      const setupPasswordUrl = `${portalUrl}/#/reset-password?token=${encodeURIComponent(rawToken)}`;
+      const sent = await sendJudgeInvitationEmail({
+        to: targetJudge.email,
+        fullName: targetJudge.fullName,
+        year: compYear.year,
+        categoryNames,
+        setupPasswordUrl,
+        portalUrl,
+        expiresHours,
+      });
+
+      if (!sent) {
+        set.status = 503;
+        return {
+          success: false,
+          message:
+            'ไม่สามารถส่งอีเมลเชิญกรรมการได้ในขณะนี้ กรุณาตรวจสอบการตั้งค่า SMTP หรือคัดลอกรหัสผ่านชั่วคราวส่งให้กรรมการด้วยตนเอง',
+        };
+      }
+
+      return {
+        success: true,
+        message: `ส่งอีเมลเชิญและลิงก์ตั้งรหัสผ่านไปยัง ${targetJudge.email} เรียบร้อยแล้ว (ลิงก์มีอายุ ${expiresHours} ชั่วโมง)`,
+        data: {
+          judgeId: targetJudge.id,
+          email: targetJudge.email,
+          fullName: targetJudge.fullName,
+          year: compYear.year,
+          assignedCategories: targetJudge.judgeAssignments.map((a) => a.category.code),
+          expiresHours,
+        },
+      };
+    },
+    {
+      body: t.Optional(
+        t.Object({
+          year: t.Optional(t.Number()),
+        })
+      ),
     }
   )
 
@@ -368,6 +764,13 @@ export const judgingController = new Elysia({ prefix: '/api/judging' })
         set.status = 404;
         return { success: false, message: 'ไม่พบข้อมูลปีการแข่งขัน' };
       }
+
+      const requestedRoundUpper = (query.round || 'ROUND_1').toUpperCase();
+      if (!['ROUND_1', 'ROUND_2', 'ROUND_3'].includes(requestedRoundUpper)) {
+        set.status = 400;
+        return { success: false, message: 'รอบการประเมินไม่ถูกต้อง (ROUND_1, ROUND_2, ROUND_3)' };
+      }
+      const requestedRound = requestedRoundUpper as EvaluationRound;
 
       const yearCats = await prisma.competitionYearCategory.findMany({
         where: { competitionYearId: compYear.id, isActive: true },
@@ -395,6 +798,7 @@ export const judgingController = new Elysia({ prefix: '/api/judging' })
           where: {
             competitionYearId: compYear.id,
             judgeId: currentUser.id,
+            round: requestedRound,
           },
           include: { category: true },
         });
@@ -408,11 +812,22 @@ export const judgingController = new Elysia({ prefix: '/api/judging' })
       const whereClause: any = {
         competitionYearId: compYear.id,
       };
-      if (currentUser.role !== Role.ADMIN) {
-        whereClause.status = { not: SubmissionStatus.DRAFT };
-      }
-
       if (currentUser.role === Role.JUDGE) {
+        if (requestedRound === EvaluationRound.ROUND_1) {
+          whereClause.status = { in: ROUND_1_ELIGIBLE_STATUSES };
+        } else if (requestedRound === EvaluationRound.ROUND_2) {
+          whereClause.status = { notIn: [SubmissionStatus.DRAFT, SubmissionStatus.REJECTED] };
+          whereClause.OR = [
+            { round1Status: RoundStatus.PASSED },
+            { status: { in: [SubmissionStatus.PASSED_FIRST_ROUND, SubmissionStatus.FINALIST, SubmissionStatus.AWARDED] } },
+          ];
+        } else {
+          whereClause.status = { notIn: [SubmissionStatus.DRAFT, SubmissionStatus.REJECTED] };
+          whereClause.OR = [
+            { round2Status: RoundStatus.PASSED },
+            { status: { in: [SubmissionStatus.FINALIST, SubmissionStatus.AWARDED] } },
+          ];
+        }
         whereClause.categoryId = { in: assignedCategoryIds };
       }
 
@@ -491,31 +906,52 @@ export const judgingController = new Elysia({ prefix: '/api/judging' })
               }
             : null;
 
-          const metrics = calculateAggregateMetrics(
-            evalsForRound.map((item) => item.weightedTotal)
-          );
-
-          const visibleEvaluations = isAdmin
-            ? evalsForRound
-            : evalsForRound.filter((ev) => ev.judgeId === currentUser.id);
-
-          roundSummaries[r] = {
-            avgScore: metrics.mean,
-            sd: metrics.sd,
-            trimmedMean: metrics.trimmedMean,
-            minScore: metrics.minScore,
-            maxScore: metrics.maxScore,
-            count: metrics.count,
-            evaluations: visibleEvaluations.map((ev) => ({
-              id: ev.id,
-              judgeId: ev.judgeId,
-              judgeName: ev.judge.fullName,
-              weightedTotal: ev.weightedTotal,
-              scores: ev.scores,
-              comment: ev.comment || '',
-              updatedAt: ev.updatedAt.toISOString(),
-            })),
-          };
+          if (isAdmin) {
+            const metrics = calculateAggregateMetrics(
+              evalsForRound.map((item) => item.weightedTotal)
+            );
+            roundSummaries[r] = {
+              avgScore: metrics.mean,
+              sd: metrics.sd,
+              trimmedMean: metrics.trimmedMean,
+              minScore: metrics.minScore,
+              maxScore: metrics.maxScore,
+              count: metrics.count,
+              evaluations: evalsForRound.map((ev) => ({
+                id: ev.id,
+                judgeId: ev.judgeId,
+                judgeName: ev.judge.fullName,
+                judgeEmail: ev.judge.email,
+                weightedTotal: ev.weightedTotal,
+                scores: ev.scores,
+                comment: ev.comment || '',
+                updatedAt: ev.updatedAt.toISOString(),
+              })),
+            };
+          } else {
+            // Blind Scoring: JUDGE only sees their own evaluation without peer metrics
+            roundSummaries[r] = {
+              avgScore: myEval ? myEval.weightedTotal : null,
+              sd: null,
+              trimmedMean: null,
+              minScore: null,
+              maxScore: null,
+              count: myEval ? 1 : 0,
+              evaluations: myEval
+                ? [
+                    {
+                      id: myEval.id,
+                      judgeId: myEval.judgeId,
+                      judgeName: myEval.judge.fullName,
+                      weightedTotal: myEval.weightedTotal,
+                      scores: myEval.scores,
+                      comment: myEval.comment || '',
+                      updatedAt: myEval.updatedAt.toISOString(),
+                    },
+                  ]
+                : [],
+            };
+          }
         }
 
         const posterUrl = (s.posterUrl || '').trim();
@@ -544,11 +980,12 @@ export const judgingController = new Elysia({ prefix: '/api/judging' })
         year: t.Optional(t.String()),
         category: t.Optional(t.String()),
         educationLevel: t.Optional(t.String()),
+        round: t.Optional(t.String()),
       }),
     }
   )
 
-  // Submit or Update Weighted 0..5 Criteria Tree / Legacy Rubric Evaluation for a Round (JUDGE or ADMIN)
+  // Submit or Update Weighted 0..5 Criteria Tree / Legacy Rubric Evaluation for a Round (JUDGE only)
   .post(
     '/submissions/:submissionId/evaluate',
     async ({ params, body, currentUser, set }) => {
@@ -556,9 +993,13 @@ export const judgingController = new Elysia({ prefix: '/api/judging' })
         set.status = 401;
         return { success: false, message: 'กรุณาเข้าสู่ระบบก่อนดำเนินการ' };
       }
-      if (currentUser.role !== Role.ADMIN && currentUser.role !== Role.JUDGE) {
+      if (currentUser.role !== Role.JUDGE) {
         set.status = 403;
-        return { success: false, message: 'เฉพาะผู้ดูแลระบบหรือคณะกรรมการเท่านั้น' };
+        return {
+          success: false,
+          message:
+            'เฉพาะคณะกรรมการ (JUDGE) เท่านั้นที่สามารถให้คะแนนได้ ผู้ดูแลระบบสามารถตรวจสอบและจัดการคะแนนได้เท่านั้น',
+        };
       }
 
       const submission = await prisma.submission.findUnique({
@@ -594,25 +1035,6 @@ export const judgingController = new Elysia({ prefix: '/api/judging' })
         };
       }
 
-      if (currentUser.role === Role.JUDGE) {
-        const assignment = await prisma.judgeCategoryAssignment.findUnique({
-          where: {
-            competitionYearId_judgeId_categoryId: {
-              competitionYearId: submission.competitionYearId,
-              judgeId: currentUser.id,
-              categoryId: submission.categoryId,
-            },
-          },
-        });
-        if (!assignment) {
-          set.status = 403;
-          return {
-            success: false,
-            message: `คุณไม่ได้รับมอบหมายให้ประเมินผลงานในกลุ่ม "${submission.category.nameTh}" ของปี ${submission.competitionYear.year}`,
-          };
-        }
-      }
-
       const roundUpper = body.round.toUpperCase();
       if (
         roundUpper !== 'ROUND_1' &&
@@ -624,19 +1046,60 @@ export const judgingController = new Elysia({ prefix: '/api/judging' })
       }
       const round = roundUpper as EvaluationRound;
 
-      if (round === EvaluationRound.ROUND_2 && submission.round1Status === RoundStatus.FAILED) {
-        set.status = 400;
+      const assignment = await prisma.judgeCategoryAssignment.findUnique({
+        where: {
+          competitionYearId_judgeId_categoryId_round: {
+            competitionYearId: submission.competitionYearId,
+            judgeId: currentUser.id,
+            categoryId: submission.categoryId,
+            round,
+          },
+        },
+      });
+      if (!assignment) {
+        set.status = 403;
         return {
           success: false,
-          message: 'ไม่สามารถให้คะแนนรอบที่ 2 ได้ เนื่องจากผลงานไม่ผ่านการคัดเลือกรอบที่ 1',
+          message: `คุณไม่ได้รับมอบหมายให้ประเมินผลงานในรอบ ${round} และกลุ่ม "${submission.category.nameTh}" ของปี ${submission.competitionYear.year}`,
         };
       }
-      if (round === EvaluationRound.ROUND_3 && submission.round2Status === RoundStatus.FAILED) {
+
+      if (
+        round === EvaluationRound.ROUND_1 &&
+        !ROUND_1_ELIGIBLE_STATUSES.includes(submission.status)
+      ) {
         set.status = 400;
         return {
           success: false,
-          message: 'ไม่สามารถให้คะแนนรอบที่ 3 ได้ เนื่องจากผลงานไม่ผ่านการคัดเลือกรอบที่ 2',
+          message: 'ผลงานต้องผ่านการตรวจคัดกรองเบื้องต้นก่อนจึงจะให้คะแนนรอบที่ 1 ได้',
         };
+      }
+      if (round === EvaluationRound.ROUND_2) {
+        const eligibleR2 =
+          submission.round1Status === RoundStatus.PASSED ||
+          submission.status === SubmissionStatus.PASSED_FIRST_ROUND ||
+          submission.status === SubmissionStatus.FINALIST ||
+          submission.status === SubmissionStatus.AWARDED;
+        if (!eligibleR2) {
+          set.status = 400;
+          return {
+            success: false,
+            message: 'ไม่สามารถให้คะแนนรอบที่ 2 ได้ เนื่องจากผลงานยังไม่ผ่านการคัดเลือกรอบที่ 1',
+          };
+        }
+      }
+      if (round === EvaluationRound.ROUND_3) {
+        const eligibleR3 =
+          submission.round2Status === RoundStatus.PASSED ||
+          submission.status === SubmissionStatus.FINALIST ||
+          submission.status === SubmissionStatus.AWARDED;
+        if (!eligibleR3) {
+          set.status = 400;
+          return {
+            success: false,
+            message: 'ไม่สามารถให้คะแนนรอบที่ 3 ได้ เนื่องจากผลงานยังไม่ผ่านการคัดเลือกรอบที่ 2',
+          };
+        }
       }
 
       const rubric = normalizeRubricConfig(submission.competitionYear.rubricConfig);
@@ -700,7 +1163,57 @@ export const judgingController = new Elysia({ prefix: '/api/judging' })
     }
   )
 
-  // Judging Leaderboard with EAS Mean / SD / Trimmed Mean & Tied Competition Ranking (ADMIN or JUDGE)
+  // Delete a Single Evaluation Record (ADMIN only)
+  .delete('/evaluations/:evaluationId', async ({ params, currentUser, set }) => {
+    if (!currentUser) {
+      set.status = 401;
+      return { success: false, message: 'กรุณาเข้าสู่ระบบก่อนดำเนินการ' };
+    }
+    if (currentUser.role !== Role.ADMIN) {
+      set.status = 403;
+      return {
+        success: false,
+        message: 'เฉพาะผู้ดูแลระบบ (ADMIN) เท่านั้นที่สามารถลบผลการประเมินได้',
+      };
+    }
+
+    const evaluation = await prisma.submissionEvaluation.findUnique({
+      where: { id: params.evaluationId },
+      include: {
+        submission: {
+          include: {
+            competitionYear: true,
+          },
+        },
+      },
+    });
+    if (!evaluation) {
+      set.status = 404;
+      return { success: false, message: 'ไม่พบผลการประเมินที่ระบุ' };
+    }
+
+    if (evaluation.submission.competitionYear.status === CompetitionStatus.COMPLETED) {
+      set.status = 400;
+      return {
+        success: false,
+        message: 'ไม่สามารถลบผลการประเมินได้ เนื่องจากปีการแข่งขันนี้สิ้นสุดและประกาศผลแล้ว',
+      };
+    }
+
+    await prisma.submissionEvaluation.delete({
+      where: { id: evaluation.id },
+    });
+
+    return {
+      success: true,
+      message: 'ลบผลการประเมินเรียบร้อยแล้ว',
+      deletedId: evaluation.id,
+      submissionId: evaluation.submissionId,
+      round: evaluation.round,
+    };
+  })
+
+  // Judging Leaderboard with EAS Mean / SD / Trimmed Mean & Tied Competition Ranking (ADMIN only)
   .get(
     '/leaderboard',
     async ({ query, currentUser, set }) => {
@@ -708,9 +1221,12 @@ export const judgingController = new Elysia({ prefix: '/api/judging' })
         set.status = 401;
         return { success: false, message: 'กรุณาเข้าสู่ระบบก่อนดำเนินการ' };
       }
-      if (currentUser.role !== Role.ADMIN && currentUser.role !== Role.JUDGE) {
+      if (currentUser.role !== Role.ADMIN) {
         set.status = 403;
-        return { success: false, message: 'เฉพาะผู้ดูแลระบบหรือคณะกรรมการเท่านั้น' };
+        return {
+          success: false,
+          message: 'เฉพาะผู้ดูแลระบบ (ADMIN) เท่านั้นที่สามารถดูตารางจัดอันดับคะแนนรวมได้',
+        };
       }
 
       const roundUpper = (query.round || 'ROUND_1').toUpperCase();
@@ -730,24 +1246,35 @@ export const judgingController = new Elysia({ prefix: '/api/judging' })
         return { success: false, message: 'ไม่พบข้อมูลปีการแข่งขัน' };
       }
 
-      let assignedCategoryIds: string[] = [];
-      if (currentUser.role === Role.JUDGE) {
-        const assignments = await prisma.judgeCategoryAssignment.findMany({
-          where: {
-            competitionYearId: compYear.id,
-            judgeId: currentUser.id,
-          },
-        });
-        assignedCategoryIds = assignments.map((a) => a.categoryId);
-      }
-
       const whereClause: any = {
         competitionYearId: compYear.id,
-        status: { notIn: [SubmissionStatus.DRAFT, SubmissionStatus.REJECTED] },
       };
-
-      if (currentUser.role === Role.JUDGE) {
-        whereClause.categoryId = { in: assignedCategoryIds };
+      if (round === EvaluationRound.ROUND_1) {
+        whereClause.status = { in: ROUND_1_ELIGIBLE_STATUSES };
+      } else if (round === EvaluationRound.ROUND_2) {
+        whereClause.status = { notIn: [SubmissionStatus.DRAFT, SubmissionStatus.REJECTED] };
+        whereClause.OR = [
+          { round1Status: RoundStatus.PASSED },
+          {
+            status: {
+              in: [
+                SubmissionStatus.PASSED_FIRST_ROUND,
+                SubmissionStatus.FINALIST,
+                SubmissionStatus.AWARDED,
+              ],
+            },
+          },
+        ];
+      } else {
+        whereClause.status = { notIn: [SubmissionStatus.DRAFT, SubmissionStatus.REJECTED] };
+        whereClause.OR = [
+          { round2Status: RoundStatus.PASSED },
+          {
+            status: {
+              in: [SubmissionStatus.FINALIST, SubmissionStatus.AWARDED],
+            },
+          },
+        ];
       }
 
       if (query.category && query.category !== 'all') {
@@ -755,14 +1282,7 @@ export const judgingController = new Elysia({ prefix: '/api/judging' })
           where: { OR: [{ code: query.category }, { id: query.category }] },
         });
         if (filterCat) {
-          if (
-            currentUser.role === Role.JUDGE &&
-            !assignedCategoryIds.includes(filterCat.id)
-          ) {
-            whereClause.categoryId = '__none__';
-          } else {
-            whereClause.categoryId = filterCat.id;
-          }
+          whereClause.categoryId = filterCat.id;
         } else {
           whereClause.categoryId = '__none__';
         }

@@ -647,19 +647,124 @@ describe("Category Criteria Tree (EAS Leaf Weighting V1) & Leaderboard", () => {
     expect(higherEntry.isTied).toBe(false);
     expect(higherEntry.avgScore).toBe(40);
 
-    // Judge 3 (assigned ONLY to agri_food) cannot see engineering_ai on leaderboard
+    // Judge 3 cannot access leaderboard (Option A: ADMIN only)
     const lbJudge3Res = await app.handle(
       new Request(
         "http://localhost/api/judging/leaderboard?year=2570&round=ROUND_1&educationLevel=all&category=all",
         { headers: { Authorization: `Bearer ${judge3Token}` } }
       )
     );
-    expect(lbJudge3Res.status).toBe(200);
-    const lbJudge3Json: any = await lbJudge3Res.json();
-    expect(lbJudge3Json.entries.some((e: any) => e.submissionId === engSubId)).toBe(false);
-    expect(lbJudge3Json.entries.some((e: any) => e.submissionId === agriSubId)).toBe(true);
+    expect(lbJudge3Res.status).toBe(403);
+
+    // 5b. Criteria tree weight edit auto-recalculates weightedTotal, and removing a scored leaf triggers 409 guard
+    const origAgriTree = structuredClone(getInitialJson.criteriaTree);
+    try {
+      // Create a temporary asymmetric score on agriHigherId (1.1=5, 1.2=0, others=0) => original weight 1.1=10 -> 10.00
+      const asymScores = Object.fromEntries(
+        getActiveLeavesForRound(origAgriTree, "ROUND_1").map((l) => [l.code, 0])
+      );
+      asymScores["1.1"] = 5;
+      await app.handle(
+        new Request(`http://localhost/api/judging/submissions/${agriHigherId}/evaluate`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${judge1Token}`,
+          },
+          body: JSON.stringify({
+            round: "ROUND_1",
+            scores: asymScores,
+          }),
+        })
+      );
+
+      // Shift 5% from 1.1 (10->5) to 1.2 (10->15) in ROUND_1 -> agriHigherId recalculates from 10 to 5
+      const reweightedTree = structuredClone(origAgriTree);
+      reweightedTree.leaves.find((l: any) => l.code === "1.1").roundWeights.ROUND_1 = 5;
+      reweightedTree.leaves.find((l: any) => l.code === "1.2").roundWeights.ROUND_1 = 15;
+      const reweightRes = await app.handle(
+        new Request("http://localhost/api/config/categories/agri_food/criteria-tree", {
+          method: "PUT",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${adminToken}`,
+          },
+          body: JSON.stringify({ year: 2570, criteriaTree: reweightedTree }),
+        })
+      );
+      expect(reweightRes.status).toBe(200);
+      const reweightJson: any = await reweightRes.json();
+      expect(reweightJson.recalculatedEvaluationsCount).toBeGreaterThanOrEqual(4);
+      expect(reweightJson.incompatibleEvaluationsCount).toBe(0);
+
+      const recalcEval = await prisma.submissionEvaluation.findFirst({
+        where: {
+          submissionId: agriHigherId,
+          round: "ROUND_1",
+        },
+      });
+      expect(recalcEval?.weightedTotal).toBe(5);
+
+      // Removing a scored leaf (1.1) and moving its 10% to 1.2 triggers 409 confirmation guard
+      const removedLeafTree = structuredClone(origAgriTree);
+      removedLeafTree.leaves = removedLeafTree.leaves.filter((l: any) => l.code !== "1.1");
+      removedLeafTree.leaves.find((l: any) => l.code === "1.2").roundWeights.ROUND_1 = 20;
+      removedLeafTree.leaves.find((l: any) => l.code === "1.2").roundWeights.ROUND_2 = 20;
+      removedLeafTree.leaves.find((l: any) => l.code === "1.2").roundWeights.ROUND_3 = 20;
+
+      const conflictRes = await app.handle(
+        new Request("http://localhost/api/config/categories/agri_food/criteria-tree", {
+          method: "PUT",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${adminToken}`,
+          },
+          body: JSON.stringify({ year: 2570, criteriaTree: removedLeafTree }),
+        })
+      );
+      expect(conflictRes.status).toBe(409);
+      const conflictJson: any = await conflictRes.json();
+      expect(conflictJson.requiresConfirmation).toBe(true);
+      expect(conflictJson.incompatibleCount).toBeGreaterThanOrEqual(4);
+
+      // With force=true, structural edit proceeds (200)
+      const forcedRes = await app.handle(
+        new Request("http://localhost/api/config/categories/agri_food/criteria-tree", {
+          method: "PUT",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${adminToken}`,
+          },
+          body: JSON.stringify({ year: 2570, criteriaTree: removedLeafTree, force: true }),
+        })
+      );
+      expect(forcedRes.status).toBe(200);
+    } finally {
+      // Reset back to 2570 default tree (force:true in case structural edit was applied)
+      const resetBack = await app.handle(
+        new Request("http://localhost/api/config/categories/agri_food/criteria-tree/reset", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${adminToken}`,
+          },
+          body: JSON.stringify({ year: 2570, force: true }),
+        })
+      );
+      expect(resetBack.status).toBe(200);
+    }
 
     // 6. Verify ROUND_3 cross-category comparison resets scores (ROUND_3 scores alone)
+    // Option 1: Advance engSubId and agriSubId to FINALIST (round2Status=PASSED) first
+    await prisma.submission.updateMany({
+      where: { id: { in: [engSubId, agriSubId] } },
+      data: {
+        status: "FINALIST",
+        round1Status: "PASSED",
+        round2Status: "PASSED",
+      },
+    });
+
     // In ROUND_3, leaf 5.2 is required (weight 15). Omitting 5.2 returns 400.
     const r3Missing52 = await app.handle(
       new Request(`http://localhost/api/judging/submissions/${engSubId}/evaluate`, {
@@ -741,13 +846,33 @@ describe("Category Criteria Tree (EAS Leaf Weighting V1) & Leaderboard", () => {
       });
       createdSubmissionIds.push(legacySub.id);
 
+      // Assign a real JUDGE (judge1) to medical_device in year 2569 (Option A: only JUDGE evaluates)
+      const judge1Record = await prisma.user.findUnique({ where: { email: judge1Email } });
+      await prisma.judgeCategoryAssignment.upsert({
+        where: {
+          competitionYearId_judgeId_categoryId_round: {
+            competitionYearId: year2569.id,
+            judgeId: judge1Record!.id,
+            categoryId: legacyCat.id,
+            round: "ROUND_1",
+          },
+        },
+        update: {},
+        create: {
+          competitionYearId: year2569.id,
+          judgeId: judge1Record!.id,
+          categoryId: legacyCat.id,
+          round: "ROUND_1",
+        },
+      });
+
       // F-13: Evaluating a COMPLETED competition year is rejected with 400
       const completedEvalRes = await app.handle(
         new Request(`http://localhost/api/judging/submissions/${legacySub.id}/evaluate`, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            Authorization: `Bearer ${adminToken}`,
+            Authorization: `Bearer ${judge1Token}`,
           },
           body: JSON.stringify({
             round: "ROUND_1",
@@ -763,7 +888,7 @@ describe("Category Criteria Tree (EAS Leaf Weighting V1) & Leaderboard", () => {
       );
       expect(completedEvalRes.status).toBe(400);
 
-      // Admin evaluates 2569 submission using legacy 1..5 rubric keys while year is active (REVIEWING)
+      // Assigned judge evaluates 2569 submission using legacy 1..5 rubric keys while year is active (REVIEWING)
       try {
         await prisma.competitionYear.update({
           where: { id: year2569.id },
@@ -774,7 +899,7 @@ describe("Category Criteria Tree (EAS Leaf Weighting V1) & Leaderboard", () => {
             method: "POST",
             headers: {
               "Content-Type": "application/json",
-              Authorization: `Bearer ${adminToken}`,
+              Authorization: `Bearer ${judge1Token}`,
             },
             body: JSON.stringify({
               round: "ROUND_1",
@@ -792,6 +917,13 @@ describe("Category Criteria Tree (EAS Leaf Weighting V1) & Leaderboard", () => {
         const legacyEvalJson: any = await legacyEvalRes.json();
         expect(legacyEvalJson.data.weightedTotal).toBe(88);
       } finally {
+        await prisma.judgeCategoryAssignment.deleteMany({
+          where: {
+            competitionYearId: year2569.id,
+            judgeId: judge1Record!.id,
+            categoryId: legacyCat.id,
+          },
+        });
         await prisma.competitionYear.update({
           where: { id: year2569.id },
           data: { status: year2569.status },

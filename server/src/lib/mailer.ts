@@ -1,6 +1,6 @@
 import nodemailer, { type Transporter } from 'nodemailer';
 
-export type MailKind = 'password_reset' | 'submission_confirmation' | 'submission_returned_draft' | 'smtp_smoke';
+export type MailKind = 'password_reset' | 'submission_confirmation' | 'submission_returned_draft' | 'judge_invitation' | 'smtp_smoke';
 
 export interface OutboundMailRecord {
   kind: MailKind;
@@ -287,6 +287,85 @@ export async function sendSubmissionReturnedDraftEmail(params: {
   );
 
   return dispatchMail({ kind: 'submission_returned_draft', to: recipient, cc, subject, text, html });
+}
+
+export async function sendJudgeInvitationEmail(params: {
+  to: string;
+  fullName?: string;
+  year?: number;
+  categoryNames?: string[];
+  setupPasswordUrl: string;
+  portalUrl?: string;
+  expiresHours?: number;
+}): Promise<boolean> {
+  const recipient = String(params.to || '').trim();
+  if (!recipient) return false;
+  const safeName = params.fullName?.trim() || 'คณะกรรมการผู้ทรงคุณวุฒิ';
+  const yearLabel = params.year || 2570;
+  const expiresHours = params.expiresHours ?? 72;
+  const portalUrl = params.portalUrl || getAppPublicUrl();
+  const categories = Array.isArray(params.categoryNames)
+    ? params.categoryNames.map((c) => String(c || '').trim()).filter(Boolean)
+    : [];
+  const categorySummary =
+    categories.length > 0 ? categories.join(', ') : 'รอผู้ดูแลระบบกำหนดหมวดนวัตกรรม';
+
+  const subject = `[KMUTNB Innovation Awards ${yearLabel}] เชิญร่วมเป็นคณะกรรมการประเมินผลงานและลิงก์เข้าสู่ระบบ`;
+
+  const text = [
+    `เรียน ${safeName},`,
+    '',
+    `อุทยานเทคโนโลยี มหาวิทยาลัยเทคโนโลยีพระจอมเกล้าพระนครเหนือ ขอเรียนเชิญท่านร่วมเป็นคณะกรรมการประเมินผลงาน โครงการ KMUTNB Innovation Awards ประจำปี ${yearLabel}`,
+    '',
+    `อีเมลเข้าสู่ระบบ: ${recipient}`,
+    `กลุ่มนวัตกรรมที่รับผิดชอบ: ${categorySummary}`,
+    '',
+    `กรุณาตั้งรหัสผ่านสำหรับเข้าใช้งานผ่านลิงก์ด้านล่าง (ใช้ได้ 1 ครั้ง ภายใน ${expiresHours} ชั่วโมง):`,
+    params.setupPasswordUrl,
+    '',
+    `หากท่านเคยตั้งรหัสผ่านแล้ว สามารถเข้าสู่ระบบโดยตรงได้ที่: ${portalUrl}`,
+    '',
+    'ขั้นตอนการใช้งานอย่างย่อ:',
+    '1. เข้าสู่ระบบด้วยอีเมลและรหัสผ่านของท่าน',
+    '2. กดปุ่ม "ประเมินผลงาน" ที่แถบเมนูด้านบน',
+    '3. เลือกรอบการประเมิน ตรวจเอกสาร/วิดีโอ และให้คะแนน 0–5 (ระบบ Blind Scoring)',
+  ].join('\n');
+
+  const categoryListHtml =
+    categories.length > 0
+      ? `<ul style="margin:6px 0 0;padding-left:20px;color:#111827;">${categories
+          .map((c) => `<li style="margin-bottom:2px;">${escapeHtml(c)}</li>`)
+          .join('')}</ul>`
+      : `<div style="margin-top:4px;color:#6b7280;">รอผู้ดูแลระบบกำหนดหมวดนวัตกรรม</div>`;
+
+  const html = wrapEmailLayout(
+    `เชิญร่วมเป็นคณะกรรมการประเมินผลงาน ประจำปี ${yearLabel}`,
+    `<p>เรียน คุณ<strong>${escapeHtml(safeName)}</strong>,</p>
+     <p>อุทยานเทคโนโลยี มหาวิทยาลัยเทคโนโลยีพระจอมเกล้าพระนครเหนือ ขอเรียนเชิญท่านร่วมเป็นคณะกรรมการประเมินผลงานในโครงการ <strong>KMUTNB Innovation Awards ประจำปี ${escapeHtml(yearLabel)}</strong></p>
+     <div style="background:#faf8f4;border:1px solid #d6cfc2;border-radius:10px;padding:14px 16px;margin:16px 0;">
+       <div style="font-size:13px;color:#6b7280;">อีเมลสำหรับเข้าสู่ระบบ</div>
+       <div style="font-family:monospace;font-size:15px;font-weight:700;color:#111827;margin-bottom:10px;">${escapeHtml(recipient)}</div>
+       <div style="font-size:13px;color:#6b7280;">กลุ่มนวัตกรรมที่รับผิดชอบ</div>
+       ${categoryListHtml}
+     </div>
+     <p style="margin:20px 0;">
+       <a href="${escapeHtml(params.setupPasswordUrl)}" style="display:inline-block;background:#c2410c;color:#ffffff;text-decoration:none;font-weight:700;padding:12px 22px;border-radius:8px;">ตั้งรหัสผ่านและเข้าสู่ระบบกรรมการ</a>
+     </p>
+     <p style="font-size:13px;color:#4b5563;">ลิงก์ตั้งรหัสผ่านนี้ใช้ได้ <strong>1 ครั้ง ภายใน ${escapeHtml(expiresHours)} ชั่วโมง</strong> หากปุ่มใช้งานไม่ได้ กรุณาคัดลอกลิงก์ด้านล่างไปเปิดในเบราว์เซอร์:<br/>
+       <a href="${escapeHtml(params.setupPasswordUrl)}" style="color:#c2410c;word-break:break-all;">${escapeHtml(params.setupPasswordUrl)}</a>
+     </p>
+     <p style="font-size:13px;color:#4b5563;">หากท่านมีรหัสผ่านอยู่แล้ว สามารถเข้าสู่ระบบโดยตรงได้ที่ <a href="${escapeHtml(portalUrl)}" style="color:#0e1525;font-weight:700;">${escapeHtml(portalUrl)}</a></p>
+     <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:12px 16px;margin-top:16px;font-size:13px;color:#374151;">
+       <strong style="display:block;margin-bottom:6px;color:#0e1525;">ขั้นตอนการใช้งานอย่างย่อ:</strong>
+       <ol style="margin:0;padding-left:18px;">
+         <li>เข้าสู่ระบบด้วยอีเมลและรหัสผ่านของท่าน</li>
+         <li>กดปุ่ม <strong>“ประเมินผลงาน”</strong> ที่แถบเมนูด้านบน</li>
+         <li>เลือกรอบการประเมิน ตรวจเอกสาร/วิดีโอ และให้คะแนนระดับ 0–5 (ระบบ Blind Scoring)</li>
+       </ol>
+     </div>`
+  );
+
+  return dispatchMail({ kind: 'judge_invitation', to: recipient, subject, text, html });
 }
 
 export async function sendSmtpSmokeTestEmail(to: string): Promise<boolean> {

@@ -2164,3 +2164,137 @@
   font-size: 0.8rem;
   line-height: 1.5;
 }
+
+/* --- Admin Bulk Actions, Evaluation Inspector, Judge Management & Lifecycle --- */
+.admin-bulk-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 14px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-strong);
+}
+
+.admin-bulk-select-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  cursor: pointer;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.admin-bulk-select-all input[type="checkbox"],
+.admin-card-checkbox input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--kmutnb-vermilion);
+  cursor: pointer;
+}
+
+.admin-card-checkbox {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  min-height: 28px;
+  cursor: pointer;
+}
+
+.admin-bulk-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.admin-panel-section.is-bulk-selected {
+  border-color: var(--kmutnb-vermilion);
+  box-shadow: 0 0 0 1px var(--kmutnb-vermilion);
+}
+
+.admin-inspector-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.judge-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.judge-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 4px;
+  font-size: 0.82rem;
+  color: var(--ink-secondary);
+}
+
+.judge-eval-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.judge-inline-edit-form {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-strong);
+}
+
+.temp-password-banner {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--status-success-bg);
+  border: 1px solid var(--status-success-border);
+  color: var(--status-success-ink);
+  font-size: 0.84rem;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.temp-password-code {
+  font-family: var(--font-mono);
+  font-weight: 800;
+  font-size: 0.96rem;
+  padding: 2px 8px;
+  background: rgba(255, 255, 255, 0.8);
+  border-radius: 6px;
+  user-select: all;
+}
+
+.year-status-card {
+  background: var(--bg-card);
+  border-color: var(--border-strong);
+}
+
+@media (max-width: 640px) {
+  .admin-bulk-bar,
+  .judge-card-header,
+  .temp-password-banner {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .admin-bulk-actions {
+    width: 100%;
+  }
+}

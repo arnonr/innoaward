@@ -10,7 +10,7 @@ export const ROUND_META = Object.freeze({
     shortLabel: "R1",
     nameTh: "รอบคัดเลือก (ข้อเสนอโครงการ + คลิปวิดีโอ)",
     shortNameTh: "รอบที่ 1 (คัดเลือกเอกสาร + วิดีโอ)",
-    advancementRule: "สูงสุด 60 ทีม จัดสรรตามสัดส่วนผลงานที่ผ่านเกณฑ์ของแต่ละประเภท",
+    advancementRule: "โควตาตามเปอร์เซ็นต์ผู้ผ่าน Stage 0 แยกตามหมวด × ประเภท และปัดขึ้น",
     resetScore: true,
   }),
   ROUND_2: Object.freeze({

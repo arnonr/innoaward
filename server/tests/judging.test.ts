@@ -4,6 +4,7 @@ import { prisma } from "../src/lib/prisma";
 import { CompetitionStatus, Role, RoundStatus } from "@prisma/client";
 import { getDefaultCriteriaTree2570 } from "../src/modules/config/criteria-2570-defaults";
 import { getActiveLeavesForRound } from "../src/modules/judging/criteria-tree-utils";
+import { clearTestEmailOutbox, testEmailOutbox } from "../src/lib/mailer";
 
 function buildEngScores(round: "ROUND_1" | "ROUND_2", val: number): Record<string, number> {
   const tree = getDefaultCriteriaTree2570("engineering_ai")!;
@@ -16,11 +17,14 @@ describe("Judging, Weighted Rubric Evaluation & Result Publishing (/api/judging)
   const adminEmail = `admin-judge-${ts}@kmutnb.ac.th`;
   const judgeEmail = `judge-eng-${ts}@kmutnb.ac.th`;
   const tempJudgeEmail = `judge-temp-${ts}@kmutnb.ac.th`;
+  const deleteJudgeEmail = `judge-del-${ts}@kmutnb.ac.th`;
   const contestantEmail = `contestant-judge-${ts}@kmutnb.ac.th`;
 
   let adminToken = "";
   let judgeToken = "";
   let judgeId = "";
+  let tempJudgeToken = "";
+  let tempJudgeId = "";
   let contestantToken = "";
   let engSubId = "";
   let engTrackingCode = "";
@@ -32,7 +36,11 @@ describe("Judging, Weighted Rubric Evaluation & Result Publishing (/api/judging)
       where: { id: { in: [engSubId, agriSubId].filter(Boolean) } },
     });
     await prisma.user.deleteMany({
-      where: { email: { in: [adminEmail, judgeEmail, tempJudgeEmail, contestantEmail] } },
+      where: {
+        email: {
+          in: [adminEmail, judgeEmail, tempJudgeEmail, deleteJudgeEmail, contestantEmail],
+        },
+      },
     });
   });
 
@@ -226,6 +234,22 @@ describe("Judging, Weighted Rubric Evaluation & Result Publishing (/api/judging)
     const tempJudgeJson: any = await tempJudgeRes.json();
     expect(typeof tempJudgeJson.data.temporaryPassword).toBe("string");
     expect(tempJudgeJson.data.temporaryPassword.length).toBe(16);
+    tempJudgeId = tempJudgeJson.data.id;
+
+    // Login as tempJudge (judge2) for Blind Scoring verification
+    const tempLoginRes = await app.handle(
+      new Request("http://localhost/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: tempJudgeEmail,
+          password: tempJudgeJson.data.temporaryPassword,
+        }),
+      })
+    );
+    expect(tempLoginRes.status).toBe(200);
+    const tempLoginJson: any = await tempLoginRes.json();
+    tempJudgeToken = tempLoginJson.token;
 
     // F-04: Overwriting an existing ADMIN user via POST /judging/judges returns 409 Conflict
     const adminOverwriteRes = await app.handle(
@@ -332,8 +356,8 @@ describe("Judging, Weighted Rubric Evaluation & Result Publishing (/api/judging)
     const r1EvalJson: any = await r1EvalRes.json();
     expect(r1EvalJson.data.weightedTotal).toBe(80);
 
-    // Admin adds a peer evaluation on engSubId in ROUND_1 (all 5s => 100) to test F-32 redaction
-    const adminR1EvalRes = await app.handle(
+    // Option A: ADMIN CANNOT submit evaluations (returns 403)
+    const adminEvalForbiddenRes = await app.handle(
       new Request(`http://localhost/api/judging/submissions/${engSubId}/evaluate`, {
         method: "POST",
         headers: {
@@ -343,11 +367,38 @@ describe("Judging, Weighted Rubric Evaluation & Result Publishing (/api/judging)
         body: JSON.stringify({
           round: "ROUND_1",
           scores: buildEngScores("ROUND_1", 5),
+          comment: "Admin attempt evaluate",
+        }),
+      })
+    );
+    expect(adminEvalForbiddenRes.status).toBe(403);
+
+    // Option A: JUDGE CANNOT access leaderboard (returns 403)
+    const judgeLeaderboardForbiddenRes = await app.handle(
+      new Request("http://localhost/api/judging/leaderboard?year=2570&round=ROUND_1", {
+        headers: { Authorization: `Bearer ${judgeToken}` },
+      })
+    );
+    expect(judgeLeaderboardForbiddenRes.status).toBe(403);
+
+    // Second real judge (tempJudge) adds a peer evaluation on engSubId in ROUND_1 (all 5s => 100) to test Blind Scoring
+    const peerR1EvalRes = await app.handle(
+      new Request(`http://localhost/api/judging/submissions/${engSubId}/evaluate`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${tempJudgeToken}`,
+        },
+        body: JSON.stringify({
+          round: "ROUND_1",
+          scores: buildEngScores("ROUND_1", 5),
           comment: "Peer confidential comment",
         }),
       })
     );
-    expect(adminR1EvalRes.status).toBe(200);
+    expect(peerR1EvalRes.status).toBe(200);
+    const peerR1EvalJson: any = await peerR1EvalRes.json();
+    const peerEvalId = peerR1EvalJson.data.id as string;
 
     // Contestant attaches POSTER for Round 2
     await app.handle(
@@ -363,7 +414,22 @@ describe("Judging, Weighted Rubric Evaluation & Result Publishing (/api/judging)
       })
     );
 
-    // F-13: Cannot score ROUND_2 when round1Status === FAILED
+    // Option 1: Cannot score ROUND_2 when round1Status === PENDING or FAILED
+    const pendingR1Res = await app.handle(
+      new Request(`http://localhost/api/judging/submissions/${engSubId}/evaluate`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${judgeToken}`,
+        },
+        body: JSON.stringify({
+          round: "ROUND_2",
+          scores: buildEngScores("ROUND_2", 5),
+        }),
+      })
+    );
+    expect(pendingR1Res.status).toBe(400);
+
     await prisma.submission.update({
       where: { id: engSubId },
       data: { round1Status: RoundStatus.FAILED },
@@ -382,9 +448,21 @@ describe("Judging, Weighted Rubric Evaluation & Result Publishing (/api/judging)
       })
     );
     expect(failedR1Res.status).toBe(400);
+
+    // ROUND_2 leaderboard excludes submission that has not passed ROUND_1
+    const lbR2ExcludedRes = await app.handle(
+      new Request("http://localhost/api/judging/leaderboard?year=2570&round=ROUND_2", {
+        headers: { Authorization: `Bearer ${adminToken}` },
+      })
+    );
+    expect(lbR2ExcludedRes.status).toBe(200);
+    const lbR2ExcludedJson: any = await lbR2ExcludedRes.json();
+    expect(lbR2ExcludedJson.entries.some((e: any) => e.submissionId === engSubId)).toBe(false);
+
+    // Pass ROUND_1 so ROUND_2 evaluation is allowed
     await prisma.submission.update({
       where: { id: engSubId },
-      data: { round1Status: RoundStatus.PENDING },
+      data: { round1Status: RoundStatus.PASSED, status: "PASSED_FIRST_ROUND" },
     });
 
     // Evaluate ROUND_2 independently without overwriting ROUND_1 (all 5s => 100)
@@ -406,8 +484,39 @@ describe("Judging, Weighted Rubric Evaluation & Result Publishing (/api/judging)
     const r2EvalJson: any = await r2EvalRes.json();
     expect(r2EvalJson.data.weightedTotal).toBe(100);
 
-    // Verify GET /api/judging/submissions has ROUND_1 (avg 90, count 2) & ROUND_2 (100), hasPoster = true,
-    // and F-32: judge sees only their own evaluation in roundSummaries.ROUND_1.evaluations while ADMIN sees all
+    // Option 1: Cannot score ROUND_3 when round2Status === PENDING
+    const engR3Scores = Object.fromEntries(
+      getActiveLeavesForRound(getDefaultCriteriaTree2570("engineering_ai")!, "ROUND_3").map((l) => [
+        l.code,
+        4,
+      ])
+    );
+    const pendingR2ForR3Res = await app.handle(
+      new Request(`http://localhost/api/judging/submissions/${engSubId}/evaluate`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${judgeToken}`,
+        },
+        body: JSON.stringify({
+          round: "ROUND_3",
+          scores: engR3Scores,
+        }),
+      })
+    );
+    expect(pendingR2ForR3Res.status).toBe(400);
+
+    // ROUND_3 leaderboard excludes submission that has not passed ROUND_2
+    const lbR3ExcludedRes = await app.handle(
+      new Request("http://localhost/api/judging/leaderboard?year=2570&round=ROUND_3", {
+        headers: { Authorization: `Bearer ${adminToken}` },
+      })
+    );
+    expect(lbR3ExcludedRes.status).toBe(200);
+    const lbR3ExcludedJson: any = await lbR3ExcludedRes.json();
+    expect(lbR3ExcludedJson.entries.some((e: any) => e.submissionId === engSubId)).toBe(false);
+
+    // Blind Scoring: judge1 sees ONLY their own evaluation and NO peer aggregate metrics
     const afterEvalRes = await app.handle(
       new Request("http://localhost/api/judging/submissions?year=2570", {
         headers: { Authorization: `Bearer ${judgeToken}` },
@@ -416,15 +525,21 @@ describe("Judging, Weighted Rubric Evaluation & Result Publishing (/api/judging)
     const afterEvalJson: any = await afterEvalRes.json();
     const targetSub = afterEvalJson.data.find((s: any) => s.id === engSubId);
     expect(targetSub.hasPoster).toBe(true);
-    expect(targetSub.roundSummaries.ROUND_1.avgScore).toBe(90);
-    expect(targetSub.roundSummaries.ROUND_1.count).toBe(2);
+    expect(targetSub.roundSummaries.ROUND_1.avgScore).toBe(80);
+    expect(targetSub.roundSummaries.ROUND_1.sd).toBeNull();
+    expect(targetSub.roundSummaries.ROUND_1.trimmedMean).toBeNull();
+    expect(targetSub.roundSummaries.ROUND_1.minScore).toBeNull();
+    expect(targetSub.roundSummaries.ROUND_1.maxScore).toBeNull();
+    expect(targetSub.roundSummaries.ROUND_1.count).toBe(1);
     expect(targetSub.roundSummaries.ROUND_1.evaluations.length).toBe(1);
     expect(targetSub.roundSummaries.ROUND_1.evaluations[0].judgeId).toBe(judgeId);
     expect(JSON.stringify(targetSub.roundSummaries.ROUND_1.evaluations)).not.toContain(
       "Peer confidential comment"
     );
     expect(targetSub.roundSummaries.ROUND_2.avgScore).toBe(100);
+    expect(targetSub.roundSummaries.ROUND_2.sd).toBeNull();
 
+    // Admin sees full metrics, both judge evaluations, and judgeEmail
     const adminAfterEvalRes = await app.handle(
       new Request("http://localhost/api/judging/submissions?year=2570", {
         headers: { Authorization: `Bearer ${adminToken}` },
@@ -432,7 +547,59 @@ describe("Judging, Weighted Rubric Evaluation & Result Publishing (/api/judging)
     );
     const adminAfterEvalJson: any = await adminAfterEvalRes.json();
     const adminTargetSub = adminAfterEvalJson.data.find((s: any) => s.id === engSubId);
+    expect(adminTargetSub.roundSummaries.ROUND_1.avgScore).toBe(90);
+    expect(adminTargetSub.roundSummaries.ROUND_1.count).toBe(2);
     expect(adminTargetSub.roundSummaries.ROUND_1.evaluations.length).toBe(2);
+    expect(
+      adminTargetSub.roundSummaries.ROUND_1.evaluations.some(
+        (ev: any) => ev.judgeEmail === tempJudgeEmail
+      )
+    ).toBe(true);
+
+    // GET /api/judging/judges returns evaluationsByRound & eligibleSubmissionsCount
+    const judgesMetaRes = await app.handle(
+      new Request("http://localhost/api/judging/judges?year=2570", {
+        headers: { Authorization: `Bearer ${adminToken}` },
+      })
+    );
+    expect(judgesMetaRes.status).toBe(200);
+    const judgesMetaJson: any = await judgesMetaRes.json();
+    const judge1Meta = judgesMetaJson.data.find((j: any) => j.id === judgeId);
+    expect(judge1Meta.evaluationsByRound).toEqual({
+      ROUND_1: 1,
+      ROUND_2: 1,
+      ROUND_3: 0,
+    });
+    expect(judge1Meta.eligibleSubmissionsCount).toBeGreaterThanOrEqual(1);
+
+    // Admin deletes peer evaluation (judge gets 403)
+    const judgeDelEvalRes = await app.handle(
+      new Request(`http://localhost/api/judging/evaluations/${peerEvalId}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${judgeToken}` },
+      })
+    );
+    expect(judgeDelEvalRes.status).toBe(403);
+
+    const adminDelEvalRes = await app.handle(
+      new Request(`http://localhost/api/judging/evaluations/${peerEvalId}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${adminToken}` },
+      })
+    );
+    expect(adminDelEvalRes.status).toBe(200);
+    const adminDelEvalJson: any = await adminDelEvalRes.json();
+    expect(adminDelEvalJson.deletedId).toBe(peerEvalId);
+    expect(adminDelEvalJson.submissionId).toBe(engSubId);
+    expect(adminDelEvalJson.round).toBe("ROUND_1");
+
+    const delMissingRes = await app.handle(
+      new Request("http://localhost/api/judging/evaluations/non-existent-id", {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${adminToken}` },
+      })
+    );
+    expect(delMissingRes.status).toBe(404);
   });
 
   test("PATCH /api/submissions/:id/status auto-resolves Royal vs KMUTNB Trophy for GRAND_WINNER and POST /api/judging/publish-results mentions both trophies in ROUND_3", async () => {
@@ -785,5 +952,347 @@ describe("Judging, Weighted Rubric Evaluation & Result Publishing (/api/judging)
       }
       await prisma.submission.deleteMany({ where: { id: subId } });
     }
+  });
+
+  test("Strict SUBMITTED gate for ROUND_1, Judge PATCH/DELETE lifecycle, and PATCH /api/config/year-status", async () => {
+    const year2570Before = await prisma.competitionYear.findUnique({ where: { year: 2570 } });
+    let submittedSubId = "";
+    try {
+      // 1) SUBMITTED submission cannot be evaluated in ROUND_1 and is hidden from JUDGE queue
+      const createSubRes = await app.handle(
+        new Request("http://localhost/api/submissions", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${contestantToken}`,
+          },
+          body: JSON.stringify({
+            titleTh: "ผลงานยังรอตรวจคัดกรอง",
+            category: "engineering_ai",
+            educationLevel: "general_public",
+            teamName: "PendingScreenTeam",
+            abstractTh: "ทดสอบด่าน Stage 0",
+            proposalPdfUrl: "https://drive.google.com/screen.pdf",
+            videoUrl: "https://youtube.com/watch?v=screen123",
+            hasPrototypeConfirmed: true,
+            isDraft: false,
+          }),
+        })
+      );
+      expect(createSubRes.status).toBe(200);
+      submittedSubId = ((await createSubRes.json()) as any).data.id;
+
+      const evalSubmittedRes = await app.handle(
+        new Request(`http://localhost/api/judging/submissions/${submittedSubId}/evaluate`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${judgeToken}`,
+          },
+          body: JSON.stringify({
+            round: "ROUND_1",
+            scores: buildEngScores("ROUND_1", 4),
+          }),
+        })
+      );
+      expect(evalSubmittedRes.status).toBe(400);
+
+      const judgeQueueSubmitted = await app.handle(
+        new Request("http://localhost/api/judging/submissions?year=2570", {
+          headers: { Authorization: `Bearer ${judgeToken}` },
+        })
+      );
+      const judgeQueueJson: any = await judgeQueueSubmitted.json();
+      expect(judgeQueueJson.data.some((s: any) => s.id === submittedSubId)).toBe(false);
+
+      // 2) Judge PATCH /api/judging/judges/:judgeId
+      const badPwdRes = await app.handle(
+        new Request(`http://localhost/api/judging/judges/${tempJudgeId}`, {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${adminToken}`,
+          },
+          body: JSON.stringify({ password: "short" }),
+        })
+      );
+      expect(badPwdRes.status).toBe(400);
+
+      const patchJudgeRes = await app.handle(
+        new Request(`http://localhost/api/judging/judges/${tempJudgeId}`, {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${adminToken}`,
+          },
+          body: JSON.stringify({
+            fullName: "Updated Temp Judge",
+            phone: "0812345678",
+            institution: "KMUTNB Updated",
+            password: "NewJudgePassword2027!",
+          }),
+        })
+      );
+      expect(patchJudgeRes.status).toBe(200);
+      const patchJudgeJson: any = await patchJudgeRes.json();
+      expect(patchJudgeJson.data.fullName).toBe("Updated Temp Judge");
+      expect(patchJudgeJson.data.phone).toBe("0812345678");
+      expect(patchJudgeJson.data.institution).toBe("KMUTNB Updated");
+
+      // 3) Judge DELETE without evaluations -> hard deleted
+      const delNoEvalRes = await app.handle(
+        new Request(`http://localhost/api/judging/judges/${tempJudgeId}`, {
+          method: "DELETE",
+          headers: { Authorization: `Bearer ${adminToken}` },
+        })
+      );
+      expect(delNoEvalRes.status).toBe(200);
+      const delNoEvalJson: any = await delNoEvalRes.json();
+      expect(delNoEvalJson.action).toBe("deleted");
+
+      // 4) Judge DELETE with evaluations -> 409 confirmation, then ?force=true demotes & preserves history
+      const evalOwnerRes = await app.handle(
+        new Request("http://localhost/api/judging/judges", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${adminToken}`,
+          },
+          body: JSON.stringify({
+            email: deleteJudgeEmail,
+            password: "DeleteJudgePass2027!",
+            fullName: "Judge To Demote",
+            categories: ["engineering_ai"],
+            year: 2570,
+          }),
+        })
+      );
+      const delJudgeId = ((await evalOwnerRes.json()) as any).data.id as string;
+      const delJudgeLogin = await app.handle(
+        new Request("http://localhost/api/auth/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            email: deleteJudgeEmail,
+            password: "DeleteJudgePass2027!",
+          }),
+        })
+      );
+      const delJudgeToken = ((await delJudgeLogin.json()) as any).token as string;
+
+      await prisma.submission.update({
+        where: { id: submittedSubId },
+        data: { status: "UNDER_REVIEW" },
+      });
+      const evalRes = await app.handle(
+        new Request(`http://localhost/api/judging/submissions/${submittedSubId}/evaluate`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${delJudgeToken}`,
+          },
+          body: JSON.stringify({
+            round: "ROUND_1",
+            scores: buildEngScores("ROUND_1", 3),
+          }),
+        })
+      );
+      expect(evalRes.status).toBe(200);
+
+      const demoteConflictRes = await app.handle(
+        new Request(`http://localhost/api/judging/judges/${delJudgeId}`, {
+          method: "DELETE",
+          headers: { Authorization: `Bearer ${adminToken}` },
+        })
+      );
+      expect(demoteConflictRes.status).toBe(409);
+      const demoteConflictJson: any = await demoteConflictRes.json();
+      expect(demoteConflictJson.requiresConfirmation).toBe(true);
+      expect(demoteConflictJson.evaluationsCount).toBe(1);
+
+      const demoteForceRes = await app.handle(
+        new Request(`http://localhost/api/judging/judges/${delJudgeId}?force=true`, {
+          method: "DELETE",
+          headers: { Authorization: `Bearer ${adminToken}` },
+        })
+      );
+      expect(demoteForceRes.status).toBe(200);
+      const demoteForceJson: any = await demoteForceRes.json();
+      expect(demoteForceJson.action).toBe("demoted");
+
+      const demotedUser = await prisma.user.findUnique({ where: { id: delJudgeId } });
+      expect(demotedUser?.role).toBe(Role.CONTESTANT);
+      const remainingEvals = await prisma.submissionEvaluation.count({
+        where: { judgeId: delJudgeId },
+      });
+      expect(remainingEvals).toBe(1);
+      const remainingAssigns = await prisma.judgeCategoryAssignment.count({
+        where: { judgeId: delJudgeId },
+      });
+      expect(remainingAssigns).toBe(0);
+
+      // 5) PATCH /api/config/year-status
+      const judgeYearStatusRes = await app.handle(
+        new Request("http://localhost/api/config/year-status", {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${judgeToken}`,
+          },
+          body: JSON.stringify({ year: 2570, status: "REVIEWING" }),
+        })
+      );
+      expect(judgeYearStatusRes.status).toBe(403);
+
+      const unknownYearStatusRes = await app.handle(
+        new Request("http://localhost/api/config/year-status", {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${adminToken}`,
+          },
+          body: JSON.stringify({ year: 9999, status: "REVIEWING" }),
+        })
+      );
+      expect(unknownYearStatusRes.status).toBe(404);
+
+      const okYearStatusRes = await app.handle(
+        new Request("http://localhost/api/config/year-status", {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${adminToken}`,
+          },
+          body: JSON.stringify({ year: 2570, status: "REVIEWING" }),
+        })
+      );
+      expect(okYearStatusRes.status).toBe(200);
+      const okYearStatusJson: any = await okYearStatusRes.json();
+      expect(okYearStatusJson.year).toBe(2570);
+      expect(okYearStatusJson.status).toBe("REVIEWING");
+    } finally {
+      if (year2570Before) {
+        await prisma.competitionYear.update({
+          where: { id: year2570Before.id },
+          data: { status: year2570Before.status },
+        });
+      }
+      if (submittedSubId) {
+        await prisma.submission.deleteMany({ where: { id: submittedSubId } });
+      }
+    }
+  });
+
+  test("POST /api/judging/judges/:judgeId/send-invite enforces ADMIN auth, sends judge_invitation email with 72h setup link, and link works for password setup", async () => {
+    clearTestEmailOutbox();
+    // 1) 401 unauthenticated
+    const unauthRes = await app.handle(
+      new Request(`http://localhost/api/judging/judges/${judgeId}/send-invite`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ year: 2570 }),
+      })
+    );
+    expect(unauthRes.status).toBe(401);
+
+    // 2) 403 for JUDGE and CONTESTANT
+    for (const token of [judgeToken, contestantToken]) {
+      const forbRes = await app.handle(
+        new Request(`http://localhost/api/judging/judges/${judgeId}/send-invite`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ year: 2570 }),
+        })
+      );
+      expect(forbRes.status).toBe(403);
+    }
+
+    // 3) 404 unknown judge
+    const notFoundRes = await app.handle(
+      new Request("http://localhost/api/judging/judges/non-existent-judge-id/send-invite", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({ year: 2570 }),
+      })
+    );
+    expect(notFoundRes.status).toBe(404);
+
+    // 4) 400 non-JUDGE user
+    const contUser = await prisma.user.findUnique({ where: { email: contestantEmail } });
+    const badRoleRes = await app.handle(
+      new Request(`http://localhost/api/judging/judges/${contUser!.id}/send-invite`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({ year: 2570 }),
+      })
+    );
+    expect(badRoleRes.status).toBe(400);
+
+    // 5) 200 ADMIN sends invite -> email queued in testEmailOutbox with category name & reset link
+    const inviteRes = await app.handle(
+      new Request(`http://localhost/api/judging/judges/${judgeId}/send-invite`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({ year: 2570 }),
+      })
+    );
+    expect(inviteRes.status).toBe(200);
+    const inviteJson: any = await inviteRes.json();
+    expect(inviteJson.success).toBe(true);
+    expect(inviteJson.data.email).toBe(judgeEmail);
+    expect(inviteJson.data.expiresHours).toBe(72);
+
+    const inviteMail = testEmailOutbox.find(
+      (m) => m.kind === "judge_invitation" && m.to === judgeEmail
+    );
+    expect(inviteMail).toBeDefined();
+    expect(inviteMail!.text).toContain("วิศวกรรมศาสตร์");
+    expect(inviteMail!.html).toContain("/#/reset-password?token=");
+
+    const tokenMatch = inviteMail!.text.match(/#\/reset-password\?token=([A-Za-z0-9%]+)/);
+    expect(tokenMatch).not.toBeNull();
+    const rawToken = decodeURIComponent(tokenMatch![1]!);
+
+    // 6) Existing password still works before judge uses the link
+    const oldLoginRes = await app.handle(
+      new Request("http://localhost/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: judgeEmail, password: "JudgePassword2027!" }),
+      })
+    );
+    expect(oldLoginRes.status).toBe(200);
+
+    // 7) Using the invite token sets a new password and lets the judge log in
+    const newPassword = "JudgeNewPassword2027!";
+    const resetRes = await app.handle(
+      new Request("http://localhost/api/auth/reset-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token: rawToken, newPassword }),
+      })
+    );
+    expect(resetRes.status).toBe(200);
+
+    const newLoginRes = await app.handle(
+      new Request("http://localhost/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: judgeEmail, password: newPassword }),
+      })
+    );
+    expect(newLoginRes.status).toBe(200);
   });
 });

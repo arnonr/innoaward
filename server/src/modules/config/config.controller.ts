@@ -1,15 +1,19 @@
 import { Elysia, t } from 'elysia';
 import { prisma } from '../../lib/prisma';
 import { authPlugin } from '../../middlewares/auth.middleware';
-import { Role } from '@prisma/client';
+import { CompetitionStatus, Role } from '@prisma/client';
 import {
   DEFAULT_RUBRIC_CONFIG,
   normalizeRubricConfig,
   validateRubricCriteriaInput,
 } from '../judging/rubric-utils';
 import {
+  computeCriteriaTreeScore,
+  getActiveLeavesForRound,
   normalizeCriteriaTree,
   validateCriteriaTreeInput,
+  type CategoryCriteriaTree,
+  type EvalRoundKey,
 } from '../judging/criteria-tree-utils';
 import { getDefaultCriteriaTree2570 } from './criteria-2570-defaults';
 import {
@@ -32,6 +36,84 @@ import {
   sanitizeSubTopics,
   validateSharedCriteriaInput,
 } from './competition-defaults';
+
+async function applyCriteriaTreeWithRecalculation(params: {
+  targetYearId: string;
+  categoryId: string;
+  yearCatId: string;
+  nextTree: CategoryCriteriaTree;
+  force: boolean;
+}) {
+  const { targetYearId, categoryId, yearCatId, nextTree, force } = params;
+
+  const existingEvals = await prisma.submissionEvaluation.findMany({
+    where: {
+      submission: {
+        competitionYearId: targetYearId,
+        categoryId,
+      },
+    },
+    select: {
+      id: true,
+      round: true,
+      scores: true,
+      weightedTotal: true,
+    },
+  });
+
+  const recalculable: Array<{ id: string; weightedTotal: number }> = [];
+  const incompatible: string[] = [];
+
+  for (const ev of existingEvals) {
+    const scoreObj =
+      ev.scores && typeof ev.scores === 'object' && !Array.isArray(ev.scores)
+        ? (ev.scores as Record<string, unknown>)
+        : null;
+    const activeLeafCodes = new Set(
+      getActiveLeavesForRound(nextTree, ev.round as EvalRoundKey).map((l) => l.code)
+    );
+    const hasOrphanedLeaf = scoreObj
+      ? Object.keys(scoreObj).some((key) => !activeLeafCodes.has(key))
+      : false;
+    const calc = computeCriteriaTreeScore(
+      scoreObj,
+      nextTree,
+      ev.round as EvalRoundKey
+    );
+    if (calc.valid && calc.weightedTotal !== undefined && !hasOrphanedLeaf) {
+      recalculable.push({ id: ev.id, weightedTotal: calc.weightedTotal });
+    } else {
+      incompatible.push(ev.id);
+    }
+  }
+
+  if (incompatible.length > 0 && !force) {
+    return {
+      conflict: true as const,
+      affectedEvaluationsCount: existingEvals.length,
+      incompatibleCount: incompatible.length,
+    };
+  }
+
+  await prisma.$transaction(async (tx) => {
+    await tx.competitionYearCategory.update({
+      where: { id: yearCatId },
+      data: { criteriaTree: nextTree as any },
+    });
+    for (const item of recalculable) {
+      await tx.submissionEvaluation.update({
+        where: { id: item.id },
+        data: { weightedTotal: item.weightedTotal },
+      });
+    }
+  });
+
+  return {
+    conflict: false as const,
+    recalculatedEvaluationsCount: recalculable.length,
+    incompatibleEvaluationsCount: incompatible.length,
+  };
+}
 
 function sanitizePrizeBreakdown(rawBreakdown: unknown): Record<string, unknown>[] {
   if (!Array.isArray(rawBreakdown)) return [];
@@ -295,6 +377,51 @@ export const configController = new Elysia()
     {
       query: t.Object({
         year: t.Optional(t.String()),
+      }),
+    }
+  )
+
+  // Update Competition Year Lifecycle Status (Admin Only)
+  .patch(
+    '/api/config/year-status',
+    async ({ body, currentUser, set }) => {
+      if (!currentUser) {
+        set.status = 401;
+        return { success: false, message: 'กรุณาเข้าสู่ระบบก่อนดำเนินการ' };
+      }
+      if (currentUser.role !== Role.ADMIN) {
+        set.status = 403;
+        return {
+          success: false,
+          message: 'เฉพาะผู้ดูแลระบบ (ADMIN) เท่านั้นที่สามารถเปลี่ยนสถานะปีการแข่งขันได้',
+        };
+      }
+
+      const targetYear = body.year
+        ? await prisma.competitionYear.findUnique({ where: { year: body.year } })
+        : await prisma.competitionYear.findFirst({ where: { isCurrent: true } });
+
+      if (!targetYear) {
+        set.status = 404;
+        return { success: false, message: 'ไม่พบข้อมูลปีการแข่งขันที่ระบุ' };
+      }
+
+      const updated = await prisma.competitionYear.update({
+        where: { id: targetYear.id },
+        data: { status: body.status },
+      });
+
+      return {
+        success: true,
+        message: `อัปเดตสถานะปีการแข่งขัน ${updated.year} เป็น ${updated.status} เรียบร้อยแล้ว`,
+        year: updated.year,
+        status: updated.status,
+      };
+    },
+    {
+      body: t.Object({
+        year: t.Optional(t.Number()),
+        status: t.Enum(CompetitionStatus),
       }),
     }
   )
@@ -829,21 +956,38 @@ export const configController = new Elysia()
         return { success: false, message: validation.message };
       }
 
-      await prisma.competitionYearCategory.update({
-        where: { id: yearCat.id },
-        data: { criteriaTree: validation.tree as any },
+      const result = await applyCriteriaTreeWithRecalculation({
+        targetYearId: targetYear.id,
+        categoryId: category.id,
+        yearCatId: yearCat.id,
+        nextTree: validation.tree,
+        force: body.force === true,
       });
+
+      if (result.conflict) {
+        set.status = 409;
+        return {
+          success: false,
+          requiresConfirmation: true,
+          affectedEvaluationsCount: result.affectedEvaluationsCount,
+          incompatibleCount: result.incompatibleCount,
+          message: `พบผลการประเมินเดิม ${result.incompatibleCount} จาก ${result.affectedEvaluationsCount} รายการที่ไม่สอดคล้องกับโครงสร้างเกณฑ์ใหม่ กรุณายืนยันหากต้องการบันทึกต่อ`,
+        };
+      }
 
       return {
         success: true,
         message: `บันทึกเกณฑ์การให้คะแนนของหมวด "${category.nameTh}" ประจำปี ${targetYear.year} เรียบร้อยแล้ว`,
         criteriaTree: validation.tree,
+        recalculatedEvaluationsCount: result.recalculatedEvaluationsCount,
+        incompatibleEvaluationsCount: result.incompatibleEvaluationsCount,
       };
     },
     {
       body: t.Object({
         year: t.Optional(t.Number()),
         criteriaTree: t.Any(),
+        force: t.Optional(t.Boolean()),
       }),
     }
   )
@@ -907,21 +1051,38 @@ export const configController = new Elysia()
         };
       }
 
-      await prisma.competitionYearCategory.update({
-        where: { id: yearCat.id },
-        data: { criteriaTree: defaultTree as any },
+      const result = await applyCriteriaTreeWithRecalculation({
+        targetYearId: targetYear.id,
+        categoryId: category.id,
+        yearCatId: yearCat.id,
+        nextTree: defaultTree,
+        force: body?.force === true,
       });
+
+      if (result.conflict) {
+        set.status = 409;
+        return {
+          success: false,
+          requiresConfirmation: true,
+          affectedEvaluationsCount: result.affectedEvaluationsCount,
+          incompatibleCount: result.incompatibleCount,
+          message: `พบผลการประเมินเดิม ${result.incompatibleCount} จาก ${result.affectedEvaluationsCount} รายการที่ไม่สอดคล้องกับเกณฑ์มาตรฐานเริ่มต้น กรุณายืนยันหากต้องการรีเซ็ตต่อ`,
+        };
+      }
 
       return {
         success: true,
         message: `รีเซ็ตเกณฑ์การให้คะแนนของหมวด "${category.nameTh}" เป็นค่ามาตรฐานปี 2570 เรียบร้อยแล้ว`,
         criteriaTree: defaultTree,
+        recalculatedEvaluationsCount: result.recalculatedEvaluationsCount,
+        incompatibleEvaluationsCount: result.incompatibleEvaluationsCount,
       };
     },
     {
       body: t.Optional(
         t.Object({
           year: t.Optional(t.Number()),
+          force: t.Optional(t.Boolean()),
         })
       ),
     }

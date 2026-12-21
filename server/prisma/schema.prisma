@@ -375,11 +375,12 @@ model JudgeCategoryAssignment {
   judge             User            @relation(fields: [judgeId], references: [id], onDelete: Cascade)
   categoryId        String
   category          Category        @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  round             EvaluationRound @default(ROUND_1)
   createdAt         DateTime        @default(now())
 
-  @@unique([competitionYearId, judgeId, categoryId])
+  @@unique([competitionYearId, judgeId, categoryId, round])
   @@index([competitionYearId, judgeId])
-  @@index([competitionYearId, categoryId])
+  @@index([competitionYearId, categoryId, round])
   @@map("judge_category_assignments")
 }
 
