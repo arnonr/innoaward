@@ -917,6 +917,30 @@ describe("Judging, Weighted Rubric Evaluation & Result Publishing (/api/judging)
       const lbJson: any = await lbRes.json();
       expect(lbJson.entries.some((e: any) => e.submissionId === subId)).toBe(false);
 
+      // Round-1 quota base: a team rejected after round-1 scoring still counts as having passed screening
+      const countInGroup = (json: any) =>
+        json.rejectedAfterScoring.filter(
+          (r: any) => r.categoryCode === "engineering_ai" && r.educationLevelCode === "higher_education"
+        ).length;
+      const unscoredCount = countInGroup(lbJson);
+      await prisma.submissionEvaluation.create({
+        data: {
+          submissionId: subId,
+          judgeId,
+          round: "ROUND_1",
+          scores: {},
+          weightedTotal: 50,
+        },
+      });
+      const scoredRejectedRes = await app.handle(
+        new Request("http://localhost/api/judging/leaderboard?year=2570&round=ROUND_1", {
+          headers: { Authorization: `Bearer ${adminToken}` },
+        })
+      );
+      const scoredRejectedJson: any = await scoredRejectedRes.json();
+      expect(countInGroup(scoredRejectedJson)).toBe(unscoredCount + 1);
+      expect(scoredRejectedJson.entries.some((e: any) => e.submissionId === subId)).toBe(false);
+
       const pubR1Res = await app.handle(
         new Request("http://localhost/api/judging/publish-results", {
           method: "POST",

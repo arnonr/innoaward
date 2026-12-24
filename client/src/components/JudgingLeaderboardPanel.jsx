@@ -73,6 +73,7 @@ export default function JudgingLeaderboardPanel({
   const [internalLevel, setInternalLevel] = useState('all');
   const [internalCategory, setInternalCategory] = useState('all');
   const [fetchedEntries, setFetchedEntries] = useState([]);
+  const [rejectedAfterScoring, setRejectedAfterScoring] = useState([]);
   const [roundRuleTh, setRoundRuleTh] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -121,6 +122,7 @@ export default function JudgingLeaderboardPanel({
       const data = await res.json();
       if (data.success) {
         setFetchedEntries(Array.isArray(data.entries) ? data.entries : []);
+        setRejectedAfterScoring(Array.isArray(data.rejectedAfterScoring) ? data.rejectedAfterScoring : []);
         setRoundRuleTh(typeof data.roundRuleTh === 'string' ? data.roundRuleTh : '');
       } else {
         setError(data.message || 'ไม่สามารถดึงข้อมูลกระดานจัดอันดับคะแนนได้');
@@ -298,8 +300,8 @@ export default function JudgingLeaderboardPanel({
   };
 
   const quotaGroups = useMemo(
-    () => (activeRound === 'ROUND_1' ? buildRoundOneQuotas(displayEntries, round1Percent) : []),
-    [activeRound, displayEntries, round1Percent]
+    () => (activeRound === 'ROUND_1' ? buildRoundOneQuotas(displayEntries, round1Percent, rejectedAfterScoring) : []),
+    [activeRound, displayEntries, round1Percent, rejectedAfterScoring]
   );
 
   const quotaMarks = useMemo(() => {
@@ -534,7 +536,7 @@ export default function JudgingLeaderboardPanel({
               <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }} aria-label="สรุปโควตาตามหมวดและประเภท">
                 {quotaGroups.map((group) => (
                   <span key={group.key} className="screening-chip eas-num">
-                    {categoryOptions.find((option) => option.value === group.category)?.label || group.category} · {levelOptions.find((option) => option.value === group.tier)?.label || group.tier}: {group.entries.length} × {round1Percent}% → {group.quota}
+                    {categoryOptions.find((option) => option.value === group.category)?.label || group.category} · {levelOptions.find((option) => option.value === group.tier)?.label || group.tier}: {group.base} × {round1Percent}% → {group.quota}
                     {group.tied.length > 0 && ` · เสมอที่เส้นตัด ${group.tied.length} ทีม`}
                   </span>
                 ))}

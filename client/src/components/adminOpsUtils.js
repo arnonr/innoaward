@@ -252,22 +252,33 @@ export async function triggerAuthenticatedCsvDownload(
   }
 }
 
+function quotaGroupOf(item) {
+  const category = item.categoryCode || item.category || '__unknown_category__';
+  const tier = item.educationLevelCode || item.educationLevel || '__unknown_tier__';
+  return { key: `${category}::${tier}`, category, tier };
+}
+
 // Round 1 quota per (category × level): ceil(passed screening × percent / 100).
 // Scores tied across the cutoff are not auto-selected; the admin picks among them.
-export function buildRoundOneQuotas(entries, percent) {
+// `rejected` are teams turned down after scoring: they count in the base but cannot be picked.
+export function buildRoundOneQuotas(entries, percent, rejected = []) {
   const groups = new Map();
   for (const entry of entries || []) {
-    const category = entry.categoryCode || entry.category || '__unknown_category__';
-    const tier = entry.educationLevelCode || entry.educationLevel || '__unknown_tier__';
-    const key = `${category}::${tier}`;
+    const { key, category, tier } = quotaGroupOf(entry);
     if (!groups.has(key)) groups.set(key, { key, category, tier, entries: [] });
     groups.get(key).entries.push(entry);
+  }
+  const rejectedCounts = new Map();
+  for (const item of rejected) {
+    const { key } = quotaGroupOf(item);
+    rejectedCounts.set(key, (rejectedCounts.get(key) || 0) + 1);
   }
   const pct = Math.max(0, Number(percent) || 0);
   return [...groups.values()]
     .map((group) => {
+      const base = group.entries.length + (rejectedCounts.get(group.key) || 0);
       // toFixed absorbs float noise so an exact product is not rounded up a step
-      const quota = Math.ceil(Number(((group.entries.length * pct) / 100).toFixed(9)));
+      const quota = Math.ceil(Number(((base * pct) / 100).toFixed(9)));
       const ranked = group.entries
         .filter((entry) => entry.avgScore !== null && entry.avgScore !== undefined)
         .sort(
@@ -282,7 +293,7 @@ export function buildRoundOneQuotas(entries, percent) {
           : null;
       const tied = cutScore === null ? [] : ranked.filter((e) => Number(e.avgScore) === cutScore);
       const selected = ranked.slice(0, quota).filter((e) => Number(e.avgScore) !== cutScore);
-      return { ...group, quota, selected, tied };
+      return { ...group, base, quota, selected, tied };
     })
     .sort((a, b) => a.category.localeCompare(b.category) || a.tier.localeCompare(b.tier));
 }

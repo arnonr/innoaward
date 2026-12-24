@@ -1429,12 +1429,32 @@ export const judgingController = new Elysia({ prefix: '/api/judging' })
         ({ score: _score, ...entry }) => entry
       );
 
+      // Teams rejected after round-1 scoring had passed screening, so they stay in the quota base
+      const rejected =
+        round === EvaluationRound.ROUND_1
+          ? await prisma.submission.findMany({
+              where: {
+                competitionYearId: compYear.id,
+                status: SubmissionStatus.REJECTED,
+                evaluations: { some: { round } },
+              },
+              select: {
+                category: { select: { code: true } },
+                educationLevel: { select: { code: true } },
+              },
+            })
+          : [];
+
       return {
         success: true,
         year: compYear.year,
         round,
         roundRuleTh: getRoundRuleTh(round as EvalRoundKey),
         entries: [...rankedScored, ...unscoredEntries],
+        rejectedAfterScoring: rejected.map((s) => ({
+          categoryCode: s.category.code,
+          educationLevelCode: s.educationLevel.code,
+        })),
       };
     },
     {
