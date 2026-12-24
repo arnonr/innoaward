@@ -37,6 +37,7 @@ import {
   COMPETITION_YEAR_STATUS_OPTIONS,
   buildExportQueryUrl,
   getEligibleEvaluationRounds,
+  restrictRoundsToAssignments,
   triggerAuthenticatedCsvDownload,
 } from './components/adminOpsUtils';
 import {
@@ -907,6 +908,7 @@ export default function App() {
   const [judgeLevelFilters, setJudgeLevelFilters] = useState([]);
   const [judgingSubmissions, setJudgingSubmissions] = useState([]);
   const [judgeAssignedCategories, setJudgeAssignedCategories] = useState([]);
+  const [judgeRoundAssignments, setJudgeRoundAssignments] = useState(null);
   const [judgingLoading, setJudgingLoading] = useState(false);
   const [judgingNotice, setJudgingNotice] = useState('');
   const [judgingError, setJudgingError] = useState('');
@@ -934,7 +936,7 @@ export default function App() {
     password: '',
     phone: '',
     institution: '',
-    categoryCodes: []
+    categoryCodes: [], round: 'ROUND_1'
   });
   const [newCategoryForm, setNewCategoryForm] = useState(() => createEmptyCategoryForm());
   const [newLevelForm, setNewLevelForm] = useState({
@@ -964,6 +966,13 @@ export default function App() {
           judgeAssignedCategories.includes(cat.code || cat.id)
         )
       : judgeDynamicCategories;
+
+  const getRoundGate = (sub) =>
+    restrictRoundsToAssignments(
+      getEligibleEvaluationRounds(sub),
+      user?.role === 'JUDGE' ? judgeRoundAssignments : null,
+      sub?.categoryCode || sub?.category
+    );
 
   const getPublishQualifyingCount = (roundKey) =>
     judgingSubmissions.filter(sub => {
@@ -1167,6 +1176,12 @@ export default function App() {
         if (data.success) {
           setJudgingSubmissions(Array.isArray(data.data) ? data.data : []);
           setJudgeAssignedCategories(Array.isArray(data.assignedCategories) ? data.assignedCategories : []);
+          const byRound = data.assignedCategoriesByRound || null;
+          setJudgeRoundAssignments(byRound);
+          if (byRound && !byRound[requestedRound]?.length) {
+            const firstAssigned = ['ROUND_1', 'ROUND_2', 'ROUND_3'].find((r) => byRound[r]?.length);
+            if (firstAssigned) setJudgeRoundFilter(firstAssigned);
+          }
           if (data.categoryCriteriaTrees && typeof data.categoryCriteriaTrees === 'object') {
             setCategoryCriteriaTrees(data.categoryCriteriaTrees);
           } else {
@@ -1387,7 +1402,7 @@ export default function App() {
       setJudgingError('ปีการแข่งขันสิ้นสุดแล้ว ไม่สามารถบันทึกหรือแก้ไขคะแนนได้');
       return;
     }
-    const roundGate = getEligibleEvaluationRounds(activeEvalSubmission);
+    const roundGate = getRoundGate(activeEvalSubmission);
     if (!roundGate[evalRound]) {
       setJudgingError(roundGate.reasons?.[evalRound] || 'ผลงานนี้ยังไม่ผ่านเกณฑ์สำหรับรอบการประเมินที่เลือก');
       return;
@@ -1458,7 +1473,7 @@ export default function App() {
               if (s.id === currentSubId) return false;
               if (!matchesMultiValueFilter(s.category, judgeCategoryFilters)) return false;
               if (!matchesMultiValueFilter(s.educationLevel, judgeLevelFilters)) return false;
-              if (!getEligibleEvaluationRounds(s)[evalRound]) return false;
+              if (!getRoundGate(s)[evalRound]) return false;
               return !hasJudgeScoredRound(s, evalRound);
             });
             if (nextUnscored) {
@@ -1770,6 +1785,7 @@ export default function App() {
         phone: phone || undefined,
         institution: newJudgeForm.institution || undefined,
         categories: newJudgeForm.categoryCodes,
+        round: newJudgeForm.round,
         year: selectedJudgeYear
       })
     }))
@@ -1789,7 +1805,7 @@ export default function App() {
             });
           }
           setJudgingNotice(data.message || 'บันทึกข้อมูลกรรมการและผูกกลุ่มนวัตกรรมเรียบร้อยแล้ว');
-          setNewJudgeForm({ email: '', fullName: '', password: '', phone: '', institution: '', categoryCodes: [] });
+          setNewJudgeForm({ email: '', fullName: '', password: '', phone: '', institution: '', categoryCodes: [], round: 'ROUND_1' });
           fetchJudgingWorkspace(selectedJudgeYear, authToken);
         } else {
           setJudgingError(data.message || 'ไม่สามารถบันทึกข้อมูลกรรมการได้');
@@ -9510,7 +9526,7 @@ export default function App() {
                       { id: 'ROUND_1', label: '1. ตัดสินรอบที่ 1 (คัดเลือกเอกสาร)' },
                       { id: 'ROUND_2', label: '2. ตัดสินรอบที่ 2 (ต้องส่ง POSTER)' },
                       { id: 'ROUND_3', label: '3. ตัดสินรอบชิงชนะเลิศ (Final)' }
-                    ];
+                    ].filter(stage => !judgeRoundAssignments || judgeRoundAssignments[stage.id]?.length > 0);
               const filteredIds = filteredQueueSubmissions.map(s => s.id);
               const selectedVisibleIds = selectedBulkSubIds.filter(id => filteredIds.includes(id));
               const allFilteredSelected =
@@ -9518,6 +9534,11 @@ export default function App() {
 
               return (
               <div>
+                {user?.role === 'JUDGE' && judgeRoundAssignments && stageFilterOptions.length === 0 && (
+                  <div role="note" className="editorial-alert-error" style={{ marginBottom: '12px' }}>
+                    ยังไม่มีการมอบหมายรอบการประเมินให้บัญชีของคุณในปีนี้ กรุณาติดต่อผู้ดูแลระบบ
+                  </div>
+                )}
                 {/* Stage Filter Bar + Admin CSV Export */}
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginBottom: '14px' }}>
                   <div role="group" aria-label="กรองตามรอบการประเมิน" style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
@@ -9788,7 +9809,7 @@ export default function App() {
                       )
                     : [];
                   const evalCoverUrl = getAssetUrl(activeEvalSubmission.artifacts?.coverImage);
-                  const activeEvalRoundGate = getEligibleEvaluationRounds(activeEvalSubmission);
+                  const activeEvalRoundGate = getRoundGate(activeEvalSubmission);
                   const activeEvalTotalCount = ['ROUND_1', 'ROUND_2', 'ROUND_3'].reduce(
                     (acc, r) => acc + Number(activeEvalSubmission.roundSummaries?.[r]?.count || 0),
                     0
@@ -10352,7 +10373,7 @@ export default function App() {
                         myRoundEval?.weightedTotal !== undefined && myRoundEval?.weightedTotal !== null
                           ? Number(myRoundEval.weightedTotal)
                           : null;
-                      const roundEligibility = getEligibleEvaluationRounds(sub);
+                      const roundEligibility = getRoundGate(sub);
                       const isYearCompleted = selectedJudgeYearStatus === 'COMPLETED';
                       const isRoundEligible = Boolean(roundEligibility[activeSummaryRound]);
                       const scoreLockReason = isYearCompleted
@@ -11047,6 +11068,31 @@ export default function App() {
                     </div>
                   </div>
                   <div style={{ marginBottom: '12px' }}>
+                    <div role="group" aria-label="รอบที่มอบหมาย" style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center', marginBottom: '8px' }}>
+                      <span style={{ fontSize: '0.82rem', color: 'var(--ink-secondary)' }}>มอบหมายสำหรับ:</span>
+                      {['ROUND_1', 'ROUND_2', 'ROUND_3'].map((round, index) => (
+                        <button
+                          key={round}
+                          type="button"
+                          aria-pressed={newJudgeForm.round === round}
+                          onClick={() => setNewJudgeForm(prev => ({ ...prev, round }))}
+                          className={newJudgeForm.round === round ? 'btn-solid-primary' : 'btn-outline-editorial'}
+                          style={{ padding: '4px 12px', fontSize: '0.78rem', minHeight: '44px' }}
+                        >
+                          รอบ {index + 1}
+                        </button>
+                      ))}
+                      {newJudgeForm.round !== 'ROUND_1' && (
+                        <button
+                          type="button"
+                          className="btn-outline-editorial"
+                          style={{ padding: '4px 12px', fontSize: '0.78rem', minHeight: '44px' }}
+                          onClick={() => setNewJudgeForm(prev => ({ ...prev, categoryCodes: judgeDynamicCategories.map(cat => cat.code || cat.id) }))}
+                        >
+                          เลือกทุกหมวด (ชุดกลาง)
+                        </button>
+                      )}
+                    </div>
                     <div style={{ fontSize: '0.82rem', color: 'var(--ink-secondary)', marginBottom: '6px' }}>
                       เลือกกลุ่มนวัตกรรมที่กรรมการท่านนี้รับผิดชอบในปี พ.ศ. {selectedJudgeYear}:
                     </div>
@@ -11200,7 +11246,7 @@ export default function App() {
                               disabled={sendingJudgeInviteId === judge.id}
                               style={{ padding: '6px 12px', fontSize: '0.78rem', minHeight: '44px' }}
                               onClick={() => {
-                                const assignedLabels = (judge.assignedCategories || [])
+                                const assignedLabels = [...new Set(Object.values(judge.assignedCategoriesByRound || {}).flat())]
                                   .map(c => {
                                     const code = typeof c === 'string' ? c : (c?.code || c?.id);
                                     return judgeDynamicCategories.find(dc => (dc.code || dc.id) === code)?.nameTh || code;

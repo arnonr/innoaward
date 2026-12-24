@@ -381,7 +381,8 @@ test('PublicCriteriaExplorer, AdminCriteriaTreeEditor, JudgeScoringPanel, and Ju
   assert.match(judgeSrc, /คะแนนถ่วงน้ำหนัก =/);
 
   const lbSrc = fs.readFileSync(path.join(__dirname, 'JudgingLeaderboardPanel.jsx'), 'utf8');
-  assert.match(lbSrc, /activeRound === 'ROUND_1' \? 60 : 6/);
+  assert.match(lbSrc, /buildRoundOneQuotas/);
+  assert.doesNotMatch(lbSrc, /60 ทีม/);
   assert.match(lbSrc, /scope="col"/);
   assert.match(lbSrc, /Tie-Break/);
   assert.doesNotMatch(lbSrc, /below_higher_education/);

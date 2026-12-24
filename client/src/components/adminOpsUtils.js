@@ -251,3 +251,50 @@ export async function triggerAuthenticatedCsvDownload(
     };
   }
 }
+
+// Round 1 quota per (category × level): ceil(passed screening × percent / 100).
+// Scores tied across the cutoff are not auto-selected; the admin picks among them.
+export function buildRoundOneQuotas(entries, percent) {
+  const groups = new Map();
+  for (const entry of entries || []) {
+    const category = entry.categoryCode || entry.category || '__unknown_category__';
+    const tier = entry.educationLevelCode || entry.educationLevel || '__unknown_tier__';
+    const key = `${category}::${tier}`;
+    if (!groups.has(key)) groups.set(key, { key, category, tier, entries: [] });
+    groups.get(key).entries.push(entry);
+  }
+  const pct = Math.max(0, Number(percent) || 0);
+  return [...groups.values()]
+    .map((group) => {
+      // toFixed absorbs float noise so an exact product is not rounded up a step
+      const quota = Math.ceil(Number(((group.entries.length * pct) / 100).toFixed(9)));
+      const ranked = group.entries
+        .filter((entry) => entry.avgScore !== null && entry.avgScore !== undefined)
+        .sort(
+          (a, b) =>
+            Number(b.avgScore) - Number(a.avgScore) ||
+            String(a.trackingCode || '').localeCompare(String(b.trackingCode || ''))
+        );
+      const firstOut = ranked[quota];
+      const cutScore =
+        quota > 0 && firstOut && Number(ranked[quota - 1].avgScore) === Number(firstOut.avgScore)
+          ? Number(firstOut.avgScore)
+          : null;
+      const tied = cutScore === null ? [] : ranked.filter((e) => Number(e.avgScore) === cutScore);
+      const selected = ranked.slice(0, quota).filter((e) => Number(e.avgScore) !== cutScore);
+      return { ...group, quota, selected, tied };
+    })
+    .sort((a, b) => a.category.localeCompare(b.category) || a.tier.localeCompare(b.tier));
+}
+
+// Narrow a status-based round gate to the rounds a judge is assigned to for one category.
+export function restrictRoundsToAssignments(gate, assignedByRound, categoryCode) {
+  if (!assignedByRound) return gate;
+  const next = { ...gate, reasons: { ...gate.reasons } };
+  for (const round of ['ROUND_1', 'ROUND_2', 'ROUND_3']) {
+    if (assignedByRound[round]?.includes(categoryCode)) continue;
+    next[round] = false;
+    next.reasons[round] = 'คุณไม่ได้รับมอบหมายให้ประเมินรอบนี้ในกลุ่มนวัตกรรมของผลงาน';
+  }
+  return next;
+}

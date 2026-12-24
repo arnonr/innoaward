@@ -214,6 +214,43 @@ describe("Judging, Weighted Rubric Evaluation & Result Publishing (/api/judging)
     const loginJson: any = await loginRes.json();
     judgeToken = loginJson.token;
 
+    // A ROUND_1-only judge cannot score a later round of the same category
+    const crossRoundRes = await app.handle(
+      new Request(`http://localhost/api/judging/submissions/${engSubId}/evaluate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${judgeToken}` },
+        body: JSON.stringify({ round: "ROUND_2", scores: buildEngScores("ROUND_2", 5) }),
+      })
+    );
+    expect(crossRoundRes.status).toBe(403);
+
+    // The same judge may hold the same category in several rounds, added explicitly
+    for (const round of ["ROUND_2", "ROUND_3"]) {
+      const assignRes = await app.handle(
+        new Request(`http://localhost/api/judging/judges/${judgeId}/categories`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+          body: JSON.stringify({ categories: ["engineering_ai"], round, year: 2570 }),
+        })
+      );
+      expect(assignRes.status).toBe(200);
+    }
+    expect(
+      await prisma.judgeCategoryAssignment.count({ where: { judgeId } })
+    ).toBe(3);
+
+    const queueRes = await app.handle(
+      new Request("http://localhost/api/judging/submissions?year=2570&round=ROUND_1", {
+        headers: { Authorization: `Bearer ${judgeToken}` },
+      })
+    );
+    const queueJson: any = await queueRes.json();
+    expect(queueJson.assignedCategoriesByRound).toEqual({
+      ROUND_1: ["engineering_ai"],
+      ROUND_2: ["engineering_ai"],
+      ROUND_3: ["engineering_ai"],
+    });
+
     // F-04: Omitting password on new judge generates a 16-char CSPRNG temporaryPassword
     const tempJudgeRes = await app.handle(
       new Request("http://localhost/api/judging/judges", {
