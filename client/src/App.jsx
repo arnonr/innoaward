@@ -38,6 +38,7 @@ import {
   buildExportQueryUrl,
   getEligibleEvaluationRounds,
   restrictRoundsToAssignments,
+  pruneToAssigned,
   triggerAuthenticatedCsvDownload,
 } from './components/adminOpsUtils';
 import {
@@ -1178,6 +1179,9 @@ export default function App() {
           setJudgeAssignedCategories(Array.isArray(data.assignedCategories) ? data.assignedCategories : []);
           const byRound = data.assignedCategoriesByRound || null;
           setJudgeRoundAssignments(byRound);
+          if (byRound) {
+            setJudgeCategoryFilters((prev) => pruneToAssigned(prev, data.assignedCategories || []));
+          }
           if (byRound && !byRound[requestedRound]?.length) {
             const firstAssigned = ['ROUND_1', 'ROUND_2', 'ROUND_3'].find((r) => byRound[r]?.length);
             if (firstAssigned) setJudgeRoundFilter(firstAssigned);

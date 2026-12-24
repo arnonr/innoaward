@@ -309,3 +309,9 @@ export function restrictRoundsToAssignments(gate, assignedByRound, categoryCode)
   }
   return next;
 }
+
+// Drop selected category filters that are not in `assigned`; returns `selected` itself if unchanged.
+export function pruneToAssigned(selected, assigned) {
+  const next = selected.filter((code) => assigned.includes(code));
+  return next.length === selected.length ? selected : next;
+}
