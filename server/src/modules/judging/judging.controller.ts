@@ -681,9 +681,14 @@ export const judgingController = new Elysia({ prefix: '/api/judging' })
           customNameByCatId.set(yc.categoryId, yc.customNameTh.trim());
         }
       }
-      const categoryNames = targetJudge.judgeAssignments.map(
-        (a) => customNameByCatId.get(a.categoryId) || a.category.nameTh
-      );
+      // A judge may hold the same category in several rounds; list it once
+      const categoryNames = [
+        ...new Set(
+          targetJudge.judgeAssignments.map(
+            (a) => customNameByCatId.get(a.categoryId) || a.category.nameTh
+          )
+        ),
+      ];
 
       const rawToken = randomBytes(32).toString('hex');
       const tokenHash = createHash('sha256').update(rawToken, 'utf8').digest('hex');
@@ -732,7 +737,9 @@ export const judgingController = new Elysia({ prefix: '/api/judging' })
           email: targetJudge.email,
           fullName: targetJudge.fullName,
           year: compYear.year,
-          assignedCategories: targetJudge.judgeAssignments.map((a) => a.category.code),
+          assignedCategories: [
+            ...new Set(targetJudge.judgeAssignments.map((a) => a.category.code)),
+          ],
           expiresHours,
         },
       };
@@ -793,17 +800,26 @@ export const judgingController = new Elysia({ prefix: '/api/judging' })
       let assignedCategoryIds: string[] = [];
       let assignedCategoryCodes: string[] = [];
 
+      const assignedCategoriesByRound: Record<EvaluationRound, string[]> = {
+        ROUND_1: [],
+        ROUND_2: [],
+        ROUND_3: [],
+      };
+
       if (currentUser.role === Role.JUDGE) {
         const assignments = await prisma.judgeCategoryAssignment.findMany({
           where: {
             competitionYearId: compYear.id,
             judgeId: currentUser.id,
-            round: requestedRound,
           },
           include: { category: true },
         });
-        assignedCategoryIds = assignments.map((a) => a.categoryId);
-        assignedCategoryCodes = assignments.map((a) => a.category.code);
+        for (const a of assignments) {
+          assignedCategoriesByRound[a.round].push(a.category.code);
+        }
+        const forRound = assignments.filter((a) => a.round === requestedRound);
+        assignedCategoryIds = forRound.map((a) => a.categoryId);
+        assignedCategoryCodes = forRound.map((a) => a.category.code);
       } else {
         assignedCategoryIds = yearCats.map((yc) => yc.categoryId);
         assignedCategoryCodes = yearCats.map((yc) => yc.category.code);
@@ -972,6 +988,7 @@ export const judgingController = new Elysia({ prefix: '/api/judging' })
         rubricConfig: normalizeRubricConfig(compYear.rubricConfig),
         categoryCriteriaTrees,
         assignedCategories: assignedCategoryCodes,
+        ...(isAdmin ? {} : { assignedCategoriesByRound }),
         data: formatted,
       };
     },

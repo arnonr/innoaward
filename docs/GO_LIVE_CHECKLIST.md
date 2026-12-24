@@ -45,6 +45,9 @@ git pull origin main
 # 1) Backend dependencies, schema sync, and idempotent DB stub-link cleanup
 cd server
 bun install --frozen-lockfile
+# One-time upgrade for round-scoped judge assignments (existing rows become ROUND_1).
+# Run before `db push`, which otherwise stops and asks for --accept-data-loss.
+bunx prisma db execute --file prisma/migrations/20261221160000_round_scoped_judge_assignments/migration.sql --schema prisma/schema.prisma
 bunx prisma db push
 bunx prisma generate
 bun run launch:check          # review stub PDF count, 2570 submissions, and test accounts

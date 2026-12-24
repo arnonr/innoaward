@@ -20,13 +20,15 @@ CREATE TABLE IF NOT EXISTS "judge_category_assignments" (
 ALTER TABLE "judge_category_assignments"
 ADD COLUMN IF NOT EXISTS "round" "EvaluationRound" NOT NULL DEFAULT 'ROUND_1';
 
-DROP INDEX IF EXISTS "judge_category_assignments_competitionYearId_judgeId_categoryId_key";
+-- PostgreSQL truncates identifiers to 63 characters; these are the exact names Prisma generates.
+DROP INDEX IF EXISTS "judge_category_assignments_competitionYearId_judgeId_catego_key";
+DROP INDEX IF EXISTS "judge_category_assignments_competitionYearId_categoryId_idx";
 
-CREATE UNIQUE INDEX "judge_category_assignments_competitionYearId_judgeId_categoryId_round_key"
+CREATE UNIQUE INDEX "judge_category_assignments_competitionYearId_judgeId_catego_key"
 ON "judge_category_assignments"("competitionYearId", "judgeId", "categoryId", "round");
 
 CREATE INDEX IF NOT EXISTS "judge_category_assignments_competitionYearId_judgeId_idx"
 ON "judge_category_assignments"("competitionYearId", "judgeId");
 
-CREATE INDEX IF NOT EXISTS "judge_category_assignments_competitionYearId_categoryId_round_idx"
+CREATE INDEX IF NOT EXISTS "judge_category_assignments_competitionYearId_categoryId_rou_idx"
 ON "judge_category_assignments"("competitionYearId", "categoryId", "round");

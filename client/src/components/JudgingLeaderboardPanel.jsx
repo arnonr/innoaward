@@ -2,7 +2,11 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, CheckSquare, Download, RefreshCw, Users } from 'lucide-react';
 import { LaurelMedalMark, TrophyChaliceMark } from './EditorialMarks';
 import EditorialSelect from './EditorialSelect';
-import { buildExportQueryUrl, triggerAuthenticatedCsvDownload } from './adminOpsUtils';
+import {
+  buildExportQueryUrl,
+  buildRoundOneQuotas,
+  triggerAuthenticatedCsvDownload,
+} from './adminOpsUtils';
 import {
   CATEGORY_META_2570,
   EVAL_ROUNDS,
@@ -293,25 +297,19 @@ export default function JudgingLeaderboardPanel({
     }
   };
 
-  const quotaGroups = useMemo(() => {
-    if (activeRound !== 'ROUND_1') return [];
-    const grouped = new Map();
-    for (const entry of displayEntries) {
-      const category = entry.categoryCode || entry.category || '__unknown_category__';
-      const tier = entry.educationLevelCode || entry.educationLevel || '__unknown_tier__';
-      const key = `${category}::${tier}`;
-      const bucket = grouped.get(key) || { key, category, tier, entries: [] };
-      bucket.entries.push(entry);
-      grouped.set(key, bucket);
+  const quotaGroups = useMemo(
+    () => (activeRound === 'ROUND_1' ? buildRoundOneQuotas(displayEntries, round1Percent) : []),
+    [activeRound, displayEntries, round1Percent]
+  );
+
+  const quotaMarks = useMemo(() => {
+    const marks = new Map();
+    for (const group of quotaGroups) {
+      for (const entry of group.selected) marks.set(entry.submissionId || entry.id, 'recommended');
+      for (const entry of group.tied) marks.set(entry.submissionId || entry.id, 'tied');
     }
-    return [...grouped.values()].map((bucket) => {
-      const quota = Math.ceil((bucket.entries.length * Math.max(0, Number(round1Percent) || 0)) / 100);
-      const ranked = bucket.entries
-        .filter((entry) => entry.avgScore !== null && entry.avgScore !== undefined)
-        .sort((a, b) => Number(b.avgScore) - Number(a.avgScore) || String(a.trackingCode || '').localeCompare(String(b.trackingCode || '')));
-      return { ...bucket, quota, selected: ranked.slice(0, quota) };
-    }).sort((a, b) => a.category.localeCompare(b.category) || a.tier.localeCompare(b.tier));
-  }, [activeRound, displayEntries, round1Percent]);
+    return marks;
+  }, [quotaGroups]);
 
   const selectRound1Quotas = () => {
     const ids = quotaGroups.flatMap((group) => group.selected.map((entry) => entry.submissionId || entry.id).filter(Boolean));
@@ -537,6 +535,7 @@ export default function JudgingLeaderboardPanel({
                 {quotaGroups.map((group) => (
                   <span key={group.key} className="screening-chip eas-num">
                     {categoryOptions.find((option) => option.value === group.category)?.label || group.category} · {levelOptions.find((option) => option.value === group.tier)?.label || group.tier}: {group.entries.length} × {round1Percent}% → {group.quota}
+                    {group.tied.length > 0 && ` · เสมอที่เส้นตัด ${group.tied.length} ทีม`}
                   </span>
                 ))}
               </div>
@@ -760,6 +759,8 @@ export default function JudgingLeaderboardPanel({
                       </td>
                       <td>
                         <span className="badge-category eas-num rubric-weight-val">{entry.trackingCode}</span>
+                        {quotaMarks.get(selectableId) === 'recommended' && <span className="screening-chip">แนะนำผ่าน</span>}
+                        {quotaMarks.get(selectableId) === 'tied' && <span className="eas-tied-tag">เสมอที่เส้นตัด</span>}
                       </td>
                       <td>
                         <div className="eas-lb-title">
@@ -890,6 +891,8 @@ export default function JudgingLeaderboardPanel({
                         <span className="eas-rank-pending">—</span>
                       )}
                       <span className="badge-category eas-num rubric-weight-val">{entry.trackingCode}</span>
+                      {quotaMarks.get(selectableId) === 'recommended' && <span className="screening-chip">แนะนำผ่าน</span>}
+                      {quotaMarks.get(selectableId) === 'tied' && <span className="eas-tied-tag">เสมอที่เส้นตัด</span>}
                     </div>
                     <span className="eas-lb-tier-pill">
                       <LaurelMedalMark className="w-3.5 h-3.5" />

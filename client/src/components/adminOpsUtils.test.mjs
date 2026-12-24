@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {
   COMPETITION_YEAR_STATUS_OPTIONS,
   getEligibleEvaluationRounds,
+  buildRoundOneQuotas,
+  restrictRoundsToAssignments,
   buildExportQueryUrl,
   extractFilenameFromContentDisposition,
   triggerAuthenticatedCsvDownload,
@@ -251,4 +253,57 @@ test('triggerAuthenticatedCsvDownload sends CSRF + credentials + Bearer token an
     URL.createObjectURL = originalCreateObjectURL;
     URL.revokeObjectURL = originalRevokeObjectURL;
   }
+});
+
+const quotaEntry = (id, avgScore, categoryCode = 'agri_food', educationLevelCode = 'higher_education') => ({
+  submissionId: id,
+  trackingCode: id,
+  categoryCode,
+  educationLevelCode,
+  avgScore,
+});
+
+test('buildRoundOneQuotas rounds the quota up per category and level', () => {
+  const groups = buildRoundOneQuotas(
+    [
+      ...Array.from({ length: 12 }, (_, i) => quotaEntry(`a${i}`, 90 - i)),
+      quotaEntry('solo', 50, 'health_medtech'),
+    ],
+    10
+  );
+  assert.deepEqual(groups.map((g) => [g.category, g.quota, g.selected.length]), [
+    ['agri_food', 2, 2],
+    ['health_medtech', 1, 1],
+  ]);
+  const hundred = buildRoundOneQuotas(Array.from({ length: 100 }, (_, i) => quotaEntry(`h${i}`, i)), 7);
+  assert.equal(hundred[0].quota, 7);
+});
+
+test('buildRoundOneQuotas leaves a tie at the cutoff for the admin to decide', () => {
+  const [group] = buildRoundOneQuotas(
+    [quotaEntry('a', 90), quotaEntry('b', 80), quotaEntry('c', 80), quotaEntry('d', 70), quotaEntry('e', null)],
+    40
+  );
+  assert.equal(group.quota, 2);
+  assert.deepEqual(group.selected.map((e) => e.submissionId), ['a']);
+  assert.deepEqual(group.tied.map((e) => e.submissionId), ['b', 'c']);
+});
+
+test('buildRoundOneQuotas selects a whole tie group that fits inside the quota', () => {
+  const [group] = buildRoundOneQuotas([quotaEntry('a', 80), quotaEntry('b', 80), quotaEntry('c', 70)], 50);
+  assert.deepEqual(group.selected.map((e) => e.submissionId), ['a', 'b']);
+  assert.deepEqual(group.tied, []);
+});
+
+test('restrictRoundsToAssignments locks rounds the judge is not assigned to for that category', () => {
+  const open = { ROUND_1: true, ROUND_2: true, ROUND_3: false, reasons: { ROUND_3: 'not passed' } };
+  const gate = restrictRoundsToAssignments(
+    open,
+    { ROUND_1: ['agri_food'], ROUND_2: ['health_medtech'], ROUND_3: ['agri_food'] },
+    'agri_food'
+  );
+  assert.deepEqual([gate.ROUND_1, gate.ROUND_2, gate.ROUND_3], [true, false, false]);
+  assert.match(gate.reasons.ROUND_2, /ไม่ได้รับมอบหมาย/);
+  assert.equal(gate.reasons.ROUND_3, 'not passed');
+  assert.equal(restrictRoundsToAssignments(open, null, 'agri_food'), open);
 });

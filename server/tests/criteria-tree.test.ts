@@ -315,6 +315,19 @@ describe("Category Criteria Tree (EAS Leaf Weighting V1) & Leaderboard", () => {
         })
       );
       const loginJson: any = await loginRes.json();
+
+      // This scenario scores ROUND_3 too, which needs its own round assignment
+      const roundRes = await app.handle(
+        new Request(`http://localhost/api/judging/judges/${loginJson.user.id}/categories`, {
+          method: "PUT",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${adminToken}`,
+          },
+          body: JSON.stringify({ categories, round: "ROUND_3", year: 2570 }),
+        })
+      );
+      expect(roundRes.status).toBe(200);
       return loginJson.token as string;
     };
 
