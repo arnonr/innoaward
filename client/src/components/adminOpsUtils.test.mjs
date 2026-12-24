@@ -295,6 +295,19 @@ test('buildRoundOneQuotas selects a whole tie group that fits inside the quota',
   assert.deepEqual(group.tied, []);
 });
 
+test('buildRoundOneQuotas keeps teams rejected after scoring in the quota base', () => {
+  const rejected = Array.from({ length: 27 }, () => ({ categoryCode: 'agri_food', educationLevelCode: 'higher_education' }));
+  const [group, ...others] = buildRoundOneQuotas(
+    [quotaEntry('a', 90), quotaEntry('b', 80), quotaEntry('c', 70)],
+    10,
+    [...rejected, { categoryCode: 'health_medtech', educationLevelCode: 'higher_education' }]
+  );
+  assert.equal(group.base, 30);
+  assert.equal(group.quota, 3);
+  assert.deepEqual(group.selected.map((e) => e.submissionId), ['a', 'b', 'c']);
+  assert.deepEqual(others, []);
+});
+
 test('restrictRoundsToAssignments locks rounds the judge is not assigned to for that category', () => {
   const open = { ROUND_1: true, ROUND_2: true, ROUND_3: false, reasons: { ROUND_3: 'not passed' } };
   const gate = restrictRoundsToAssignments(
