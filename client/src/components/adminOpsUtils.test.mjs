@@ -5,6 +5,7 @@ import {
   getEligibleEvaluationRounds,
   buildRoundOneQuotas,
   restrictRoundsToAssignments,
+  pruneToAssigned,
   buildExportQueryUrl,
   extractFilenameFromContentDisposition,
   triggerAuthenticatedCsvDownload,
@@ -319,4 +320,10 @@ test('restrictRoundsToAssignments locks rounds the judge is not assigned to for 
   assert.match(gate.reasons.ROUND_2, /ไม่ได้รับมอบหมาย/);
   assert.equal(gate.reasons.ROUND_3, 'not passed');
   assert.equal(restrictRoundsToAssignments(open, null, 'agri_food'), open);
+});
+
+test('pruneToAssigned drops filter values the judge does not hold in the current round', () => {
+  const selected = ['health_medtech', 'agri_food'];
+  assert.deepEqual(pruneToAssigned(selected, ['agri_food']), ['agri_food']);
+  assert.equal(pruneToAssigned(selected, ['agri_food', 'health_medtech']), selected);
 });
